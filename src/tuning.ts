@@ -25,6 +25,7 @@ export interface Tuning {
   bloomRadius: number;
   bloomThreshold: number;
   enemySpeed: number; // enheter/s
+  enemyBehindMul: number; // fiender bakom skeppet (åt motsatt håll mot dit det tittar) rör sig så här många gånger snabbare
   cubeRound: number; // kubernas rundade kanter (0 = skarpa)
   shine: number; // blänk på kuberna (0 = matta, 1 = blanka)
   envLight: number; // ljus från omgivningen som kuberna reflekterar
@@ -54,7 +55,7 @@ export interface TuningDef {
 
 export const TUNING_DEFS: TuningDef[] = [
   { key: 'shipSpeedAngular', group: 'Skepp', label: 'Fart runt (enh/s)', min: 4, max: 90, step: 1, value: 16 },
-  { key: 'shipSpeedVertical', group: 'Skepp', label: 'Fart upp/ner', min: 1, max: 20, step: 0.5, value: 4 },
+  { key: 'shipSpeedVertical', group: 'Skepp', label: 'Fart upp/ner', min: 1, max: 20, step: 0.5, value: 9.5 },
   { key: 'accelInertia', group: 'Skepp', label: 'Acceleration', min: 0.5, max: 30, step: 0.1, value: 5 },
   { key: 'brakeInertia', group: 'Skepp', label: 'Inbromsning (lågt = glid)', min: 0.5, max: 30, step: 0.1, value: 2 },
   { key: 'shipPitch', group: 'Skepp', label: 'Lutning nos (grader)', min: 0, max: 60, step: 1, value: 0 },
@@ -82,6 +83,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'envLight', group: 'Grafik', label: 'Omgivningsljus', min: 0, max: 1.5, step: 0.01, value: 0.25 },
   { key: 'exposure', group: 'Grafik', label: 'Exponering', min: 0.3, max: 2, step: 0.01, value: 0.7 },
   { key: 'enemySpeed', group: 'Fiende', label: 'Fart (enh/s)', min: 0, max: 60, step: 1, value: 3.5 },
+  { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
   { key: 'camMinAspect', group: 'Kamera', label: 'Min. bildformat (mobil)', min: 0.6, max: 3, step: 0.05, value: 2.2 },
   { key: 'camDistance', group: 'Kamera', label: 'Avstånd', min: 12, max: 80, step: 0.5, value: 28 },

@@ -51,3 +51,20 @@ describe('trianglar', () => {
     expect(Math.sign(e.velTheta)).toBe(e.dir);
   });
 });
+
+describe('fart bakifrån', () => {
+  const speedAt = (theta: number): number => {
+    const g = new Game(1, true);
+    g.ship.facing = 1; g.ship.theta = 0; g.ship.shield = 0;
+    const e = g.enemies[0];
+    g.enemies.forEach((x, i) => { x.alive = i === 0; });
+    e.kind = 'skold'; e.theta = theta; e.y = g.ship.y; e.velTheta = 0; e.velY = 0; e.fireTimer = 99;
+    e.speedMul = 1; e.orbit = 0; e.wander = 0; e.phase = 0;
+    for (let i = 0; i < 60; i++) g.update(1 / 120, { moveX: 0, moveY: 0, fire: false }, hooks);
+    return Math.abs(e.velTheta);
+  };
+  it('fiender bakom skeppet rör sig snabbare än de framför', () => {
+    const ahead = speedAt(0.8), behind = speedAt(-0.8); // skeppet tittar åt höger (positivt)
+    expect(behind).toBeGreaterThan(ahead * 1.2);
+  });
+});

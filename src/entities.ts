@@ -164,6 +164,8 @@ export class Game {
       if (!e.alive) continue;
       let wantTheta: number;
       let wantY: number;
+      // Fiender som kommer bakifrån (bakom skeppet, sett från dit det tittar) rör sig snabbare än de som kommer framifrån.
+      const behind = ship.alive && angleDiff(e.theta, ship.theta) * ship.facing < 0 ? TUNING.enemyBehindMul : 1;
       if (TRIANGLE_KINDS.includes(e.kind)) {
         // Trianglar gör anfall: de flyger rakt mot spelaren, siktar in sig på spelarens höjd, skjuter rakt fram,
         // flyger förbi och vänder utom bild för nästa anfall. De vänder aldrig synligt.
@@ -172,7 +174,7 @@ export class Game {
         if (ship.alive && e.flipTimer <= 0 && Math.abs(toShip) > 1.1 && e.dir !== (toShip >= 0 ? 1 : -1)) {
           e.dir = toShip >= 0 ? 1 : -1; e.flipTimer = 7 + Math.random() * 6; // lång paus mellan anfallen
         }
-        wantTheta = (e.dir * TUNING.enemySpeed * 1.5 * e.speedMul) / RADIUS;
+        wantTheta = (e.dir * TUNING.enemySpeed * 1.5 * e.speedMul * behind) / RADIUS;
         const wiggle = Math.sin(this.time * 0.5 * e.wander + e.phase * 2) * 2;
         wantY = ship.alive && toShip * e.dir > 0 && Math.abs(toShip) < 2.2 ? (ship.y - e.y) * 1.4 + wiggle * 0.3 : wiggle;
       } else if (ship.alive) {
@@ -180,7 +182,7 @@ export class Game {
         // så de cirklar och driver fritt i stället för att alla rusar mot samma punkt.
         const spot = ship.theta + e.orbit + Math.sin(this.time * 0.35 * e.wander + e.phase) * 0.45;
         const d = angleDiff(spot, e.theta);
-        wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * e.speedMul) / RADIUS, Math.abs(d) * 3);
+        wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * e.speedMul * behind) / RADIUS, Math.abs(d) * 3);
         wantY = (ship.y - e.y) * 0.25 + Math.sin(this.time * 0.5 * e.wander + e.phase * 2) * 3;
       } else {
         wantTheta = e.speedMul * 0.1;
