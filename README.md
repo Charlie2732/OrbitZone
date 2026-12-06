@@ -52,3 +52,7 @@ skriv in dem som nya standardvärden där.
 
 Push till `main` kör `.github/workflows/deploy.yml` som testar, bygger och publicerar till GitHub Pages.
 Aktivera i repots inställningar: Pages → Source: GitHub Actions.
+
+## Musik
+
+Banans musik är filen `public/musik/the-final-frontier.mp3` ("The Final Frontier", uppladdare x-cool41205, nedladdad från Pixabay). Kontrollera licensvillkoren på nedladdningssidan innan spelet delas vidare. Musik av/på med **M**, volym under Ljud i panelen (P).

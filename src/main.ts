@@ -6,6 +6,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion, playEnemyShot } from './audio';
+import { startMusic, toggleMusic } from './music';
 import { createPanel, type Stats } from './panel';
 import { drawRadar } from './radar';
 import { getEnemyModel } from './enemies';
@@ -24,7 +25,8 @@ const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
 initInput();
 createPanel(params.debug, stats);
-for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, initAudio);
+for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { initAudio(); startMusic(); });
+window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
 
 const hooks: Hooks = {
   shot() {
