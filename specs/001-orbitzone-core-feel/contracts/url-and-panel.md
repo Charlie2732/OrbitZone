@@ -17,7 +17,7 @@ Parametrar kan kombineras: `?debug&fiender=50&ododlig`.
 |---|---|---|
 | Styr vänster/höger | ← → / A D | dra i vänstra halvan |
 | Styr upp/ner | ↑ ↓ / W S | dra i vänstra halvan |
-| Skjut (håll för kontinuerlig eld) | Mellanslag | skjutknapp höger |
+| Skjut (håll för kontinuerlig eld) | Mellanslag, Enter, Z, X, J, K eller musknapp på spelytan | skjutknapp höger |
 | Visa/dölj panel | `P` | – |
 
 ## Panel

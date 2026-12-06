@@ -17,7 +17,7 @@ npm run build           # bygger till dist/
 | | Dator | Mobil |
 |---|---|---|
 | Flyga | piltangenter / WASD | dra i vänstra delen av skärmen |
-| Skjuta | mellanslag (håll) | knappen nere till höger |
+| Skjuta | mellanslag, Enter, Z, X, J eller K (håll), eller musknapp på spelytan | knappen nere till höger |
 | Panel | `P` | – |
 
 ## Testparametrar i adressen
