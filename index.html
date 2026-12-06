@@ -13,14 +13,11 @@
     #fireL { right: calc(5vmin + 22vmin); } #fireR { right: 5vmin; }
     #stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%;
       border: 2px solid rgba(95,255,255,.5); display: none; pointer-events: none; }
-    #radar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); width: min(70vw, 720px); height: 34px;
-      border: 1px solid rgba(90,240,255,.45); background: rgba(2,6,20,.55); pointer-events: none; }
     @media (pointer: coarse) { .fire { display: block; } }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
-  <canvas id="radar"></canvas>
   <div id="stick"></div>
   <div id="fireL" class="fire">◀</div>
   <div id="fireR" class="fire">▶</div>

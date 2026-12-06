@@ -9,7 +9,6 @@ import { initAudio, playShot, playExplosion, playEnemyShot } from './audio';
 import { preloadMusic, startMusic, toggleMusic } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { createPanel, type Stats } from './panel';
-import { drawRadar } from './radar';
 import { getEnemyModel } from './enemies';
 import { getShip } from './ships';
 import { modelUnit } from './world';
@@ -100,7 +99,6 @@ function frame(now: number): void {
     acc -= STEP;
   }
   renderer.draw(dt, game, particles, quality.level);
-  drawRadar(dt, game, renderer.camTheta, renderer.viewHalfArc);
 
   statTimer += dt;
   if (statTimer > 0.25) { statTimer = 0; stats.fps = quality.fps; stats.quality = quality.level; }
