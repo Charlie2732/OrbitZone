@@ -5,15 +5,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { TUNING } from './tuning';
-import { RADIUS, HEIGHT, VOXEL, angleDiff, localToWorld, wrapAngle } from './world';
+import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { ENEMY_MODEL, BULLET_MODEL, trackCubes, terrainCubes, type VoxelModel } from './voxels';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
-const CUBE = VOXEL * 0.92; // liten springa mellan kuberna så de syns som kuber
-const CAM_DISTANCE = 28;
+/** Kubens kantlängd: lite mindre än avståndet mellan kuberna, så springorna visar att de är kuber. */
+const cube = () => modelUnit() * 0.92;
 
 export class Renderer {
   private renderer: THREE.WebGLRenderer;
@@ -82,7 +82,7 @@ export class Renderer {
   }
 
   /** Halva synliga bågen runt kamerans mitt, i radianer (kameran står ett cylinderradie ut). */
-  get viewHalfArc(): number { return Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect * CAM_DISTANCE / RADIUS); }
+  get viewHalfArc(): number { return Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect * TUNING.camDistance / RADIUS); }
 
   /** Ljusblixt från en explosion vid (theta,y). Summeras och kapas så kedjor inte bränner ut bilden. */
   addExplosionLight(theta: number, y: number, power: number): void {
@@ -130,11 +130,12 @@ export class Renderer {
   /** Skeppet: matta kuber till bodies, självlysande (E, A, C) till glow-meshen. Returnerar nya antalet kroppar. */
   private writeShip(n: number, theta: number, y: number, facing: number): number {
     const t = this.tmp;
+    const unit = modelUnit(), size = cube();
     let g = 0;
     for (const v of this.shipDef.model) {
-      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, t);
-      if (v.glow) this.writeBody(g++, t[0], t[1], t[2], CUBE, theta, v.r, v.g, v.b, this.glow);
-      else this.writeBody(n++, t[0], t[1], t[2], CUBE, theta, v.r, v.g, v.b);
+      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, t, 0, unit);
+      if (v.glow) this.writeBody(g++, t[0], t[1], t[2], size, theta, v.r, v.g, v.b, this.glow);
+      else this.writeBody(n++, t[0], t[1], t[2], size, theta, v.r, v.g, v.b);
     }
     this.setGlow(g);
     return n;
@@ -148,9 +149,10 @@ export class Renderer {
 
   private writeModel(i: number, model: VoxelModel, theta: number, y: number, facing: number, glow = 1): number {
     const t = this.tmp;
+    const unit = modelUnit(), size = cube();
     for (const v of model) {
-      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, t);
-      this.writeBody(i++, t[0], t[1], t[2], CUBE * (v.s ?? 1), theta, v.r * glow, v.g * glow, v.b * glow);
+      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, t, 0, unit);
+      this.writeBody(i++, t[0], t[1], t[2], size * (v.s ?? 1), theta, v.r * glow, v.g * glow, v.b * glow);
     }
     return i;
   }
@@ -211,6 +213,7 @@ export class Renderer {
   }
 
   private writeDebris(p: Particles): void {
+    const size = cube();
     const m = this.debris.instanceMatrix.array as Float32Array;
     const col = this.debris.instanceColor!.array as Float32Array;
     let n = 0;
@@ -218,7 +221,7 @@ export class Renderer {
       const life = p.life[i];
       if (life <= 0) continue;
       const frac = life / p.maxLife[i];
-      const k = CUBE * p.size[i] * Math.min(1, frac * 3);
+      const k = size * p.size[i] * Math.min(1, frac * 3);
       const a = p.rot[i * 2], b = p.rot[i * 2 + 1];
       const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
       const o = n * 16;
@@ -240,8 +243,12 @@ export class Renderer {
     const target = shipTheta + shipVel * 0.12;
     this.camTheta = wrapAngle(this.camTheta + angleDiff(target, this.camTheta) * (1 - Math.exp(-5 * dt)));
     const s = Math.sin(this.camTheta), c = Math.cos(this.camTheta);
-    const dist = RADIUS + CAM_DISTANCE;
-    this.camera.position.set(dist * s, HEIGHT / 2 + 2, dist * c);
+    if (this.camera.fov !== TUNING.camFov) {
+      this.camera.fov = TUNING.camFov;
+      this.camera.updateProjectionMatrix();
+    }
+    const dist = RADIUS + TUNING.camDistance;
+    this.camera.position.set(dist * s, HEIGHT / 2 + TUNING.camHeight, dist * c);
 
     this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt);
     const amp = this.trauma * this.trauma * TUNING.shakeStrength;

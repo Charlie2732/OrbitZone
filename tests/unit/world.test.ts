@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { wrapAngle, angleDiff, localToWorld, RADIUS } from '../../src/world';
+import { wrapAngle, angleDiff, localToWorld, modelUnit, RADIUS } from '../../src/world';
+import { TUNING } from '../../src/tuning';
 
 describe('world', () => {
   it('wrapAngle håller vinkeln i -π..π', () => {
@@ -22,5 +23,21 @@ describe('world', () => {
     localToWorld(0.7, 3, 1, 0, 0, 0, p);
     expect(Math.hypot(p[0], p[2])).toBeCloseTo(RADIUS);
     expect(p[1]).toBe(3);
+  });
+});
+
+describe('modellskala', () => {
+  it('modelScale skalar avstånd mellan kuber, men inte banans radie', () => {
+    const one = [0, 0, 0], two = [0, 0, 0];
+    TUNING.modelScale = 1;
+    localToWorld(0, 5, 1, 4, 3, 0, one, 0, modelUnit());
+    TUNING.modelScale = 2;
+    localToWorld(0, 5, 1, 4, 3, 0, two, 0, modelUnit());
+    TUNING.modelScale = 1;
+    expect(two[0]).toBeCloseTo(one[0] * 2);
+    expect(two[1] - 5).toBeCloseTo((one[1] - 5) * 2);
+    const mid = [0, 0, 0];
+    localToWorld(0, 5, 1, 0, 0, 0, mid, 0, modelUnit() * 2);
+    expect(Math.hypot(mid[0], mid[2])).toBeCloseTo(RADIUS);
   });
 });

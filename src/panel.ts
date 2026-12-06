@@ -11,6 +11,7 @@ export function createPanel(visible: boolean, stats: Stats): GUI {
     let f = folders.get(d.group);
     if (!f) { f = gui.addFolder(d.group); folders.set(d.group, f); }
     f.add(TUNING, d.key, d.min, d.max, d.step).name(d.label);
+    if (d.group !== 'Kamera') f.close(); // panelen är lång, så bara Kamera är öppen från start
   }
   const info = gui.addFolder('Mätare');
   info.add(stats, 'fps').listen().disable().decimals(0);

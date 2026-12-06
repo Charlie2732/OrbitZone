@@ -1,7 +1,7 @@
 // Explosionsfragment, motorflamma och blixtar. Allt är samma sak: en kub med fart, färg och livslängd.
 // En fast ringbuffert i typade arrayer, så inget skapas eller tas bort under spel.
 import { TUNING } from './tuning';
-import { RADIUS, localToWorld, toWorld } from './world';
+import { RADIUS, localToWorld, modelUnit, toWorld } from './world';
 import type { VoxelModel } from './voxels';
 import type { ShipDef } from './ships';
 
@@ -55,7 +55,7 @@ export class Particles {
     const tz = -Math.sin(theta) * inherit;
     for (let k = 0; k < n; k++) {
       const v = model[k % model.length];
-      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, this.tmp);
+      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, this.tmp, 0, modelUnit());
       // Riktning: bort från objektets mitt, plus slump så det blir ett moln.
       let ox = this.tmp[0] - c[0] + (Math.random() - 0.5) * 0.8;
       let oy = this.tmp[1] - c[1] + (Math.random() - 0.5) * 0.8;
@@ -77,7 +77,7 @@ export class Particles {
   /** Motorflamma bakom skeppet. Anropas en gång per simuleringssteg. */
   emitTrail(ship: ShipDef, theta: number, y: number, facing: number, velTheta: number, quality: number): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    localToWorld(theta, y, facing, ship.engine.dx, (Math.random() - 0.5) * 2, 0, this.tmp);
+    localToWorld(theta, y, facing, ship.engine.dx, (Math.random() - 0.5) * 2, 0, this.tmp, 0, modelUnit());
     const back = -facing * (2 + Math.random() * 2) + velTheta * RADIUS * 0.3;
     const hot = Math.random();
     this.emit(
@@ -91,7 +91,7 @@ export class Particles {
   /** Svans efter ett skott. Anropas en gång per simuleringssteg och skott. */
   emitBulletTrail(theta: number, y: number, facing: number, quality: number): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    localToWorld(theta, y, facing, -3, 0, 0, this.tmp);
+    localToWorld(theta, y, facing, -3, 0, 0, this.tmp, 0, modelUnit());
     this.emit(
       this.tmp[0], this.tmp[1], this.tmp[2],
       (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5,
@@ -102,7 +102,7 @@ export class Particles {
   /** Gnistor vid mynningen när skeppet skjuter. */
   emitMuzzle(ship: ShipDef, theta: number, y: number, facing: number, quality: number): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    localToWorld(theta, y, facing, ship.muzzle.dx + 1, ship.muzzle.dy, 0, this.tmp);
+    localToWorld(theta, y, facing, ship.muzzle.dx + 1, ship.muzzle.dy, 0, this.tmp, 0, modelUnit());
     const fwd = facing * (6 + Math.random() * 6);
     for (let i = 0; i < 4; i++) {
       this.emit(

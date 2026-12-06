@@ -1,7 +1,7 @@
 // Spelets tillstånd och regler: skepp, fiender, skott, kollisioner.
 // Ingen rendering här. Händelser (skott, död) skickas ut via Hooks så main.ts kan lägga på effekter.
 import { TUNING } from './tuning';
-import { RADIUS, HEIGHT, VOXEL, angleDiff, wrapAngle } from './world';
+import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef } from './ships';
 
@@ -149,15 +149,16 @@ export class Game {
     const s = this.ship;
     b.alive = true;
     // Skottet startar vid G-kuben längst fram på skeppet.
-    b.theta = wrapAngle(s.theta + (s.facing * this.shipDef.muzzle.dx * VOXEL) / RADIUS);
-    b.y = s.y + this.shipDef.muzzle.dy * VOXEL;
+    b.theta = wrapAngle(s.theta + (s.facing * this.shipDef.muzzle.dx * modelUnit()) / RADIUS);
+    b.y = s.y + this.shipDef.muzzle.dy * modelUnit();
     b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
     b.life = TUNING.bulletLife;
   }
 
   private collide(hooks: Hooks): void {
     const ship = this.ship;
-    const rb = (ENEMY_R + BULLET_R) ** 2;
+    const sc = TUNING.modelScale; // träffytorna följer modellernas storlek
+    const rb = ((ENEMY_R + BULLET_R) * sc) ** 2;
     for (const b of this.bullets) {
       if (!b.alive) continue;
       for (const e of this.enemies) {
@@ -172,7 +173,7 @@ export class Game {
       }
     }
     if (!ship.alive) return;
-    const rs = (ENEMY_R + SHIP_R) ** 2;
+    const rs = ((ENEMY_R + SHIP_R) * sc) ** 2;
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const dx = angleDiff(ship.theta, e.theta) * RADIUS;
