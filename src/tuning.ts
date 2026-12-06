@@ -19,7 +19,6 @@ export interface Tuning {
   shakeStrength: number;
   shakeDecay: number;
   hitstop: number; // korta stopp i spelet vid träff, millisekunder
-  debrisRest: number; // sekunder som fragment ligger kvar på marken innan de tonar ut
   vignette: number; // mörka hörn, 0 = av
   chroma: number; // färgsplittring vid stora explosioner, 0 = av // 1/s
   bloomStrength: number;
@@ -68,11 +67,10 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'explosionLife', group: 'Explosion', label: 'Livslängd (s)', min: 0.2, max: 4, step: 0.05, value: 1.2 },
   { key: 'shakeStrength', group: 'Skakning', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 1 },
   { key: 'hitstop', group: 'Skakning', label: 'Hitstop (ms)', min: 0, max: 150, step: 5, value: 40 },
-  { key: 'debrisRest', group: 'Explosion', label: 'Fragment ligger kvar (s)', min: 0, max: 8, step: 0.1, value: 2.5 },
   { key: 'vignette', group: 'Grafik', label: 'Vinjett', min: 0, max: 1, step: 0.01, value: 0.45 },
   { key: 'chroma', group: 'Grafik', label: 'Färgsplittring (explosion)', min: 0, max: 2, step: 0.05, value: 0.6 },
   { key: 'shakeDecay', group: 'Skakning', label: 'Avtagande (/s)', min: 0.5, max: 10, step: 0.1, value: 2.5 },
-  { key: 'bloomStrength', group: 'Glow', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 0.55 },
+  { key: 'bloomStrength', group: 'Glow', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 0.8 },
   { key: 'bloomRadius', group: 'Glow', label: 'Radie', min: 0, max: 1.5, step: 0.05, value: 0.6 },
   { key: 'bloomThreshold', group: 'Glow', label: 'Tröskel', min: 0, max: 1, step: 0.01, value: 0.8 },
   { key: 'enemyFireInterval', group: 'Fiende', label: 'Tid mellan skott (s)', min: 0.4, max: 20, step: 0.1, value: 7 },

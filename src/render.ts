@@ -49,7 +49,7 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.scene.background = makeSky();
-    this.scene.fog = new THREE.Fog(0x061018, 45, 125);
+    this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.scene.add(makeStars(), makeWall(), makeFloorGlow(), this.backdrop, this.shipLight, this.boomLight);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
@@ -306,7 +306,7 @@ export class Renderer {
       const life = p.life[i];
       if (life <= 0) continue;
       const frac = life / p.maxLife[i];
-      const k = size * p.size[i] * Math.min(1, life / p.fade[i]);
+      const k = size * p.size[i] * Math.min(1, frac * 3);
       const a = p.rot[i * 2], b = p.rot[i * 2 + 1];
       const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
       const o = n * 16;
@@ -314,8 +314,7 @@ export class Renderer {
       m[o + 4] = sa * sb * k; m[o + 5] = cb * k; m[o + 6] = ca * sb * k; m[o + 7] = 0;
       m[o + 8] = sa * cb * k; m[o + 9] = -sb * k; m[o + 10] = ca * cb * k; m[o + 11] = 0;
       m[o + 12] = p.pos[i * 3]; m[o + 13] = p.pos[i * 3 + 1]; m[o + 14] = p.pos[i * 3 + 2]; m[o + 15] = 1;
-      // nyfödda fragment är vitglödgade; fragment med fysik svalnar på ungefär en halv sekund
-      const hot = p.kind[i] === 1 ? 1 + 2.5 * Math.exp(-(p.maxLife[i] - life) * 2.5) : 1 + 2.5 * frac * frac;
+      const hot = 1 + 2.5 * frac * frac; // nyfödda fragment är vitglödgade
       col[n * 3] = p.color[i * 3] * hot; col[n * 3 + 1] = p.color[i * 3 + 1] * hot; col[n * 3 + 2] = p.color[i * 3 + 2] * hot;
       n++;
     }
@@ -336,7 +335,7 @@ export class Renderer {
     const dist = RADIUS + this.camDist;
     const back = this.camDist / TUNING.camDistance;
     const fog = this.scene.fog as THREE.Fog;
-    fog.near = 50 * back; fog.far = 130 * back; // dimman följer med, så banan inte försvinner
+    fog.near = 32 * back; fog.far = 150 * back; // dimman följer med, så banan inte försvinner
     // Kameran står utanför cylindern och följer skeppets höjd, och tittar rakt in mot banan (aldrig uppifrån).
     const wantY = HEIGHT / 2 + (shipY - HEIGHT / 2) * TUNING.camFollowY + TUNING.camHeight;
     this.camY += (wantY - this.camY) * (1 - Math.exp(-4 * dt));
