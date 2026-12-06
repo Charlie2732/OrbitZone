@@ -4,16 +4,19 @@ import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef } from './ships';
+import { ENEMY_KINDS, ENEMY_DEFS, BULLET_RADIUS, type EnemyKind, type BulletKind } from './enemies';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
 export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1 }
 
 export const MAX_ENEMIES = 500;
 const MAX_BULLETS = 128;
+const MAX_ENEMY_BULLETS = 256;
+const FIRE_RANGE = 32; // fiender skjuter bara när de är så här nära i sidled (ungefär synfältet)
+const DROP_RANGE = 10; // fatet släpper bara skott när spelaren är så här nära rakt under
 const Y_MIN = TERRAIN_TOP + 0.8; // ovanför stadens tak
 const Y_MAX = HEIGHT - 1;
 const SHIP_R = 0.9;
-const ENEMY_R = 0.8;
 const BULLET_R = 0.4;
 const RESPAWN_DELAY = 1.5;
 
@@ -26,6 +29,13 @@ export class Ship {
 }
 export class Enemy {
   theta = 0; y = 0; velTheta = 0; velY = 0; phase = 0; speedMul = 1; alive = false;
+  kind: EnemyKind = 'skold';
+  facing: 1 | -1 = 1;
+  fireTimer = 0; burst = 0;
+}
+/** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
+export class EnemyBullet {
+  theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false; kind: BulletKind = 'klot';
 }
 export class Bullet {
   theta = 0; y = 0; velTheta = 0; life = 0; alive = false;
@@ -33,6 +43,7 @@ export class Bullet {
 
 export interface Hooks {
   shot(): void;
+  enemyShot(kind: BulletKind): void;
   enemyKilled(e: Enemy): void;
   shipKilled(s: Ship): void;
 }
@@ -65,10 +76,16 @@ export class Game {
   ship = new Ship();
   enemies: Enemy[] = [];
   bullets: Bullet[] = [];
+  enemyBullets: EnemyBullet[] = [];
   time = 0;
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
-    for (let i = 0; i < MAX_ENEMIES; i++) this.enemies.push(new Enemy());
+    for (let i = 0; i < MAX_ENEMIES; i++) {
+      const e = new Enemy();
+      e.kind = ENEMY_KINDS[i % ENEMY_KINDS.length]; // blandar typerna jämnt
+      this.enemies.push(e);
+    }
+    for (let i = 0; i < MAX_ENEMY_BULLETS; i++) this.enemyBullets.push(new EnemyBullet());
     for (let i = 0; i < MAX_BULLETS; i++) this.bullets.push(new Bullet());
     this.reset();
   }
@@ -79,6 +96,7 @@ export class Game {
     s.theta = 0; s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
     s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0;
     for (const b of this.bullets) b.alive = false;
+    for (const b of this.enemyBullets) b.alive = false;
     const n = Math.min(this.targetEnemies, MAX_ENEMIES);
     const arc = Math.PI * 2 - 1.6;
     this.enemies.forEach((e, i) => {
@@ -93,6 +111,8 @@ export class Game {
     e.velTheta = 0; e.velY = 0;
     e.phase = Math.random() * 6.28;
     e.speedMul = 0.6 + Math.random() * 0.6;
+    e.fireTimer = Math.random() * TUNING.enemyFireInterval;
+    e.burst = 0;
     e.alive = true;
   }
 
@@ -147,9 +167,83 @@ export class Game {
       e.velY = approach(e.velY, wantY, 3, dt);
       e.theta = wrapAngle(e.theta + e.velTheta * dt);
       e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
+      if (ship.alive) {
+        e.facing = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1; // vänder sig mot spelaren
+        e.fireTimer -= dt;
+        if (e.fireTimer <= 0) this.fireEnemy(e, hooks);
+      }
+    }
+
+    for (const b of this.enemyBullets) {
+      if (!b.alive) continue;
+      b.theta = wrapAngle(b.theta + b.velTheta * dt);
+      b.y += b.velY * dt;
+      b.life -= dt;
+      if (b.life <= 0 || b.y < Y_MIN - 0.5 || b.y > HEIGHT + 1) b.alive = false;
     }
 
     this.collide(hooks);
+  }
+
+  private nextInterval(kind: EnemyKind): number {
+    return TUNING.enemyFireInterval * ENEMY_DEFS[kind].fireMul * (0.7 + Math.random() * 0.6);
+  }
+
+  private spawnEnemyBullet(kind: BulletKind, theta: number, y: number, vx: number, vy: number, life: number): void {
+    const b = this.enemyBullets.find((x) => !x.alive);
+    if (!b) return;
+    b.alive = true; b.kind = kind; b.theta = theta; b.y = y;
+    b.velTheta = vx / RADIUS; b.velY = vy; b.life = life;
+  }
+
+  /** Varje typ har sitt eget vapen. Står fienden utom räckhåll väntar den med timern på noll. */
+  private fireEnemy(e: Enemy, hooks: Hooks): void {
+    const ship = this.ship;
+    const dx = angleDiff(ship.theta, e.theta) * RADIUS; // sidled till spelaren, i världsenheter
+    const dy = ship.y - e.y;
+    if (Math.abs(dx) > FIRE_RANGE) { e.fireTimer = 0; return; }
+    const sp = TUNING.enemyBulletSpeed;
+    switch (e.kind) {
+      case 'skold': { // salva om tre klot mot spelaren
+        const len = Math.hypot(dx, dy) || 1;
+        this.spawnEnemyBullet('klot', e.theta, e.y, (dx / len) * sp, (dy / len) * sp, 4);
+        hooks.enemyShot('klot');
+        if (e.burst <= 0) e.burst = 3;
+        e.burst--;
+        e.fireTimer = e.burst > 0 ? 0.14 : this.nextInterval(e.kind);
+        return;
+      }
+      case 'spets': { // ring av sex minor åt alla håll
+        const a0 = Math.random() * Math.PI;
+        for (let i = 0; i < 6; i++) {
+          const a = a0 + (i * Math.PI) / 3;
+          this.spawnEnemyBullet('mina', e.theta, e.y, Math.cos(a) * sp * 0.6, Math.sin(a) * sp * 0.6, 3.5);
+        }
+        hooks.enemyShot('mina');
+        break;
+      }
+      case 'tvilling': { // två snabba långa skott i sidled, ett från varje skrov
+        const dir = dx >= 0 ? 1 : -1;
+        this.spawnEnemyBullet('lang', e.theta, e.y + 0.35, dir * sp * 1.9, 0, 2);
+        this.spawnEnemyBullet('lang', e.theta, e.y - 0.35, dir * sp * 1.9, 0, 2);
+        hooks.enemyShot('lang');
+        break;
+      }
+      case 'fat': { // släpper skott rakt ned, bara när spelaren är under
+        if (Math.abs(dx) > DROP_RANGE || dy > 0) { e.fireTimer = 0; return; }
+        this.spawnEnemyBullet('drop', e.theta, e.y, 0, -sp * 1.1, 3);
+        hooks.enemyShot('drop');
+        break;
+      }
+    }
+    e.fireTimer = this.nextInterval(e.kind);
+  }
+
+  private killShip(hooks: Hooks): void {
+    const ship = this.ship;
+    ship.alive = false;
+    ship.respawnTimer = RESPAWN_DELAY;
+    hooks.shipKilled(ship);
   }
 
   private spawnBullet(): void {
@@ -169,14 +263,13 @@ export class Game {
   private collide(hooks: Hooks): void {
     const ship = this.ship;
     const sc = TUNING.modelScale; // träffytorna följer modellernas storlek
-    const rb = ((ENEMY_R + BULLET_R) * sc) ** 2;
     for (const b of this.bullets) {
       if (!b.alive) continue;
       for (const e of this.enemies) {
         if (!e.alive) continue;
         const dx = angleDiff(b.theta, e.theta) * RADIUS;
         const dy = b.y - e.y;
-        if (dx * dx + dy * dy < rb) {
+        if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius + BULLET_R) * sc) ** 2) {
           b.alive = false;
           this.killEnemy(e, hooks);
           break;
@@ -184,20 +277,25 @@ export class Game {
       }
     }
     if (!ship.alive) return;
-    const rs = ((ENEMY_R + SHIP_R) * sc) ** 2;
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const dx = angleDiff(ship.theta, e.theta) * RADIUS;
       const dy = ship.y - e.y;
-      if (dx * dx + dy * dy >= rs) continue;
+      if (dx * dx + dy * dy >= ((ENEMY_DEFS[e.kind].radius + SHIP_R) * sc) ** 2) continue;
       if (this.invincible) {
         this.killEnemy(e, hooks);
       } else {
-        ship.alive = false;
-        ship.respawnTimer = RESPAWN_DELAY;
-        hooks.shipKilled(ship);
+        this.killShip(hooks);
         return;
       }
+    }
+    for (const b of this.enemyBullets) {
+      if (!b.alive) continue;
+      const dx = angleDiff(ship.theta, b.theta) * RADIUS;
+      const dy = ship.y - b.y;
+      if (dx * dx + dy * dy >= ((BULLET_RADIUS[b.kind] + SHIP_R) * sc) ** 2) continue;
+      b.alive = false; // oförstörbar spelare tar inte skada, skottet försvinner ändå
+      if (!this.invincible) { this.killShip(hooks); return; }
     }
   }
 }

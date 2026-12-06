@@ -4,8 +4,8 @@ import { resetTuning, TUNING, TUNING_DEFS } from '../../src/tuning';
 import { RADIUS } from '../../src/world';
 
 const none = { moveX: 0, moveY: 0, fire: false };
-const hooks = (): Hooks & { shots: number; kills: number; deaths: number } => {
-  const h = { shots: 0, kills: 0, deaths: 0, shot() { h.shots++; }, enemyKilled() { h.kills++; }, shipKilled() { h.deaths++; } };
+const hooks = (): Hooks & { shots: number; kills: number; deaths: number; enemyShots: number } => {
+  const h = { shots: 0, kills: 0, deaths: 0, enemyShots: 0, shot() { h.shots++; }, enemyShot() { h.enemyShots++; }, enemyKilled() { h.kills++; }, shipKilled() { h.deaths++; } };
   return h;
 };
 beforeEach(resetTuning);
@@ -130,5 +130,66 @@ describe('skeppet rullar när man flyger upp och ner', () => {
     const s = new Ship();
     for (let i = 0; i < 60; i++) stepShip(s, { moveX: 0, moveY: 1, fire: false }, 1 / 120);
     expect(s.pitch).toBe(0); expect(s.roll).toBe(0);
+  });
+});
+
+describe('fiendeskott (spec 002)', () => {
+  const place = (g: Game, kind: 'skold' | 'spets' | 'tvilling' | 'fat', dx: number, dy: number) => {
+    TUNING.enemySpeed = 0; // fienden står kvar där vi la den
+    const e = g.enemies[0];
+    g.enemies.forEach((x, i) => { x.alive = i === 0; });
+    e.kind = kind; e.theta = dx / RADIUS; e.y = g.ship.y + dy;
+    e.velTheta = 0; e.velY = 0; e.fireTimer = 0;
+    return e;
+  };
+  const run = (g: Game, h: Hooks, secs: number) => { for (let i = 0; i < secs * 120; i++) g.update(1 / 120, none, h); };
+
+  it('varje typ skjuter sitt eget vapen', () => {
+    const counts = { skold: 3, spets: 6, tvilling: 2, fat: 1 };
+    for (const kind of ['skold', 'spets', 'tvilling', 'fat'] as const) {
+      const g = new Game(1, true), h = hooks();
+      place(g, kind, kind === 'fat' ? 2 : 10, kind === 'fat' ? 4 : 0);
+      run(g, h, 0.05);
+      expect(h.enemyShots, kind).toBeGreaterThan(0);
+      expect(g.enemyBullets.filter((b) => b.alive).length, kind).toBeGreaterThanOrEqual(counts[kind] === 3 ? 1 : counts[kind]);
+    }
+  });
+  it('skjuter inte när spelaren är utom räckhåll', () => {
+    const g = new Game(1, true), h = hooks();
+    place(g, 'skold', 60, 0);
+    run(g, h, 2);
+    expect(h.enemyShots).toBe(0);
+  });
+  it('fatet släpper bara skott när spelaren är under', () => {
+    const g = new Game(1, true), h = hooks();
+    place(g, 'fat', 2, -4); // fatet är under spelaren
+    run(g, h, 1);
+    expect(h.enemyShots).toBe(0);
+  });
+  it('ett skott som träffar förstör skeppet, men inte en oförstörbar spelare', () => {
+    for (const invincible of [false, true]) {
+      const g = new Game(0, invincible), h = hooks();
+      const b = g.enemyBullets[0];
+      b.alive = true; b.kind = 'klot'; b.theta = g.ship.theta; b.y = g.ship.y; b.velTheta = 0; b.velY = 0; b.life = 2;
+      g.update(1 / 120, none, h);
+      expect(h.deaths).toBe(invincible ? 0 : 1);
+      expect(b.alive).toBe(false);
+    }
+  });
+  it('skotten försvinner av sig själva', () => {
+    const g = new Game(0, true), h = hooks();
+    const b = g.enemyBullets[0];
+    b.alive = true; b.kind = 'lang'; b.theta = 1; b.y = 8; b.velTheta = 0.1; b.velY = 0; b.life = 0.05;
+    run(g, h, 0.2);
+    expect(b.alive).toBe(false);
+  });
+  it('takten följer reglaget', () => {
+    TUNING.enemyFireInterval = 0.4;
+    const fast = new Game(1, true), hf = hooks();
+    place(fast, 'spets', 10, 0); run(fast, hf, 4);
+    TUNING.enemyFireInterval = 8;
+    const slow = new Game(1, true), hs = hooks();
+    place(slow, 'spets', 10, 0); run(slow, hs, 4);
+    expect(hf.enemyShots).toBeGreaterThan(hs.enemyShots + 3);
   });
 });

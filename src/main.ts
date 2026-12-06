@@ -5,10 +5,10 @@ import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
-import { initAudio, playShot, playExplosion } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot } from './audio';
 import { createPanel, type Stats } from './panel';
 import { drawRadar } from './radar';
-import { ENEMY_MODEL } from './voxels';
+import { getEnemyModel } from './enemies';
 import { getShip } from './ships';
 import { modelUnit } from './world';
 
@@ -32,8 +32,9 @@ const hooks: Hooks = {
     const noseY = (ship.muzzle.dx + 1) * modelUnit() * Math.sin(game.ship.pitch);
     particles.emitMuzzle(ship, game.ship.theta, game.ship.y + noseY, game.ship.facing, quality.level);
   },
+  enemyShot(kind) { playEnemyShot(kind); },
   enemyKilled(e) {
-    particles.spawnExplosion(ENEMY_MODEL, e.theta, e.y, 1, e.velTheta, quality.level);
+    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level);
     renderer.addTrauma(0.35);
     renderer.addExplosionLight(e.theta, e.y, 8);
     playExplosion();

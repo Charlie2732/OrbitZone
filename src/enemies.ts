@@ -1,77 +1,112 @@
-// Fiendemodeller. Alla egna; roller hämtade från klassiska arkadskjutspel (drönare, spjut, pansrad kub, orm).
-// Varje kub: (dx,dy,dz) i voxlar från mitten, HDR-färg, glow = självlysande (kärnor, ögon, spetsar).
-import { voxel, ENEMY_MODEL, type Voxel, type VoxelModel } from './voxels';
+// Fiender och fiendeskott: egna voxelmodeller. Sedda från sidan, nosen åt höger (+dx), som skeppen.
+// Bokstäver i ritningarna: H skrov, A accent, C kupol (självlysande), E motor (självlysande), W vapen (självlysande).
+import { voxel, type Voxel, type VoxelModel } from './voxels';
 
-export type EnemyKind = 'kristall' | 'svarm' | 'spjut' | 'bastion' | 'orm';
-export const ENEMY_KINDS: EnemyKind[] = ['kristall', 'svarm', 'spjut', 'bastion', 'orm'];
+export type EnemyKind = 'skold' | 'spets' | 'tvilling' | 'fat';
+export const ENEMY_KINDS: EnemyKind[] = ['skold', 'spets', 'tvilling', 'fat'];
+export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop';
 
-const hull = (x: number, y: number, z: number, hex: number, k = 1): Voxel => voxel(x, y, z, hex, k);
-const glow = (x: number, y: number, z: number, hex: number, k = 2.4, s?: number): Voxel => {
-  const v = voxel(x, y, z, hex, k, s);
-  v.glow = true;
-  return v;
+/** radius = träffyta i världsenheter (före modelScale); fireMul = hur ofta typen skjuter jämfört med reglaget. */
+export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> = {
+  skold: { radius: 1.0, fireMul: 1 },
+  spets: { radius: 0.85, fireMul: 1.3 },
+  tvilling: { radius: 1.05, fireMul: 1.1 },
+  fat: { radius: 1.15, fireMul: 0.8 },
+};
+export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35 };
+
+type Glyph = 'H' | 'A' | 'C' | 'E' | 'W';
+interface Blueprint { colors: Record<Glyph, number>; layers: string[][] }
+const BRIGHTNESS: Record<Glyph, number> = { H: 0.9, A: 1.1, C: 2.2, E: 2.4, W: 2.6 };
+const GLOWING: string[] = ['C', 'E', 'W'];
+
+const BLUEPRINTS: Record<Exclude<EnemyKind, 'fat'>, Blueprint> = {
+  // Sköld: röd, bred, V-formad pansarkropp med silverkant.
+  skold: {
+    colors: { H: 0xd02a40, A: 0xe3ebf2, C: 0xff7a40, E: 0xffb060, W: 0x7f8cff },
+    layers: [
+      ['....HHH......', '..HHHHHHHH...', 'EHHHCCHHHHHW.', '..HHHHHHHH...', '....HHH......'],
+      ['...AHH.......', '..HHHHHHH....', 'EHHHHHHHHHA..', '..HHHHHHH....', '...AHH.......'],
+      ['.A...........', '..HHHHH......', '..HHHHHHA....', '..HHHHH......', '.A...........'],
+      ['.............', '.AHHH........', '..HHHA.......', '.AHHH........', '.............'],
+    ],
+  },
+  // Spets: grön, smal, spetsig nos.
+  spets: {
+    colors: { H: 0x1f9a5a, A: 0xd8e6e0, C: 0xff6a3c, E: 0x9bff9b, W: 0xff4a4a },
+    layers: [
+      ['.............', '...HHHH......', 'EHHHHCHHHHHHW', '...HHHH......', '.............'],
+      ['.............', '..AHHH.......', '.HHHHHHHH....', '..AHHH.......', '.............'],
+      ['.............', '.A...........', '.HHHH........', '.A...........', '.............'],
+    ],
+  },
+  // Tvilling: vitt dubbelskrov med röda kanter, förbundna av en brygga.
+  tvilling: {
+    colors: { H: 0xdcdce6, A: 0xc02a2a, C: 0xb04bff, E: 0xc88bff, W: 0xd07bff },
+    layers: [
+      ['.............', '.............', '.AAAAAA......', '.............', '.............'],
+      ['.............', '..HHH........', '.AHHHHHHHA...', '..HHH........', '.............'],
+      ['...AA........', '.HHHHHHH.....', 'EHHHCHHHHHHW.', '.HHHHHHH.....', '...AA........'],
+      ['.............', '..AHH........', '.HHHHHA......', '..AHH........', '.............'],
+    ],
+  },
 };
 
-/** Svärmdrönare: liten kub med glödande kärna och två spetsar. Snabb och många. */
-function svarm(): VoxelModel {
+function fromBlueprint(bp: Blueprint): VoxelModel {
   const out: VoxelModel = [];
-  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
-    const edges = Math.abs(x) + Math.abs(y) + Math.abs(z);
-    if (edges === 0) out.push(glow(0, 0, 0, 0xfff0a0, 3));
-    else if (edges >= 2) out.push(hull(x, y, z, 0xff7a1a, 1.2));
-  }
-  out.push(glow(2, 0, 0, 0xffd060, 2), glow(-2, 0, 0, 0xffd060, 2));
-  return out;
-}
-
-/** Spjut: långt, smalt och spetsigt, pekar åt +dx. Dyker mot spelaren. */
-function spjut(): VoxelModel {
-  const out: VoxelModel = [];
-  for (let x = -3; x <= 4; x++) out.push(hull(x, 0, 0, 0xff3b3b, 1.3));
-  for (let x = -2; x <= 1; x++) out.push(hull(x, 1, 0, 0xc01818, 1.1), hull(x, -1, 0, 0xc01818, 1.1), hull(x, 0, 1, 0xc01818, 1.1), hull(x, 0, -1, 0xc01818, 1.1));
-  out.push(hull(-3, 1, 0, 0xc01818), hull(-3, -1, 0, 0xc01818), hull(-3, 0, 1, 0xc01818), hull(-3, 0, -1, 0xc01818));
-  out.push(glow(5, 0, 0, 0xffffc0, 3.2), glow(-4, 0, 0, 0xff9a20, 2.8), glow(0, 0, 0, 0xffe080, 2.4));
-  return out;
-}
-
-/** Bastion: stor pansrad kub med glödande kärna som syns genom luckor. Tål mycket. */
-function bastion(): VoxelModel {
-  const out: VoxelModel = [];
-  for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) for (let z = -2; z <= 2; z++) {
-    const m = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
-    if (m !== 2) continue;
-    const corner = Math.abs(x) === 2 && Math.abs(y) === 2 && Math.abs(z) === 2;
-    const faceCentre = [x, y, z].filter((c) => c === 0).length === 2;
-    if (faceCentre) continue; // lucka där kärnan syns
-    out.push(corner ? glow(x, y, z, 0xffc040, 2.2) : hull(x, y, z, 0x5b3cff, 0.9));
-  }
-  out.push(glow(0, 0, 0, 0xffe090, 3.2), glow(1, 0, 0, 0xffb040, 2.4), glow(-1, 0, 0, 0xffb040, 2.4));
-  return out;
-}
-
-/** Orm: ledad kedja av block med glödande ögon i huvudet, huvudet åt +dx. */
-function orm(): VoxelModel {
-  const out: VoxelModel = [];
-  // huvudet: 3x3x3 vid x = -1..1
-  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) out.push(hull(x, y, z, 0x2fc260, 1.1));
-  // kroppen: fem segment om 2x2x2 med glödande rand, ett steg mellanrum
-  for (let i = 1; i <= 5; i++) {
-    const cx = -i * 3 - 1;
-    for (let x = cx; x <= cx + 1; x++) for (let y = 0; y <= 1; y++) for (let z = 0; z <= 1; z++) {
-      out.push(x === cx + 1 ? glow(x, y - 0.5, z - 0.5, 0x6bffa0, 1.8) : hull(x, y - 0.5, z - 0.5, 0x24a050, 1));
+  const cx = Math.floor(bp.layers[0][0].length * 0.5);
+  const rows = bp.layers[0].length;
+  bp.layers.forEach((rowsOfLayer, z) => {
+    for (const sz of z === 0 ? [0] : [z, -z]) {
+      rowsOfLayer.forEach((row, ry) => {
+        for (let x = 0; x < row.length; x++) {
+          const ch = row[x];
+          if (ch === '.') continue;
+          const v: Voxel = voxel(x - cx, Math.floor(rows / 2) - ry, sz, bp.colors[ch as Glyph], BRIGHTNESS[ch as Glyph]);
+          v.glow = GLOWING.includes(ch);
+          out.push(v);
+        }
+      });
     }
-  }
-  out.push(glow(2, 1, 1, 0xffffc0, 3.2), glow(2, 1, -1, 0xffffc0, 3.2));
+  });
   return out;
 }
 
-const BUILDERS: Record<EnemyKind, () => VoxelModel> = {
-  kristall: () => ENEMY_MODEL,
-  svarm, spjut, bastion, orm,
+/** Fat: rund skiva med lysande kant och en glödande kupol. Ser likadan ut från alla håll. */
+function fat(): VoxelModel {
+  const out: VoxelModel = [];
+  for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) {
+    const r = Math.hypot(x, z);
+    if (r > 6) continue;
+    const rim = r > 5;
+    out.push(rim && (x + z) % 2 === 0 ? voxel(x, 0, z, 0xffe45a, 2.6) : voxel(x, 0, z, 0x8c98b3, 0.9));
+    if (r <= 4) out.push(voxel(x, -1, z, 0x5d6882, 0.8));
+    if (r <= 3) out.push(voxel(x, 1, z, 0x66ffcc, 1.9));
+    if (r <= 1.5) out.push(voxel(x, 2, z, 0xb8ffe6, 2.4));
+  }
+  return out.map((v) => ({ ...v, glow: v.r > 1.5 || v.g > 1.5 || v.b > 1.5 }));
+}
+
+const BULLET_MODELS: Record<BulletKind, () => VoxelModel> = {
+  // klot: ljusblå kula
+  klot: () => [voxel(0, 0, 0, 0xcfd8ff, 3.4, 1.2), ...([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => voxel(x, y, 0, 0x6f7bff, 2.2, 0.8))],
+  // mina: röd, en liten kub med fyra spetsar
+  mina: () => [voxel(0, 0, 0, 0xff5a2a, 3.2, 1.3), ...([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => voxel(x, y, 0, 0xff2a1a, 2.0, 0.6))],
+  // lång: lila stråle som bleknar bakåt
+  lang: () => Array.from({ length: 8 }, (_, i) => voxel(-i, 0, 0, i < 2 ? 0xf0d8ff : 0xb04bff, 3.6 - i * 0.4, 0.9 - i * 0.07)),
+  // drop: grön droppe som faller, svansen uppåt
+  drop: () => Array.from({ length: 5 }, (_, i) => voxel(0, i, 0, i === 0 ? 0xe8ffd0 : 0x6bff4a, 3.4 - i * 0.5, 0.95 - i * 0.1)),
 };
-const cache = new Map<EnemyKind, VoxelModel>();
+
+const enemyCache = new Map<EnemyKind, VoxelModel>();
+const bulletCache = new Map<BulletKind, VoxelModel>();
 export function getEnemyModel(kind: EnemyKind): VoxelModel {
-  let m = cache.get(kind);
-  if (!m) { m = BUILDERS[kind](); cache.set(kind, m); }
+  let m = enemyCache.get(kind);
+  if (!m) { m = kind === 'fat' ? fat() : fromBlueprint(BLUEPRINTS[kind]); enemyCache.set(kind, m); }
+  return m;
+}
+export function getBulletModel(kind: BulletKind): VoxelModel {
+  let m = bulletCache.get(kind);
+  if (!m) { m = BULLET_MODELS[kind](); bulletCache.set(kind, m); }
   return m;
 }

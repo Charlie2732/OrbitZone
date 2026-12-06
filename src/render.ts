@@ -8,9 +8,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
-import { ENEMY_MODEL, BULLET_MODEL, trackCubes, terrainCubes, type VoxelModel } from './voxels';
+import { BULLET_MODEL, trackCubes, terrainCubes, type VoxelModel } from './voxels';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
+import { getEnemyModel, getBulletModel } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
@@ -234,7 +235,12 @@ export class Renderer {
     }
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
-      if (en.alive && n + ENEMY_MODEL.length <= BODY_CAPACITY) n = this.writeModel(n, ENEMY_MODEL, en.theta, en.y, 1);
+      const model = getEnemyModel(en.kind);
+      if (en.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing);
+    }
+    for (const b of game.enemyBullets) {
+      const model = getBulletModel(b.kind);
+      if (b.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, b.theta, b.y, Math.sign(b.velTheta) || 1);
     }
     this.bodies.count = n;
     this.bodies.instanceMatrix.needsUpdate = true;

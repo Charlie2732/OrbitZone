@@ -32,6 +32,30 @@ export function playShot(): void {
   o.start(t); o.stop(t + 0.11);
 }
 
+let lastEnemyShot = 0;
+/** Fiendeskott: varje vapen har sin egen klang, så man hör vad som kommer. */
+export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop'): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (t - lastEnemyShot < 0.05) return;
+  lastEnemyShot = t;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  const [type, f0, f1, len, vol] = {
+    klot: ['sine', 700, 380, 0.12, 0.07],
+    mina: ['triangle', 220, 90, 0.25, 0.09],
+    lang: ['sawtooth', 1400, 260, 0.14, 0.04],
+    drop: ['sine', 420, 160, 0.22, 0.07],
+  }[kind] as [OscillatorType, number, number, number, number];
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + len);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(master);
+  o.start(t); o.stop(t + len + 0.01);
+}
+
 export function playExplosion(big = false): void {
   if (!ctx) return;
   const t = ctx.currentTime;
