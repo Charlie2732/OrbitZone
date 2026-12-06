@@ -6,7 +6,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion, playEnemyShot } from './audio';
-import { startMusic, toggleMusic } from './music';
+import { preloadMusic, startMusic, toggleMusic } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { createPanel, type Stats } from './panel';
 import { drawRadar } from './radar';
@@ -29,6 +29,7 @@ const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
 initInput();
 createPanel(params.debug, stats);
+preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan starta direkt när spelet börjar
 startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
 for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { if (introVisible()) return; initAudio(); startMusic(); });
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
@@ -65,6 +66,7 @@ let last = performance.now();
 let acc = 0;
 let statTimer = 0;
 const blasts: { at: number; theta: number; y: number }[] = []; // fördröjda sekundärexplosioner när du dör
+let musicTried = false;
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
 function frame(now: number): void {
@@ -72,6 +74,7 @@ function frame(now: number): void {
   last = now;
   quality.update(dt);
   const holding = updateIntro(dt); // spelet står still medan studiobilden visas
+  if (!musicTried && !introVisible()) { musicTried = true; startMusic(); } // direkt när spelet börjar; blockerar webbläsaren det startar den vid första trycket
 
   for (let i = blasts.length - 1; i >= 0; i--) {
     const bl = blasts[i];
