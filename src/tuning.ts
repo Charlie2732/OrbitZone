@@ -27,6 +27,7 @@ export interface Tuning {
   exposure: number; // total ljusstyrka efter filmisk färgton
   enemyFireInterval: number; // sekunder mellan fiendeskott (före typens egen faktor)
   enemyBulletSpeed: number; // grundfart för fiendeskott (enheter/s)
+  camMinAspect: number; // smala skärmar (mobil stående): kameran backar så att bilden är minst så här bred jämfört med hög
   camDistance: number; // kamerans avstånd från banan
   camHeight: number; // kamerans höjd över banans mitt
   camFov: number; // synfält i grader
@@ -69,6 +70,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'envLight', group: 'Grafik', label: 'Omgivningsljus', min: 0, max: 1.5, step: 0.01, value: 0.25 },
   { key: 'exposure', group: 'Grafik', label: 'Exponering', min: 0.3, max: 2, step: 0.01, value: 0.7 },
   { key: 'enemySpeed', group: 'Fiende', label: 'Fart (enh/s)', min: 0, max: 60, step: 1, value: 10 },
+  { key: 'camMinAspect', group: 'Kamera', label: 'Min. bildformat (mobil)', min: 0.6, max: 2.2, step: 0.05, value: 1.6 },
   { key: 'camDistance', group: 'Kamera', label: 'Avstånd', min: 12, max: 80, step: 0.5, value: 28 },
   { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 11 },
   { key: 'camFov', group: 'Kamera', label: 'Synfält (grader)', min: 20, max: 90, step: 1, value: 45 },

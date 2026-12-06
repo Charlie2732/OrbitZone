@@ -106,7 +106,13 @@ export class Renderer {
   }
 
   /** Halva synliga bågen runt kamerans mitt, i radianer (kameran står ett cylinderradie ut). */
-  get viewHalfArc(): number { return Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect * TUNING.camDistance / RADIUS); }
+  get viewHalfArc(): number { return Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect * this.camDist / RADIUS); }
+
+  /** Kamerans avstånd. På smala skärmar (mobil stående) backar kameran så att man ser lika mycket i sidled som på en bred skärm. */
+  private get camDist(): number {
+    const back = Math.min(2.5, Math.max(1, TUNING.camMinAspect / this.camera.aspect));
+    return TUNING.camDistance * back;
+  }
 
   /** Ljusblixt från en explosion vid (theta,y). Summeras och kapas så kedjor inte bränner ut bilden. */
   addExplosionLight(theta: number, y: number, power: number): void {
@@ -301,7 +307,10 @@ export class Renderer {
       this.camera.fov = TUNING.camFov;
       this.camera.updateProjectionMatrix();
     }
-    const dist = RADIUS + TUNING.camDistance;
+    const dist = RADIUS + this.camDist;
+    const back = this.camDist / TUNING.camDistance;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = 50 * back; fog.far = 130 * back; // dimman följer med, så banan inte försvinner
     this.camera.position.set(dist * s, HEIGHT / 2 + TUNING.camHeight, dist * c);
 
     this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt);
