@@ -1,0 +1,25 @@
+# Gränssnitt: URL-parametrar, tangenter och panel
+
+Spelet har inget nätverks-API. De "externa" gränssnitten är adressen, indata och panelen.
+
+## URL-parametrar
+| Parameter | Effekt | Ogiltigt värde |
+|---|---|---|
+| `?fiender=N` | Startar med N fiender (heltal 0–500) | Ignoreras → standard 12 |
+| `?ododlig` | Skeppet förstörs inte vid kollision | – |
+| `?debug` | Panelen synlig från start (och fps-räknare) | – |
+
+Parametrar kan kombineras: `?debug&fiender=50&ododlig`.
+
+## Indata
+| Åtgärd | Tangentbord | Touch |
+|---|---|---|
+| Styr vänster/höger | ← → / A D | dra i vänstra halvan |
+| Styr upp/ner | ↑ ↓ / W S | dra i vänstra halvan |
+| Skjut (håll för kontinuerlig eld) | Mellanslag | skjutknapp höger |
+| Visa/dölj panel | `P` | – |
+
+## Panel
+Alla fält i `Tuning` (se [data-model.md](../data-model.md)) som skjutreglage, grupperade i
+Skepp / Skott / Explosion / Skakning / Glow / Fiende, plus skrivskyddad fps och kvalitetsnivå.
+Ändringar gäller direkt (nästa bildruta). Inget sparas.
