@@ -21,7 +21,7 @@ import { MAX_PARTICLES, type Particles } from './particles';
 const BODY_CAPACITY = 40000;
 /** Kubens kantlängd: lite mindre än avståndet mellan kuberna, så springorna visar att de är kuber. */
 /** Telefon eller surfplatta (tryckskärm): får lägre upplösning och färre effekter från början. */
-export const IS_MOBILE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+export const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || new URLSearchParams(location.search).has('mobil'); // ?mobil tvingar mobilläge (för test på dator)
 
 /** Fienderna ritas lite större på telefon, så de syns när kameran backat ut på en smal skärm. */
 const MOBILE_ENEMY_SCALE = IS_MOBILE ? 1.35 : 1;

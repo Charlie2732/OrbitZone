@@ -8,6 +8,7 @@ import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion, playEnemyShot } from './audio';
 import { preloadMusic, startMusic, toggleMusic } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
+import { needsRotate, tryLandscape } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
 import { getShip } from './ships';
@@ -31,6 +32,7 @@ createPanel(params.debug, stats);
 preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan starta direkt när spelet börjar
 startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
 for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { if (introVisible()) return; initAudio(); startMusic(); });
+window.addEventListener('pointerdown', () => { if (!introVisible()) tryLandscape(); });
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
 
 const hooks: Hooks = {
@@ -72,7 +74,7 @@ function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
   last = now;
   quality.update(dt);
-  const holding = updateIntro(dt); // spelet står still medan studiobilden visas
+  const holding = updateIntro(dt) || needsRotate(); // spelet står still medan studiobilden visas, och när telefonen är stående
   if (!musicTried && !introVisible()) { musicTried = true; startMusic(); } // direkt när spelet börjar; blockerar webbläsaren det startar den vid första trycket
 
   for (let i = blasts.length - 1; i >= 0; i--) {
