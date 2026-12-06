@@ -72,6 +72,27 @@ describe('spel', () => {
   });
 });
 
+describe('krock med husen', () => {
+  it('skeppet exploderar om det flyger för lågt, även under skyddet', () => {
+    const g = new Game(0, false), h = hooks();
+    expect(g.ship.shield).toBeGreaterThan(0);
+    for (let i = 0; i < 600 && g.ship.alive; i++) g.update(1 / 120, { moveX: 0, moveY: -1, fire: false }, h);
+    expect(g.ship.alive).toBe(false);
+    expect(h.deaths).toBe(1);
+  });
+  it('?ododlig studsar upp i stället för att explodera', () => {
+    const g = new Game(0, true), h = hooks();
+    for (let i = 0; i < 600; i++) g.update(1 / 120, { moveX: 0, moveY: -1, fire: false }, h);
+    expect(g.ship.alive).toBe(true);
+    expect(h.deaths).toBe(0);
+  });
+  it('går att flyga strax ovanför husen', () => {
+    const g = new Game(0, false), h = hooks();
+    for (let i = 0; i < 120; i++) g.update(1 / 120, { moveX: 0, moveY: i < 60 ? -1 : 1, fire: false }, h);
+    expect(g.ship.alive).toBe(true);
+  });
+});
+
 describe('skjuta oberoende av flygriktning (som Resogun)', () => {
   it('skeppet kan flyga höger och skjuta vänster, och vänder sig åt skjutriktningen', () => {
     const g = new Game(0, false), h = hooks();

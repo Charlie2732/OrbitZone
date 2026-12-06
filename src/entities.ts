@@ -16,6 +16,8 @@ const FIRE_RANGE = 26; // fiender skjuter bara när de är så här nära i sidl
 const DROP_RANGE = 10; // fatet släpper bara skott när spelaren är så här nära rakt under
 const Y_MIN = TERRAIN_TOP + 0.8; // ovanför stadens tak
 const Y_MAX = HEIGHT - 1;
+const Y_FLOOR = 0.5; // absolut lägsta höjd (golvet under krashgränsen, så att höjden aldrig blir negativ)
+const crashY = (): number => Math.max(Y_FLOOR + 0.1, TERRAIN_TOP + TUNING.crashMargin); // flyger skeppet så lågt har det nuddat husen och exploderar
 const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
 const SPAWN_SHIELD = 2.5; // sekunder du är oskadbar efter att du dykt upp (skeppet blinkar)
 const BULLET_R = 0.4;
@@ -72,7 +74,7 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
   ship.roll = approach(ship.roll, input.moveY * (TUNING.shipBank * Math.PI) / 180, k, dt);
   ship.theta = wrapAngle(ship.theta + ship.velTheta * dt);
   ship.y += ship.velY * dt;
-  if (ship.y < Y_MIN) { ship.y = Y_MIN; ship.velY = 0; }
+  if (ship.y < Y_FLOOR) { ship.y = Y_FLOOR; ship.velY = 0; }
   if (ship.y > Y_MAX) { ship.y = Y_MAX; ship.velY = 0; }
   // Skeppet vänder sig dit det skjuter (som i Resogun), annars dit det flyger.
   if (input.fire && input.fireDir) ship.facing = input.fireDir;
@@ -139,6 +141,12 @@ export class Game {
 
     if (ship.alive) {
       stepShip(ship, input, dt);
+      if (ship.y <= crashY()) {
+        if (this.invincible) { ship.y = Y_MIN; ship.velY = 0; } // ?ododlig: studsar upp i stället för att explodera
+        else this.killShip(hooks); // krock med husen: skyddet hjälper inte
+      }
+    }
+    if (ship.alive) {
       ship.fireCooldown -= dt;
       if (input.fire && ship.fireCooldown <= 0) {
         this.spawnBullet();
