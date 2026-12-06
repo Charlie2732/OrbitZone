@@ -18,7 +18,8 @@ const Y_MIN = TERRAIN_TOP + 0.8; // ovanför stadens tak
 const Y_MAX = HEIGHT - 1;
 const SHIP_R = 0.9;
 const BULLET_R = 0.4;
-const RESPAWN_DELAY = 1.5;
+const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
+const WAVE_SIZE = 6; // fiender per våg
 
 export class Ship {
   theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
@@ -78,6 +79,8 @@ export class Game {
   bullets: Bullet[] = [];
   enemyBullets: EnemyBullet[] = [];
   time = 0;
+  /** Nästa fiender som dyker upp kommer i en våg från samma håll, strax utanför bild. */
+  private waveTheta = 0; private waveLeft = 0;
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
     for (let i = 0; i < MAX_ENEMIES; i++) {
@@ -98,10 +101,13 @@ export class Game {
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     const n = Math.min(this.targetEnemies, MAX_ENEMIES);
-    const arc = Math.PI * 2 - 1.6;
+    // Fienderna börjar i vågor om sex, jämnt fördelade runt cylindern (utom närmast skeppet).
+    const groups = Math.max(1, Math.ceil(n / WAVE_SIZE));
+    const arc = Math.PI * 2 - 1.8;
+    this.waveLeft = 0;
     this.enemies.forEach((e, i) => {
       e.alive = i < n;
-      if (e.alive) this.placeEnemy(e, 0.8 + ((i + Math.random() * 0.5) / n) * arc);
+      if (e.alive) this.placeEnemy(e, 0.9 + ((Math.floor(i / WAVE_SIZE) + 0.5) / groups) * arc + (Math.random() - 0.5) * 0.2);
     });
   }
 
@@ -119,8 +125,13 @@ export class Game {
   private killEnemy(e: Enemy, hooks: Hooks): void {
     e.alive = false;
     hooks.enemyKilled(e);
-    // Håll antalet uppe: ny fiende på andra sidan cylindern.
-    this.placeEnemy(e, this.ship.theta + Math.PI + (Math.random() - 0.5) * 1.5);
+    // Håll antalet uppe: nya fiender kommer i vågor strax utanför bild, från ena eller andra sidan.
+    if (this.waveLeft <= 0) {
+      this.waveTheta = this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.4);
+      this.waveLeft = WAVE_SIZE;
+    }
+    this.waveLeft--;
+    this.placeEnemy(e, this.waveTheta + (Math.random() - 0.5) * 0.18);
   }
 
   update(dt: number, input: Input, hooks: Hooks): void {

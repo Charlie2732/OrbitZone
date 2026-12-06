@@ -6,7 +6,7 @@ describe('skepp enligt docs/skeppsritningar.md', () => {
     expect(getShip('pil').model.length).toBe(95);
     expect(getShip('klinga').model.length).toBe(73);
   });
-  it('bara E, A och C är självlysande, och de lyser över 1 så bloom tar dem', () => {
+  it('bara motorn (E) är självlysande, och den lyser över 1 så bloom tar den', () => {
     for (const id of ['pil', 'klinga', 'vinge'] as const) {
       const m = getShip(id).model;
       expect(m.some((v) => v.glow)).toBe(true);

@@ -17,7 +17,11 @@ export interface Tuning {
   explosionSpeed: number; // enheter/s
   explosionLife: number; // s
   shakeStrength: number;
-  shakeDecay: number; // 1/s
+  shakeDecay: number;
+  hitstop: number; // korta stopp i spelet vid träff, millisekunder
+  debrisRest: number; // sekunder som fragment ligger kvar på marken innan de tonar ut
+  vignette: number; // mörka hörn, 0 = av
+  chroma: number; // färgsplittring vid stora explosioner, 0 = av // 1/s
   bloomStrength: number;
   bloomRadius: number;
   bloomThreshold: number;
@@ -31,7 +35,8 @@ export interface Tuning {
   musicVolume: number; // 0 = ingen musik
   camMinAspect: number; // smala skärmar (mobil stående): kameran backar så att bilden är minst så här bred jämfört med hög
   camDistance: number; // kamerans avstånd från banan
-  camHeight: number; // kamerans höjd över banans mitt
+  camHeight: number; // kamerans höjd över skeppets nivå (0 = i skeppets höjd, tittar rakt fram)
+  camFollowY: number; // hur mycket kameran följer skeppet upp och ner (0 = fast i banans mitt, 1 = alltid i skeppets höjd)
   camFov: number; // synfält i grader
   modelScale: number; // storlek på skepp, fiender, skott och fragment (1 = standard)
 }
@@ -62,8 +67,12 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'explosionSpeed', group: 'Explosion', label: 'Spridningsfart', min: 1, max: 40, step: 0.5, value: 10 },
   { key: 'explosionLife', group: 'Explosion', label: 'Livslängd (s)', min: 0.2, max: 4, step: 0.05, value: 1.2 },
   { key: 'shakeStrength', group: 'Skakning', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 1 },
+  { key: 'hitstop', group: 'Skakning', label: 'Hitstop (ms)', min: 0, max: 150, step: 5, value: 40 },
+  { key: 'debrisRest', group: 'Explosion', label: 'Fragment ligger kvar (s)', min: 0, max: 8, step: 0.1, value: 2.5 },
+  { key: 'vignette', group: 'Grafik', label: 'Vinjett', min: 0, max: 1, step: 0.01, value: 0.45 },
+  { key: 'chroma', group: 'Grafik', label: 'Färgsplittring (explosion)', min: 0, max: 2, step: 0.05, value: 0.6 },
   { key: 'shakeDecay', group: 'Skakning', label: 'Avtagande (/s)', min: 0.5, max: 10, step: 0.1, value: 2.5 },
-  { key: 'bloomStrength', group: 'Glow', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 1.2 },
+  { key: 'bloomStrength', group: 'Glow', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 0.55 },
   { key: 'bloomRadius', group: 'Glow', label: 'Radie', min: 0, max: 1.5, step: 0.05, value: 0.6 },
   { key: 'bloomThreshold', group: 'Glow', label: 'Tröskel', min: 0, max: 1, step: 0.01, value: 0.8 },
   { key: 'enemyFireInterval', group: 'Fiende', label: 'Tid mellan skott (s)', min: 0.4, max: 20, step: 0.1, value: 7 },
@@ -76,9 +85,10 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
   { key: 'camMinAspect', group: 'Kamera', label: 'Min. bildformat (mobil)', min: 0.6, max: 2.2, step: 0.05, value: 1.6 },
   { key: 'camDistance', group: 'Kamera', label: 'Avstånd', min: 12, max: 80, step: 0.5, value: 28 },
-  { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 11 },
+  { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 0 },
+  { key: 'camFollowY', group: 'Kamera', label: 'Följ skeppet i höjd', min: 0, max: 1, step: 0.05, value: 0.85 },
   { key: 'camFov', group: 'Kamera', label: 'Synfält (grader)', min: 20, max: 90, step: 1, value: 45 },
-  { key: 'modelScale', group: 'Kamera', label: 'Storlek skepp/fiender', min: 0.4, max: 3, step: 0.05, value: 0.8 },
+  { key: 'modelScale', group: 'Kamera', label: 'Storlek skepp/fiender', min: 0.4, max: 3, step: 0.05, value: 1.2 },
 ];
 
 export const TUNING = {} as Tuning;

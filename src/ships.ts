@@ -4,7 +4,7 @@
 import { voxel, type VoxelModel } from './voxels';
 
 export type ShipId = 'pil' | 'klinga' | 'vinge';
-export const DEFAULT_SHIP: ShipId = 'vinge';
+export const DEFAULT_SHIP: ShipId = 'pil';
 
 type Glyph = 'H' | 'A' | 'C' | 'E' | 'G';
 interface Blueprint { colors: Record<Glyph, number>; layers: string[][] }
@@ -93,8 +93,8 @@ const BLUEPRINTS: Record<ShipId, Blueprint> = {
 
 // Ljusstyrka per tecken. Självlysande tecken ligger långt över 1 så att bloom tar dem;
 // skrovet dämpas så att det förblir matt och inte glöder av ljuset.
-const BRIGHTNESS: Record<Glyph, number> = { H: 0.55, A: 1.2, C: 1.4, E: 1.6, G: 0.8 };
-const GLOWING: Glyph[] = ['A', 'C', 'E'];
+const BRIGHTNESS: Record<Glyph, number> = { H: 0.55, A: 0.8, C: 0.8, E: 1.8, G: 0.8 };
+const GLOWING: Glyph[] = ['E']; // bara motorn lyser starkt; accenter och kupol behåller sin färg
 
 export interface ShipDef {
   id: ShipId;

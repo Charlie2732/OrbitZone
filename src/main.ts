@@ -37,30 +37,48 @@ const hooks: Hooks = {
   },
   enemyShot(kind) { playEnemyShot(kind); },
   enemyKilled(e) {
+    hitstop = Math.max(hitstop, TUNING.hitstop / 1000);
     particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level);
     renderer.addTrauma(0.35);
     renderer.addExplosionLight(e.theta, e.y, 8);
     playExplosion();
   },
   shipKilled(s) {
-    particles.spawnExplosion(ship.model, s.theta, s.y, s.facing, s.velTheta, quality.level, 4);
+    hitstop = Math.max(hitstop, (TUNING.hitstop * 3) / 1000);
+    // en stor första smäll, sedan fem mindre som följer efter över en halv sekund
+    particles.spawnExplosion(ship.model, s.theta, s.y, s.facing, s.velTheta, quality.level, 6);
     renderer.addTrauma(1);
-    renderer.addExplosionLight(s.theta, s.y, 30);
+    renderer.addExplosionLight(s.theta, s.y, 40);
     playExplosion(true);
+    for (let i = 0; i < 5; i++) {
+      blasts.push({ at: performance.now() / 1000 + 0.1 + i * 0.11 + Math.random() * 0.05, theta: s.theta + (Math.random() - 0.5) * 0.05, y: s.y + (Math.random() - 0.5) * 2.5 });
+    }
   },
 };
 
 let last = performance.now();
 let acc = 0;
 let statTimer = 0;
+const blasts: { at: number; theta: number; y: number }[] = []; // fördröjda sekundärexplosioner när du dör
+let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
 function frame(now: number): void {
-  const dt = Math.min((now - last) / 1000, 0.1); // efter flikbyte hoppar vi inte i tid
+  const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
   last = now;
   quality.update(dt);
 
+  for (let i = blasts.length - 1; i >= 0; i--) {
+    const bl = blasts[i];
+    if (now / 1000 < bl.at) continue;
+    blasts.splice(i, 1);
+    particles.spawnExplosion(ship.model, bl.theta, bl.y, 1, 0, quality.level, 1.5);
+    renderer.addTrauma(0.5);
+    renderer.addExplosionLight(bl.theta, bl.y, 14);
+    playExplosion();
+  }
+
   pollInput();
-  acc += dt;
+  if (hitstop > 0) hitstop -= dt; else acc += dt; // hitstop: simuleringen står still, bilden och skakningen går vidare
   while (acc >= STEP) {
     game.update(STEP, input, hooks);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {

@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TUNING } from './tuning';
@@ -24,6 +25,8 @@ export class Renderer {
   private camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
+  /** Sista steget: vinjett och färgsplittring (efter filmisk färgton, i skärmens färgrum). */
+  private finish: ShaderPass;
   private bodies: THREE.InstancedMesh;
   /** Staden och banans skenor: tusentals kuber som aldrig rör sig. Enkla kuber (inte rundade) för att spara grafikkraft. */
   private world: THREE.InstancedMesh;
@@ -31,6 +34,7 @@ export class Renderer {
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
   camTheta = 0;
+  private camY = HEIGHT / 2;
   private trauma = 0;
   private time = 0;
   private pixelKey = '';
@@ -74,6 +78,20 @@ export class Renderer {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), TUNING.bloomStrength, TUNING.bloomRadius, TUNING.bloomThreshold);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.finish = new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, uVig: { value: 0.45 }, uCA: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `
+        uniform sampler2D tDiffuse; uniform float uVig; uniform float uCA; varying vec2 vUv;
+        void main() {
+          vec2 d = vUv - 0.5;
+          vec2 off = d * uCA; // färgkanalerna förskjuts utåt från mitten
+          vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+          float v = smoothstep(0.85, 0.25, length(d) * 1.15); // mörkare mot hörnen
+          gl_FragColor = vec4(c * mix(1.0, v, uVig), 1.0);
+        }`,
+    });
+    this.composer.addPass(this.finish);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -257,13 +275,13 @@ export class Renderer {
     this.bodies.instanceColor!.needsUpdate = true;
 
     this.writeDebris(particles);
-    this.updateCamera(dt, ship.theta, ship.velTheta);
+    this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till
     localToWorld(ship.theta, ship.y, 1, 0, 0, 7, this.tmp);
     this.shipLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
-    this.shipLight.intensity = ship.alive ? 4 : 0;
+    this.shipLight.intensity = ship.alive ? 2 : 0;
     this.boomLight.intensity *= Math.exp(-9 * dt);
 
     // glow
@@ -273,6 +291,9 @@ export class Renderer {
     this.bloom.strength = TUNING.bloomStrength;
     this.bloom.radius = TUNING.bloomRadius;
     this.bloom.threshold = TUNING.bloomThreshold;
+    this.finish.enabled = quality >= 0.5 && (TUNING.vignette > 0 || TUNING.chroma > 0); // extra helskärmssteg: av först när det blir tungt
+    this.finish.uniforms.uVig.value = TUNING.vignette;
+    this.finish.uniforms.uCA.value = this.trauma * this.trauma * TUNING.chroma * 0.03; // bara vid stora explosioner
     this.composer.render();
   }
 
@@ -285,7 +306,7 @@ export class Renderer {
       const life = p.life[i];
       if (life <= 0) continue;
       const frac = life / p.maxLife[i];
-      const k = size * p.size[i] * Math.min(1, frac * 3);
+      const k = size * p.size[i] * Math.min(1, life / p.fade[i]);
       const a = p.rot[i * 2], b = p.rot[i * 2 + 1];
       const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
       const o = n * 16;
@@ -293,7 +314,8 @@ export class Renderer {
       m[o + 4] = sa * sb * k; m[o + 5] = cb * k; m[o + 6] = ca * sb * k; m[o + 7] = 0;
       m[o + 8] = sa * cb * k; m[o + 9] = -sb * k; m[o + 10] = ca * cb * k; m[o + 11] = 0;
       m[o + 12] = p.pos[i * 3]; m[o + 13] = p.pos[i * 3 + 1]; m[o + 14] = p.pos[i * 3 + 2]; m[o + 15] = 1;
-      const hot = 1 + 2.5 * frac * frac; // nyfödda fragment är vitglödgade
+      // nyfödda fragment är vitglödgade; fragment med fysik svalnar på ungefär en halv sekund
+      const hot = p.kind[i] === 1 ? 1 + 2.5 * Math.exp(-(p.maxLife[i] - life) * 2.5) : 1 + 2.5 * frac * frac;
       col[n * 3] = p.color[i * 3] * hot; col[n * 3 + 1] = p.color[i * 3 + 1] * hot; col[n * 3 + 2] = p.color[i * 3 + 2] * hot;
       n++;
     }
@@ -302,7 +324,7 @@ export class Renderer {
     this.debris.instanceColor!.needsUpdate = true;
   }
 
-  private updateCamera(dt: number, shipTheta: number, shipVel: number): void {
+  private updateCamera(dt: number, shipTheta: number, shipVel: number, shipY: number): void {
     // Kameran släpar efter skeppet och tittar lite framåt, vilket ger känsla av fart.
     const target = shipTheta + shipVel * 0.12;
     this.camTheta = wrapAngle(this.camTheta + angleDiff(target, this.camTheta) * (1 - Math.exp(-5 * dt)));
@@ -315,7 +337,10 @@ export class Renderer {
     const back = this.camDist / TUNING.camDistance;
     const fog = this.scene.fog as THREE.Fog;
     fog.near = 50 * back; fog.far = 130 * back; // dimman följer med, så banan inte försvinner
-    this.camera.position.set(dist * s, HEIGHT / 2 + TUNING.camHeight, dist * c);
+    // Kameran står utanför cylindern och följer skeppets höjd, och tittar rakt in mot banan (aldrig uppifrån).
+    const wantY = HEIGHT / 2 + (shipY - HEIGHT / 2) * TUNING.camFollowY + TUNING.camHeight;
+    this.camY += (wantY - this.camY) * (1 - Math.exp(-4 * dt));
+    this.camera.position.set(dist * s, this.camY, dist * c);
 
     this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt);
     const amp = this.trauma * this.trauma * TUNING.shakeStrength;
@@ -325,7 +350,7 @@ export class Renderer {
     this.camera.position.x += c * nx * amp;
     this.camera.position.z += -s * nx * amp;
     this.camera.position.y += ny * amp;
-    this.camera.lookAt(RADIUS * s, HEIGHT / 2, RADIUS * c);
+    this.camera.lookAt(RADIUS * s, this.camY - ny * amp, RADIUS * c);
   }
 }
 
@@ -352,7 +377,7 @@ function makeStars(): THREE.Points {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xaab8ff, size: 1.6, sizeAttenuation: false, fog: false }));
+  return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x6a7498, size: 1.3, sizeAttenuation: false, fog: false }));
 }
 
 /** Genomskinlig cylinderyta som ger banan en kropp. */
@@ -365,41 +390,29 @@ function makeWall(): THREE.Mesh {
   return m;
 }
 
-function bandedTexture(stops: [number, string][]): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = 4; c.height = 128;
-  const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 0, 128);
-  for (const [at, col] of stops) grad.addColorStop(at, col);
-  g.fillStyle = grad; g.fillRect(0, 0, 4, 128);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** Avlägsna planeter och ringar. Hänger i en grupp som roteras långsamt för parallax. */
+/** Svag nebulosa: stora mjuka färgfläckar långt bort. Hänger i en grupp som roteras långsamt för parallax. */
 function makeBackdrop(): THREE.Group {
   const group = new THREE.Group();
-  const planet = (radius: number, angle: number, dist: number, y: number, stops: [number, string][]) => {
-    const m = new THREE.Mesh(
-      new THREE.SphereGeometry(radius, 32, 24),
-      new THREE.MeshBasicMaterial({ map: bandedTexture(stops), fog: false }),
-    );
-    m.position.set(dist * Math.sin(angle), y, dist * Math.cos(angle));
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,0.5)'); grad.addColorStop(0.5, 'rgba(255,255,255,0.15)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  // [vinkel från rakt bakom banan, höjd, storlek, färg, styrka]
+  const blobs: [number, number, number, number, number][] = [
+    [-0.9, 14, 150, 0x3a1a6a, 0.22], [-0.2, 24, 190, 0x0f4a6a, 0.16], [0.7, 12, 160, 0x5a1a4a, 0.14], [1.6, 20, 170, 0x14305a, 0.16],
+  ];
+  for (const [angle, y, size, color, opacity] of blobs) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: tex, color, opacity, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    }));
+    const a = Math.PI + angle;
+    m.position.set(170 * Math.sin(a), y, 170 * Math.cos(a));
+    m.scale.set(size, size * 0.6, 1);
     group.add(m);
-    return m;
-  };
-  // Kameran tittar mot vinkeln π när bakgrundsgruppen är orörd.
-  const big = planet(12, Math.PI + 0.8, 150, 22, [[0, '#ff9a5a'], [0.35, '#c2336f'], [0.7, '#5a1a7a'], [1, '#1a0b3a']]);
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(20, 0.35, 6, 96),
-    new THREE.MeshBasicMaterial({ color: 0xffb98a, transparent: true, opacity: 0.55, fog: false }),
-  );
-  ring.position.copy(big.position);
-  ring.rotation.set(1.25, 0.2, 0.3);
-  group.add(ring);
-  planet(5, Math.PI - 0.5, 150, 12, [[0, '#6ee0ff'], [0.5, '#2a6ad0'], [1, '#0b1a50']]);
-  planet(3.5, Math.PI + 1.6, 130, 14, [[0, '#d0ffb0'], [1, '#2a7a50']]);
+  }
   return group;
 }
 

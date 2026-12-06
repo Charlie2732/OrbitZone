@@ -66,8 +66,11 @@ export function terrainCubes(radius: number): TerrainCube[] {
     let c = 0;
     while (c < cols) {
       const w = 2 + Math.floor(rnd() * 4);
-      const h = 2 + Math.floor(rnd() * (row.maxH - 1));
+      // mest låga och mellanhöga hus, några höga: ger en siluett med variation
+      const tall = rnd() < 0.15;
+      const h = tall ? Math.ceil(row.maxH * (0.75 + rnd() * 0.25)) : 2 + Math.floor(rnd() * rnd() * (row.maxH - 1) * 1.4);
       const neonColor = neon[Math.floor(rnd() * neon.length)];
+      const neonEdges = rnd() < 0.35; // vissa hus har glödande kanter längs hörnen
       for (let i = 0; i < w && c + i < cols; i++) {
         for (let j = 0; j < h; j++) {
           const top = j === h - 1;
@@ -76,6 +79,7 @@ export function terrainCubes(radius: number): TerrainCube[] {
           const shade = 0.8 + rnd() * 0.4;
           let col: number[] = [0.035 * shade, 0.06 * shade, 0.085 * shade];
           if (top) col = neonColor;
+          else if (neonEdges && (i === 0 || i === w - 1)) col = neonColor.map((x) => x * 0.55);
           else if (lit) col = win;
           out.push({
             theta: ((c + i) / cols) * Math.PI * 2, y: j * TERRAIN_CUBE - 0.4, dz: row.dz, size: TERRAIN_CUBE * 0.96,
@@ -83,7 +87,7 @@ export function terrainCubes(radius: number): TerrainCube[] {
           });
         }
       }
-      c += w + Math.floor(rnd() * 2); // glugg mellan husen
+      c += w + (rnd() < 0.3 ? 1 : 0); // tät stad: få gluggar mellan husen
     }
   }
   return out;
