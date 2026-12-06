@@ -1,0 +1,113 @@
+// Materialet för staden: mörka, lätt blanka PBR-fasader. Fönstren är ett rutnät som räknas ut i shadern
+// (ingen geometri per fönster): ungefär 30 % lyser varmvitt eller cyan, resten är mörkt glas. Takkanterna har tunna neonlinjer.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import type { Building } from './city';
+
+/** Avfasning i världsenheter: lika stor på alla hus, hur stora de än är. */
+const BEVEL = 0.05;
+export const LIT_SHARE = 0.3; // andel tända fönster
+
+export function makeCityMaterial(): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.6 });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec3 aDim; attribute vec4 aInfo;
+        varying vec3 vLocal; varying vec3 vFaceN; varying vec3 vDim; varying vec4 vInfo;`)
+      .replace('#include <begin_vertex>', `
+        // Lådan byggs om i shadern: hörnen dras in så att avfasningen blir lika stor oavsett husets mått.
+        vec3 transformed = sign(position) * (0.5 * aDim - vec3(${BEVEL.toFixed(3)})) + normal * ${BEVEL.toFixed(3)};
+        vLocal = transformed; vFaceN = normal; vDim = aDim; vInfo = aInfo;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vLocal; varying vec3 vFaceN; varying vec3 vDim; varying vec4 vInfo;
+        vec3 gEmis; float gRough; float gMetal;
+        float hash31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+        void facade(inout vec3 base) {
+          vec3 n = abs(vFaceN);
+          float dim = vInfo.z;
+          gEmis = vec3(0.0); gRough = 0.42; gMetal = 0.6;
+          float seed = vInfo.x;
+          if (n.y > max(n.x, n.z)) { // tak: mörkt
+            base = vec3(0.025, 0.03, 0.04) * dim; gRough = 0.6; gMetal = 0.3; return;
+          }
+          bool alongX = n.z > n.x; // fasad som löper längs husets bredd (x) eller djup (z)
+          float u = alongX ? vLocal.x : vLocal.z;
+          float extU = alongX ? vDim.x : vDim.z;
+          float v = vLocal.y + vDim.y * 0.5; // höjd över husets fot
+          float face = alongX ? (vFaceN.z > 0.0 ? 1.0 : 2.0) : (vFaceN.x > 0.0 ? 3.0 : 4.0);
+          float tint = 0.8 + 0.4 * hash31(vec3(seed, face, 3.0));
+          base = vec3(0.045, 0.055, 0.075) * tint * dim;
+          // fönstrens rutnät
+          float cw = 0.34, ch = 0.42;
+          float nU = max(1.0, floor((extU - 0.12) / cw));
+          float cellU = (extU - 0.12) / nU;
+          float gu = (u + extU * 0.5 - 0.06) / cellU;
+          float gv = (v - 0.32) / ch; // markplanet utan fönster längst ned
+          float topLimit = (vDim.y - 0.16 - 0.32) / ch;
+          float iu = floor(gu), iv = floor(gv);
+          vec2 f = vec2(fract(gu), fract(gv));
+          bool inside = gu >= 0.0 && gu < nU && gv >= 0.0 && gv < floor(topLimit);
+          bool pane = inside && f.x > 0.18 && f.x < 0.82 && f.y > 0.2 && f.y < 0.8;
+          if (pane) {
+            float hh = hash31(vec3(iu, iv, seed + face * 13.0));
+            if (hh < ${LIT_SHARE.toFixed(2)}) {
+              float h2 = hash31(vec3(iu + 5.0, iv + 9.0, seed));
+              vec3 warm = vec3(1.9, 1.35, 0.8), cyan = vec3(0.3, 1.5, 1.9);
+              gEmis = (h2 < 0.62 ? warm : cyan) * dim * (0.8 + 0.5 * hash31(vec3(iv, iu, seed + 3.0)));
+              base = vec3(0.0);
+            } else {
+              base = vec3(0.012, 0.022, 0.04) * dim; // mörkt glas som speglar lite av omgivningen
+              gRough = 0.12; gMetal = 0.9;
+            }
+          }
+          // tunn neonlinje längs taket
+          float lip = vDim.y - v;
+          if (vInfo.y > 0.5 && lip < 0.07) {
+            vec3 neon = vInfo.y < 1.5 ? vec3(0.15, 1.5, 2.0) : vec3(1.9, 0.25, 1.5);
+            gEmis = neon * (0.5 + 0.5 * dim);
+            base = vec3(0.0);
+          }
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec3 b = diffuseColor.rgb; facade(b); diffuseColor.rgb = b; }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = gRough;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = gEmis;');
+  };
+  return mat;
+}
+
+/** En enda instanserad mesh för hela staden: få draw calls oavsett antal hus. */
+export function makeCityMesh(buildings: Building[]): THREE.InstancedMesh {
+  const geo = new RoundedBoxGeometry(1, 1, 1, 1, 0.1);
+  const n = buildings.length;
+  const dim = new Float32Array(n * 3), info = new Float32Array(n * 4);
+  const mesh = new THREE.InstancedMesh(geo, makeCityMaterial(), n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  const up = new THREE.Vector3(0, 1, 0);
+  buildings.forEach((b, i) => {
+    q.setFromAxisAngle(up, b.theta); // lokal x längs banan, lokal z utåt
+    p.set(b.radius * Math.sin(b.theta), b.y, b.radius * Math.cos(b.theta));
+    mesh.setMatrixAt(i, m.compose(p, q, one));
+    dim.set([b.w, b.h, b.d], i * 3);
+    info.set([b.seed, b.neon, b.dim, 0], i * 4);
+  });
+  geo.setAttribute('aDim', new THREE.InstancedBufferAttribute(dim, 3));
+  geo.setAttribute('aInfo', new THREE.InstancedBufferAttribute(info, 4));
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.frustumCulled = false; // husens verkliga storlek sätts i shadern, så den inbyggda gränsen stämmer inte
+  return mesh;
+}
+
+/** Tunn, slät ljusring runt cylindern (övre och nedre kanten). */
+export function makeRing(radius: number, y: number, tube: number): THREE.Mesh {
+  const geo = new THREE.TorusGeometry(radius, tube, 6, 256);
+  geo.rotateX(Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.3, 1.5, 2.1) });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = y;
+  mesh.frustumCulled = false;
+  return mesh;
+}

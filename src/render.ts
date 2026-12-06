@@ -10,7 +10,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
-import { BULLET_MODEL, trackCubes, terrainCubes, type VoxelModel } from './voxels';
+import { BULLET_MODEL, type VoxelModel } from './voxels';
+import { cityBuildings } from './city';
+import { makeCityMesh, makeRing } from './citymaterial';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
 import { getEnemyModel, getBulletModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT } from './enemies';
@@ -35,8 +37,6 @@ export class Renderer {
   /** Sista steget: vinjett och färgsplittring (efter filmisk färgton, i skärmens färgrum). */
   private finish: ShaderPass;
   private bodies: THREE.InstancedMesh;
-  /** Staden och banans skenor: tusentals kuber som aldrig rör sig. Enkla kuber (inte rundade) för att spara grafikkraft. */
-  private world: THREE.InstancedMesh;
   private debris: THREE.InstancedMesh;
   /** Skeppsmodellen (glb). Tills den laddats, eller om den inte går att ladda, ritas voxelskeppet. */
   private shipMesh: THREE.Group | null = null;
@@ -96,7 +96,6 @@ export class Renderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const mat = () => { const m = new THREE.MeshStandardMaterial(); this.mats.push(m); return m; };
     const geo = new THREE.BoxGeometry(1, 1, 1); // byts mot rundad kub i updateLook()
-    this.world = this.makeMesh(new THREE.BoxGeometry(1, 1, 1), mat(), BODY_CAPACITY);
     this.bodies = this.makeMesh(geo, mat(), BODY_CAPACITY);
     // Eld och gnistor är mjuka, glödande, additiva puffar som alltid vänder sig mot kameran (inga kuber).
     this.debris = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
@@ -387,20 +386,10 @@ export class Renderer {
     return i;
   }
 
+  /** Staden (en instanserad mesh med fönster i shadern) och två tunna ljusringar uppe och nere. Byggs en gång. */
   private writeTrack(): void {
-    let i = 0;
-    const t = this.tmp;
-    for (const [theta, y, k, size] of trackCubes(RADIUS, HEIGHT)) {
-      localToWorld(theta, y, 1, 0, 0, 0, t);
-      this.writeBody(i++, t[0], t[1], t[2], size, theta, 0.1 * k, 0.9 * k, 1.3 * k, this.world);
-    }
-    for (const t of terrainCubes(RADIUS)) {
-      localToWorld(t.theta, t.y, 1, 0, 0, t.dz, this.tmp);
-      this.writeBody(i++, this.tmp[0], this.tmp[1], this.tmp[2], t.size, t.theta, t.r, t.g, t.b, this.world);
-    }
-    this.world.count = i;
-    this.world.instanceMatrix.needsUpdate = true;
-    this.world.instanceColor!.needsUpdate = true;
+    this.scene.add(makeCityMesh(cityBuildings(RADIUS)));
+    this.scene.add(makeRing(RADIUS, HEIGHT, 0.11), makeRing(RADIUS, -0.55, 0.11));
   }
 
   // --- en bildruta ------------------------------------------------------------------------
