@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loadShipModel } from './shipmodel';
+import { loadShipModel, loadInstancedModel } from './shipmodel';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -35,6 +35,8 @@ export class Renderer {
   /** Skeppsmodellen (glb). Tills den laddats, eller om den inte går att ladda, ritas voxelskeppet. */
   private shipMesh: THREE.Group | null = null;
   private shipLift = -1;
+  /** UFO-modellen (glb), ritad som en InstancedMesh: laddas en gång och återanvänds för alla fiender. */
+  private ufos: THREE.InstancedMesh | null = null;
   private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
@@ -81,6 +83,7 @@ export class Renderer {
     this.updateLook();
     this.writeTrack();
     this.loadShip();
+    this.loadUfo();
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -221,6 +224,32 @@ export class Renderer {
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
   }
 
+  private loadUfo(): void {
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/ufo.glb').then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.9; m.metalness = Math.min(m.metalness, 0.35); }
+      const mesh = new THREE.InstancedMesh(geometry, material, MAX_ENEMIES);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.scene.add(mesh);
+      this.ufos = mesh;
+    }).catch((e) => console.warn('UFO-modellen gick inte att ladda, använder voxelfienderna', e));
+  }
+
+  /** En UFO: upprätt på sin plats på cylindern, snurrar långsamt runt sin egen lodräta axel (olika fas per fiende). */
+  private writeUfo(i: number, theta: number, y: number, id: number): void {
+    const m = this.ufos!.instanceMatrix.array as Float32Array;
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55; // diametern, ungefär som voxelfatet
+    const a = this.time * 0.6 + id * 1.9;
+    const ca = Math.cos(a) * k, sa = Math.sin(a) * k;
+    const o = i * 16;
+    m[o] = ca; m[o + 1] = 0; m[o + 2] = -sa; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = k; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = sa; m[o + 9] = 0; m[o + 10] = ca; m[o + 11] = 0;
+    m[o + 12] = RADIUS * Math.sin(theta); m[o + 13] = y; m[o + 14] = RADIUS * Math.cos(theta); m[o + 15] = 1;
+  }
+
   /** Lyfter modellens färger med egen glöd (samma textur som självlysande) så detaljerna syns även i mörker. */
   private setShipLift(v: number): void {
     if (this.shipLift === v) return;
@@ -320,11 +349,15 @@ export class Renderer {
     for (const b of game.bullets) {
       if (b.alive) n = this.writeModel(n, BULLET_MODEL, b.theta, b.y, Math.sign(b.velTheta) || 1);
     }
+    let u = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
+      if (!en.alive) continue;
+      if (this.ufos) { this.writeUfo(u++, en.theta, en.y, e); continue; }
       const model = getEnemyModel(en.kind);
-      if (en.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing, 1, ENEMY_SIZE);
+      if (n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing, 1, ENEMY_SIZE);
     }
+    if (this.ufos) { this.ufos.count = u; this.ufos.instanceMatrix.needsUpdate = true; }
     for (const b of game.enemyBullets) {
       const model = getBulletModel(b.kind);
       if (b.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, b.theta, b.y, Math.sign(b.velTheta) || 1);

@@ -19,7 +19,6 @@ const Y_MAX = HEIGHT - 1;
 const SHIP_R = 0.9;
 const BULLET_R = 0.4;
 const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
-const WAVE_SIZE = 6; // fiender per våg
 
 export class Ship {
   theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
@@ -30,6 +29,8 @@ export class Ship {
 }
 export class Enemy {
   theta = 0; y = 0; velTheta = 0; velY = 0; phase = 0; speedMul = 1; alive = false;
+  /** Eget beteende: vilken sida och hur långt från spelaren fienden helst håller sig, och hur fort den ändrar sig. */
+  orbit = 0.5; wander = 1;
   kind: EnemyKind = 'skold';
   facing: 1 | -1 = 1;
   fireTimer = 0; burst = 0;
@@ -79,8 +80,6 @@ export class Game {
   bullets: Bullet[] = [];
   enemyBullets: EnemyBullet[] = [];
   time = 0;
-  /** Nästa fiender som dyker upp kommer i en våg från samma håll, strax utanför bild. */
-  private waveTheta = 0; private waveLeft = 0;
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
     for (let i = 0; i < MAX_ENEMIES; i++) {
@@ -101,14 +100,9 @@ export class Game {
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     const n = Math.min(this.targetEnemies, MAX_ENEMIES);
-    // Fienderna börjar i vågor om sex, jämnt fördelade runt cylindern (utom närmast skeppet).
-    const groups = Math.max(1, Math.ceil(n / WAVE_SIZE));
-    const arc = Math.PI * 2 - 1.8;
-    this.waveLeft = 0;
-    this.enemies.forEach((e, i) => {
-      e.alive = i < n;
-      if (e.alive) this.placeEnemy(e, 0.9 + ((Math.floor(i / WAVE_SIZE) + 0.5) / groups) * arc + (Math.random() - 0.5) * 0.2);
-    });
+    // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
+    this.enemies.forEach((e) => { e.alive = false; });
+    for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
   }
 
   private placeEnemy(e: Enemy, theta: number): void {
@@ -116,7 +110,9 @@ export class Game {
     e.y = Y_MIN + Math.random() * (Y_MAX - Y_MIN);
     e.velTheta = 0; e.velY = 0;
     e.phase = Math.random() * 6.28;
-    e.speedMul = 0.6 + Math.random() * 0.6;
+    e.speedMul = 0.5 + Math.random() * 0.8;
+    e.orbit = (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.8);
+    e.wander = 0.5 + Math.random() * 1.2;
     e.fireTimer = Math.random() * TUNING.enemyFireInterval;
     e.burst = 0;
     e.alive = true;
@@ -125,13 +121,8 @@ export class Game {
   private killEnemy(e: Enemy, hooks: Hooks): void {
     e.alive = false;
     hooks.enemyKilled(e);
-    // Håll antalet uppe: nya fiender kommer i vågor strax utanför bild, från ena eller andra sidan.
-    if (this.waveLeft <= 0) {
-      this.waveTheta = this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.4);
-      this.waveLeft = WAVE_SIZE;
-    }
-    this.waveLeft--;
-    this.placeEnemy(e, this.waveTheta + (Math.random() - 0.5) * 0.18);
+    // Håll antalet uppe: en ny fiende dyker upp någonstans en bit från spelaren, på slumpmässig sida.
+    this.placeEnemy(e, this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 2.2));
   }
 
   update(dt: number, input: Input, hooks: Hooks): void {
@@ -166,9 +157,12 @@ export class Game {
       let wantTheta: number;
       let wantY: number;
       if (ship.alive) {
-        const d = angleDiff(ship.theta, e.theta);
+        // Varje fiende söker sig mot en egen plats vid sidan om spelaren som långsamt glider fram och tillbaka,
+        // så de cirklar och driver fritt i stället för att alla rusar mot samma punkt.
+        const spot = ship.theta + e.orbit + Math.sin(this.time * 0.35 * e.wander + e.phase) * 0.45;
+        const d = angleDiff(spot, e.theta);
         wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * e.speedMul) / RADIUS, Math.abs(d) * 3);
-        wantY = (ship.y - e.y) * 0.8;
+        wantY = (ship.y - e.y) * 0.25 + Math.sin(this.time * 0.5 * e.wander + e.phase * 2) * 3;
       } else {
         wantTheta = e.speedMul * 0.1;
         wantY = 0;

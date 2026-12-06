@@ -43,7 +43,7 @@ export class Particles {
    * Spränger ett objekt: fragmenten startar där modellens egna kuber satt och flyger utåt,
    * med en kort ljusblixt i mitten. `amount` multiplicerar antalet (skeppet exploderar större).
    */
-  spawnExplosion(model: VoxelModel, theta: number, y: number, facing: number, velTheta: number, quality: number, amount = 1): void {
+  spawnExplosion(model: VoxelModel, theta: number, y: number, facing: number, velTheta: number, quality: number, amount = 1, red = false): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
     toWorld(theta, y, this.centre);
     const c = this.centre;
@@ -68,10 +68,25 @@ export class Particles {
       const h = 0.6 + Math.random() * 0.8;
       this.emit(
         this.tmp[0], this.tmp[1], this.tmp[2], ox + tx, oy, oz + tz,
-        // eld: hetast vitgult, resten orange med en aning av objektets färg
-        hot ? 3.4 * h : 0.4 * v.r + 1.7 * h, hot ? 1.7 * h : 0.4 * v.g + 0.75 * h, hot ? 0.45 * h : 0.4 * v.b + 0.15 * h,
+        // eld: hetast vitgult, resten orange med en aning av objektets färg; röd explosion: rött och djuprött
+        red ? (hot ? 3.4 * h : 2.4 * h) : hot ? 3.4 * h : 0.4 * v.r + 1.7 * h,
+        red ? (hot ? 0.9 * h : 0.18 * h) : hot ? 1.7 * h : 0.4 * v.g + 0.75 * h,
+        red ? (hot ? 0.3 * h : 0.05 * h) : hot ? 0.45 * h : 0.4 * v.b + 0.15 * h,
         TUNING.explosionLife * (0.5 + Math.random() * 0.5), 0.4 + Math.random() * 0.7,
       );
+    }
+    if (red) this.emitSparks(theta, y, Math.round(40 * quality * Math.sqrt(amount)));
+  }
+
+  /** Snabba, små, ljusa gnistor som sprutar åt alla håll. Används för röda explosioner. */
+  private emitSparks(theta: number, y: number, count: number): void {
+    toWorld(theta, y, this.centre);
+    const c = this.centre;
+    for (let k = 0; k < count; k++) {
+      const dir = [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5];
+      const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+      const sp = TUNING.explosionSpeed * (1.2 + Math.random() * 1.6) / len;
+      this.emit(c[0], c[1], c[2], dir[0] * sp, dir[1] * sp, dir[2] * sp, 3.2, 1.1 + Math.random() * 0.8, 0.25, 0.25 + Math.random() * 0.35, 0.18 + Math.random() * 0.16);
     }
   }
 

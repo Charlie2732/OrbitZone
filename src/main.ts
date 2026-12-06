@@ -38,7 +38,7 @@ const hooks: Hooks = {
   enemyShot(kind) { playEnemyShot(kind); },
   enemyKilled(e) {
     hitstop = Math.max(hitstop, TUNING.hitstop / 1000);
-    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level);
+    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, 1, true);
     renderer.addTrauma(0.35);
     renderer.addExplosionLight(e.theta, e.y, 8);
     playExplosion();
