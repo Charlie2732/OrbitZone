@@ -21,6 +21,9 @@ const BODY_CAPACITY = 40000;
 /** Telefon eller surfplatta (tryckskärm): får lägre upplösning och färre effekter från början. */
 export const IS_MOBILE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
+/** Fienderna ritas lite större på telefon, så de syns när kameran backat ut på en smal skärm. */
+const MOBILE_ENEMY_SCALE = IS_MOBILE ? 1.35 : 1;
+
 const cube = () => modelUnit() * 0.92;
 
 export class Renderer {
@@ -162,7 +165,7 @@ export class Renderer {
 
   /** Kamerans avstånd. På smala skärmar (mobil stående) backar kameran så att man ser lika mycket i sidled som på en bred skärm. */
   private get camDist(): number {
-    const back = Math.min(2.5, Math.max(1, TUNING.camMinAspect / this.camera.aspect));
+    const back = Math.min(3.2, Math.max(1, TUNING.camMinAspect / this.camera.aspect));
     return TUNING.camDistance * back;
   }
 
@@ -276,7 +279,7 @@ export class Renderer {
    */
   private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number): void {
     const m = this.tris!.instanceMatrix.array as Float32Array;
-    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55; // samma diameter som UFO:t
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE; // samma diameter som UFO:t
     const ease = 1 - Math.exp(-5 * dt);
     // nosen pekar dit fienden verkar röra sig på skärmen: egen fart minus kamerans, annars ser den ut att flyga baklänges
     const relTheta = en.velTheta - this.camVelTheta, relY = en.velY - this.camVelY;
@@ -309,7 +312,7 @@ export class Renderer {
   /** En UFO: upprätt på sin plats på cylindern, snurrar långsamt runt sin egen lodräta axel (olika fas per fiende). */
   private writeUfo(i: number, theta: number, y: number, id: number): void {
     const m = this.ufos!.instanceMatrix.array as Float32Array;
-    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55; // diametern, ungefär som voxelfatet
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE; // diametern, ungefär som voxelfatet
     const a = this.time * 0.6 + id * 1.9;
     const ca = Math.cos(a) * k, sa = Math.sin(a) * k;
     const o = i * 16;

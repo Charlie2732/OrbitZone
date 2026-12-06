@@ -83,7 +83,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'exposure', group: 'Grafik', label: 'Exponering', min: 0.3, max: 2, step: 0.01, value: 0.7 },
   { key: 'enemySpeed', group: 'Fiende', label: 'Fart (enh/s)', min: 0, max: 60, step: 1, value: 3.5 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
-  { key: 'camMinAspect', group: 'Kamera', label: 'Min. bildformat (mobil)', min: 0.6, max: 2.2, step: 0.05, value: 1.6 },
+  { key: 'camMinAspect', group: 'Kamera', label: 'Min. bildformat (mobil)', min: 0.6, max: 3, step: 0.05, value: 2.2 },
   { key: 'camDistance', group: 'Kamera', label: 'Avstånd', min: 12, max: 80, step: 0.5, value: 28 },
   { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 0 },
   { key: 'camFollowY', group: 'Kamera', label: 'Följ skeppet i höjd', min: 0, max: 1, step: 0.05, value: 0.85 },
