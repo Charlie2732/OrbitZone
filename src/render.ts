@@ -110,7 +110,7 @@ export class Renderer {
     if (this.roundKey !== TUNING.cubeRound) {
       this.roundKey = TUNING.cubeRound;
       const old = this.bodies.geometry;
-      const geo = TUNING.cubeRound > 0 ? new RoundedBoxGeometry(1, 1, 1, 2, TUNING.cubeRound) : new THREE.BoxGeometry(1, 1, 1);
+      const geo = TUNING.cubeRound > 0 ? new RoundedBoxGeometry(1, 1, 1, 1, TUNING.cubeRound) : new THREE.BoxGeometry(1, 1, 1);
       this.bodies.geometry = this.glow.geometry = geo;
       old.dispose();
     }
