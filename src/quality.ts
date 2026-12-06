@@ -8,7 +8,7 @@ const STEP_DOWN = 0.15;
 const STEP_UP = 0.05;
 const WARMUP = 2; // s, ignorera starten (laddning)
 const DOWN_COOLDOWN = 0.6; // s mellan sänkningar så att mätvärdet hinner följa med
-const UP_AFTER = 5; // s utan sänkning innan vi höjer
+const UP_AFTER = 15; // s utan sänkning innan vi höjer: långsamt, så kvaliteten inte pendlar upp och ner och bilden ändras hela tiden
 
 export class Quality {
   level = 1;

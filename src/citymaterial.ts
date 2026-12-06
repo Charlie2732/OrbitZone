@@ -54,7 +54,7 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
             float hh = hash31(vec3(iu, iv, seed + face * 13.0));
             if (hh < ${LIT_SHARE.toFixed(2)}) {
               float h2 = hash31(vec3(iu + 5.0, iv + 9.0, seed));
-              vec3 warm = vec3(1.9, 1.35, 0.8), cyan = vec3(0.3, 1.5, 1.9);
+              vec3 warm = vec3(1.25, 0.9, 0.5), cyan = vec3(0.2, 0.95, 1.25); // lyser, men inte så mycket att bloom flyter ihop
               gEmis = (h2 < 0.62 ? warm : cyan) * dim * (0.8 + 0.5 * hash31(vec3(iv, iu, seed + 3.0)));
               base = vec3(0.0);
             } else {
@@ -65,7 +65,7 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
           // tunn neonlinje längs taket
           float lip = vDim.y - v;
           if (vInfo.y > 0.5 && lip < 0.07) {
-            vec3 neon = vInfo.y < 1.5 ? vec3(0.15, 1.5, 2.0) : vec3(1.9, 0.25, 1.5);
+            vec3 neon = vInfo.y < 1.5 ? vec3(0.1, 0.9, 1.2) : vec3(1.2, 0.15, 0.9);
             gEmis = neon * (0.5 + 0.5 * dim);
             base = vec3(0.0);
           }
@@ -101,11 +101,41 @@ export function makeCityMesh(buildings: Building[]): THREE.InstancedMesh {
   return mesh;
 }
 
+/**
+ * Själva cylindern, som förut: 144 mycket svaga, tunna lodräta linjer runt banan där var sjätte är lite tydligare,
+ * men släta linjer i stället för prickar. Linjerna kantutjämnas i shadern, så de har jämn tjocklek på alla avstånd.
+ */
+export const CYL_LINES = 144;
+export const CYL_MAJOR_EVERY = 6;
+
+export function makeCylinder(radius: number, height: number): THREE.Mesh {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec2 vUv;
+      void main() {
+        float x = vUv.x * ${CYL_LINES.toFixed(1)};
+        float d = abs(fract(x - 0.5) - 0.5);           // avstånd till närmaste linje, i linjeavstånd
+        float i = floor(x + 0.5);
+        bool major = mod(i, ${CYL_MAJOR_EVERY.toFixed(1)}) < 0.5;
+        float w = major ? 0.028 : 0.014;               // halv bredd: tunna linjer
+        float aa = fwidth(x) * 1.2;                    // kantutjämning: mjuk kant ungefär en bildpunkt bred
+        float line = 1.0 - smoothstep(w, w + aa, d);
+        float strength = major ? 0.3 : 0.1;            // svaga som förut: ramen ska skönjas, inte dominera
+        gl_FragColor = vec4(vec3(0.1, 0.65, 1.0) * (line * strength + 0.012), 1.0);
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.4, radius - 0.4, height, 288, 1, true), mat);
+  m.position.y = height / 2;
+  m.frustumCulled = false;
+  return m;
+}
+
 /** Tunn, slät ljusring runt cylindern (övre och nedre kanten). */
 export function makeRing(radius: number, y: number, tube: number): THREE.Mesh {
   const geo = new THREE.TorusGeometry(radius, tube, 6, 256);
   geo.rotateX(Math.PI / 2);
-  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.3, 1.5, 2.1) });
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.15, 0.7, 1.0) });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = y;
   mesh.frustumCulled = false;

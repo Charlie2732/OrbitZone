@@ -12,7 +12,7 @@ import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { BULLET_MODEL, type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
-import { makeCityMesh, makeRing } from './citymaterial';
+import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
 import { getEnemyModel, getBulletModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT } from './enemies';
@@ -66,6 +66,7 @@ export class Renderer {
   private roundKey = -1;
   private mats: THREE.MeshStandardMaterial[] = [];
   private bloomAllowed = true;
+  private bloomFade = 1; // 0..1, hur mycket av glöden som är på just nu
   private tmp = [0, 0, 0];
   private shipLight = new THREE.PointLight(0x4de8ff, 0, 0, 2);
   private boomLight = new THREE.PointLight(0xffa050, 0, 0, 2);
@@ -80,7 +81,7 @@ export class Renderer {
     canvas.insertAdjacentElement('afterend', this.vignetteEl);
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
-    this.scene.add(makeStars(), makeWall(), makeFloorGlow(), this.backdrop, this.shipLight, this.boomLight);
+    this.scene.add(makeStars(), makeFloorGlow(), this.backdrop, this.shipLight, this.boomLight);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera);
@@ -108,7 +109,9 @@ export class Renderer {
     this.loadUfo();
     this.loadTriangle();
 
-    this.composer = new EffectComposer(this.renderer);
+    // Flerprovtagning (MSAA) i bildkedjan: utan den blir alla kanter och tunna linjer kantiga och prickiga. Färre prov på telefon.
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 2 : 4 });
+    this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), TUNING.bloomStrength, TUNING.bloomRadius, TUNING.bloomThreshold);
     this.composer.addPass(this.bloom);
@@ -390,6 +393,7 @@ export class Renderer {
   private writeTrack(): void {
     this.scene.add(makeCityMesh(cityBuildings(RADIUS)));
     this.scene.add(makeRing(RADIUS, HEIGHT, 0.11), makeRing(RADIUS, -0.55, 0.11));
+    this.scene.add(makeCylinder(RADIUS, HEIGHT));
   }
 
   // --- en bildruta ------------------------------------------------------------------------
@@ -444,10 +448,14 @@ export class Renderer {
     this.boomLight.intensity *= Math.exp(-9 * dt);
 
     // glow
-    this.bloomAllowed = quality >= 0.35;
+    // Glöden tonas ut mjukt när kvaliteten sjunker (full över 0,5, borta under 0,3) i stället för att slås av och på:
+    // annars blixtrar hela bilden till varje gång kvaliteten korsar gränsen.
+    const bloomTarget = Math.min(1, Math.max(0, (quality - 0.3) / 0.2));
+    this.bloomFade += (bloomTarget - this.bloomFade) * (1 - Math.exp(-1.5 * dt));
+    this.bloomAllowed = this.bloomFade > 0.02;
     this.updateLook();
     this.bloom.enabled = this.bloomAllowed && TUNING.bloomStrength > 0;
-    this.bloom.strength = TUNING.bloomStrength;
+    this.bloom.strength = TUNING.bloomStrength * this.bloomFade * (IS_MOBILE ? 0.6 : 1); // på telefon blir glöden större i förhållande till bilden, så den dras ner
     this.bloom.radius = TUNING.bloomRadius;
     this.bloom.threshold = TUNING.bloomThreshold;
     // Vinjetten är en CSS-overlay (kostar inget). Färgsplittringen är ett helskärmssteg som bara körs vid stora
@@ -579,15 +587,6 @@ function makeStars(): THREE.Points {
 }
 
 /** Genomskinlig cylinderyta som ger banan en kropp. */
-function makeWall(): THREE.Mesh {
-  const mat = new THREE.MeshBasicMaterial({
-    color: 0x0b3a66, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false,
-  });
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(RADIUS - 0.4, RADIUS - 0.4, HEIGHT, 192, 1, true), mat);
-  m.position.y = HEIGHT / 2;
-  return m;
-}
-
 /** Mjuk rund glöd: mitten ljus, kanten genomskinlig. Används för eld och gnistor. */
 function makePuff(): THREE.Texture {
   const c = document.createElement('canvas');
