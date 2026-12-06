@@ -84,7 +84,7 @@ function frame(now: number): void {
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
       for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
     }
-    if (game.ship.alive && quality.level >= 0.6) {
+    if (game.ship.alive) { // motorflamman är skeppets glow: den stängs aldrig av, bara tunnas ut av kvalitetsnivån
       particles.emitTrail(ship, game.ship.theta, game.ship.y + ship.engine.dx * modelUnit() * Math.sin(game.ship.pitch), game.ship.facing, game.ship.velTheta, quality.level);
     }
     particles.update(STEP);
