@@ -4,7 +4,7 @@ import { DEFAULT_SHIP, type ShipId } from './ships';
 
 export interface TestParams { enemies: number; invincible: boolean; debug: boolean; ship: ShipId }
 
-export const DEFAULT_ENEMIES = 30; // banan är stor, så fler fiender behövs för att den ska kännas levande
+export const DEFAULT_ENEMIES = 14; // lagom för en stor bana: lugnare än tidigare, så man hinner läsa fienderna
 export const MAX_ENEMIES = 500;
 
 export function parseParams(search: string): TestParams {

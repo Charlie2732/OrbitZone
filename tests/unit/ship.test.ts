@@ -55,6 +55,7 @@ describe('spel', () => {
   it('fiende som kolliderar förstör skeppet, ?ododlig skonar det', () => {
     for (const invincible of [false, true]) {
       const g = new Game(1, invincible), h = hooks();
+      g.ship.shield = 0;
       const e = g.enemies[0];
       e.theta = g.ship.theta; e.y = g.ship.y;
       g.update(1 / 120, none, h);
@@ -170,12 +171,26 @@ describe('fiendeskott (spec 002)', () => {
   it('ett skott som träffar förstör skeppet, men inte en oförstörbar spelare', () => {
     for (const invincible of [false, true]) {
       const g = new Game(0, invincible), h = hooks();
+      g.ship.shield = 0;
       const b = g.enemyBullets[0];
       b.alive = true; b.kind = 'klot'; b.theta = g.ship.theta; b.y = g.ship.y; b.velTheta = 0; b.velY = 0; b.life = 2;
       g.update(1 / 120, none, h);
       expect(h.deaths).toBe(invincible ? 0 : 1);
       expect(b.alive).toBe(false);
     }
+  });
+  it('skeppet är oskadbart en stund efter att det dykt upp, sedan inte', () => {
+    const g = new Game(0, false), h = hooks();
+    expect(g.ship.shield).toBeGreaterThan(0);
+    const b = g.enemyBullets[0];
+    b.alive = true; b.kind = 'klot'; b.theta = g.ship.theta; b.y = g.ship.y; b.velTheta = 0; b.velY = 0; b.life = 9;
+    g.update(1 / 120, none, h);
+    expect(h.deaths).toBe(0); // skyddet tog emot
+    for (let i = 0; i < 120 * 3; i++) g.update(1 / 120, none, h); // skyddet tar slut
+    expect(g.ship.shield).toBeLessThanOrEqual(0);
+    b.alive = true; b.theta = g.ship.theta; b.y = g.ship.y; b.life = 9;
+    g.update(1 / 120, none, h);
+    expect(h.deaths).toBe(1);
   });
   it('skotten försvinner av sig själva', () => {
     const g = new Game(0, true), h = hooks();

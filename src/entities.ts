@@ -12,11 +12,12 @@ export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: 
 export const MAX_ENEMIES = 500;
 const MAX_BULLETS = 128;
 const MAX_ENEMY_BULLETS = 256;
-const FIRE_RANGE = 32; // fiender skjuter bara när de är så här nära i sidled (ungefär synfältet)
+const FIRE_RANGE = 26; // fiender skjuter bara när de är så här nära i sidled (ungefär synfältet)
 const DROP_RANGE = 10; // fatet släpper bara skott när spelaren är så här nära rakt under
 const Y_MIN = TERRAIN_TOP + 0.8; // ovanför stadens tak
 const Y_MAX = HEIGHT - 1;
-const SHIP_R = 0.9;
+const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
+const SPAWN_SHIELD = 2.5; // sekunder du är oskadbar efter att du dykt upp (skeppet blinkar)
 const BULLET_R = 0.4;
 const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
 
@@ -24,6 +25,8 @@ export class Ship {
   theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
   facing: 1 | -1 = 1;
   fireCooldown = 0; alive = true; respawnTimer = 0;
+  /** Sekunder kvar av skyddet efter att skeppet dykt upp. Under tiden tar det ingen skada. */
+  shield = SPAWN_SHIELD;
   /** Lutning (radianer): nosen upp och vingarna vridna när skeppet flyger upp, tvärtom när det flyger ner. */
   pitch = 0; roll = 0;
 }
@@ -98,7 +101,7 @@ export class Game {
   reset(): void {
     const s = this.ship;
     s.theta = 0; s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
-    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = SPAWN_SHIELD;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     const n = Math.min(this.targetEnemies, MAX_ENEMIES);
@@ -132,6 +135,7 @@ export class Game {
   update(dt: number, input: Input, hooks: Hooks): void {
     this.time += dt;
     const ship = this.ship;
+    if (ship.alive && ship.shield > 0) ship.shield -= dt;
 
     if (ship.alive) {
       stepShip(ship, input, dt);
@@ -227,7 +231,7 @@ export class Game {
     switch (e.kind) {
       case 'skold': { // laser: två snabba, röda strålar mot spelaren
         const len = Math.hypot(dx, dy) || 1;
-        const speed = sp * 2.6;
+        const speed = sp * 1.9;
         this.spawnEnemyBullet('laser', e.theta, e.y, (dx / len) * speed, (dy / len) * speed, 1.6);
         hooks.enemyShot('laser');
         if (e.burst <= 0) e.burst = 2;
@@ -265,7 +269,7 @@ export class Game {
   private fireTriangle(e: Enemy, dx: number, dy: number, hooks: Hooks): void {
     const ahead = dx * e.dir; // avstånd framför nosen (negativt = spelaren är bakom)
     if (ahead < 5 || ahead > FIRE_RANGE * 1.5 || Math.abs(dy) > 3) { e.fireTimer = 0.12; e.burst = 0; return; } // väntar på ett läge
-    const speed = TUNING.enemyBulletSpeed * 1.3;
+    const speed = TUNING.enemyBulletSpeed * 1.15;
     const flight = ahead / speed;
     const vy = Math.max(-speed * 0.5, Math.min(speed * 0.5, dy / flight)); // siktar på spelarens höjd just nu
     this.spawnEnemyBullet('lang', e.theta, e.y, e.dir * speed, vy, 2.2);
@@ -310,7 +314,7 @@ export class Game {
         }
       }
     }
-    if (!ship.alive) return;
+    if (!ship.alive || ship.shield > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const dx = angleDiff(ship.theta, e.theta) * RADIUS;

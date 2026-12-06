@@ -400,8 +400,10 @@ export class Renderer {
     // kroppar
     let n = 0;
     const ship = game.ship;
-    if (this.shipMesh) this.shipMesh.visible = ship.alive;
-    if (ship.alive) {
+    // skyddet efter att du dykt upp: skeppet blinkar
+    const blink = ship.shield > 0 && Math.floor(this.time * 12) % 2 === 0;
+    if (this.shipMesh) this.shipMesh.visible = ship.alive && !blink;
+    if (ship.alive && !blink) {
       if (this.shipMesh) this.placeShipMesh(ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
