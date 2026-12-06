@@ -4,6 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { ENEMY_MODEL, BULLET_MODEL, trackCubes, terrainCubes, type VoxelModel } from './voxels';
@@ -30,6 +32,8 @@ export class Renderer {
   private trauma = 0;
   private time = 0;
   private pixelKey = '';
+  private roundKey = -1;
+  private mats: THREE.MeshStandardMaterial[] = [];
   private bloomAllowed = true;
   private tmp = [0, 0, 0];
   private shipLight = new THREE.PointLight(0x4de8ff, 0, 0, 2);
@@ -50,11 +54,16 @@ export class Renderer {
     sun.target.position.set(0, 0, -10);
     this.camera.add(sun, sun.target);
 
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = () => new THREE.MeshLambertMaterial();
+    // Kuber med lätt rundade kanter och metallisk blänk från en inbyggd ljusmiljö: ser mindre ut som pixlar.
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    const mat = () => { const m = new THREE.MeshStandardMaterial(); this.mats.push(m); return m; };
+    const geo = new THREE.BoxGeometry(1, 1, 1); // byts mot rundad kub i updateLook()
     this.bodies = this.makeMesh(geo, mat(), BODY_CAPACITY);
     this.debris = this.makeMesh(geo, mat(), MAX_PARTICLES);
     this.glow = this.makeMesh(geo, new THREE.MeshBasicMaterial(), 1024);
+    this.updateLook();
     this.writeTrack();
 
     this.composer = new EffectComposer(this.renderer);
@@ -64,6 +73,20 @@ export class Renderer {
     this.composer.addPass(new OutputPass());
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /** Läser utseendereglagen. Geometrin byggs bara om när rundningen ändras. */
+  private updateLook(): void {
+    if (this.roundKey !== TUNING.cubeRound) {
+      this.roundKey = TUNING.cubeRound;
+      const old = this.bodies.geometry;
+      const geo = TUNING.cubeRound > 0 ? new RoundedBoxGeometry(1, 1, 1, 2, TUNING.cubeRound) : new THREE.BoxGeometry(1, 1, 1);
+      this.bodies.geometry = this.debris.geometry = this.glow.geometry = geo;
+      old.dispose();
+    }
+    for (const m of this.mats) { m.roughness = 0.8 - 0.6 * TUNING.shine; m.metalness = 0.5 * TUNING.shine; }
+    this.scene.environmentIntensity = TUNING.envLight;
+    this.renderer.toneMappingExposure = TUNING.exposure;
   }
 
   private makeMesh(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number): THREE.InstancedMesh {
@@ -229,6 +252,7 @@ export class Renderer {
 
     // glow
     this.bloomAllowed = quality >= 0.35;
+    this.updateLook();
     this.bloom.enabled = this.bloomAllowed && TUNING.bloomStrength > 0;
     this.bloom.strength = TUNING.bloomStrength;
     this.bloom.radius = TUNING.bloomRadius;
