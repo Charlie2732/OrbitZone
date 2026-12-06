@@ -38,13 +38,36 @@ export function needsRotate(): boolean {
   return portrait;
 }
 
-/** Första trycket på en telefon: helskärm och låst liggande läge, om webbläsaren tillåter det. Misslyckas det händer inget. */
-let tried = false;
-export function tryLandscape(): void {
-  if (!IS_MOBILE || tried || document.fullscreenElement) return;
-  tried = true; // bara en gång: går spelaren ur helskärm ska den inte tvingas tillbaka vid nästa tryck
+/** Helskärm och låst liggande läge. Måste anropas när fingret släpps (pointerup) eller vid en knapptryckning: då godkänner webbläsaren det. */
+function goFullscreen(): void {
   const root = document.documentElement;
-  void root.requestFullscreen?.()
+  void root.requestFullscreen?.({ navigationUI: 'hide' })
     .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
     .catch(() => { /* blockerat eller stöds inte: rutan "Vrid telefonen" tar över */ });
+}
+
+let tried = false;
+/** Första gången fingret släpps: försök gå till helskärm. Bara en gång, så spelaren inte tvingas tillbaka efter att ha gått ur. */
+export function tryLandscape(): void {
+  if (!IS_MOBILE || tried || document.fullscreenElement) return;
+  tried = true;
+  goFullscreen();
+}
+
+/** En liten helskärmsknapp uppe till höger på telefon (försvinner i helskärm). Fungerar även när automatiken blockeras. */
+export function addFullscreenButton(): void {
+  if (!IS_MOBILE || !document.documentElement.requestFullscreen) return;
+  const b = document.createElement('button');
+  b.textContent = '⛶';
+  b.setAttribute('aria-label', 'Helskärm');
+  Object.assign(b.style, {
+    position: 'fixed', top: '8px', right: '8px', zIndex: '30', width: '44px', height: '44px', fontSize: '24px',
+    color: '#c9c2e8', background: 'rgba(13,11,26,0.55)', border: '1px solid rgba(201,194,232,0.4)', borderRadius: '8px',
+    touchAction: 'manipulation', cursor: 'pointer',
+  });
+  const sync = (): void => { b.style.display = document.fullscreenElement ? 'none' : 'block'; };
+  b.addEventListener('click', goFullscreen);
+  document.addEventListener('fullscreenchange', sync);
+  document.body.appendChild(b);
+  sync();
 }

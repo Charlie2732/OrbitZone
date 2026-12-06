@@ -8,7 +8,7 @@ import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion, playEnemyShot } from './audio';
 import { preloadMusic, startMusic, toggleMusic } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
-import { needsRotate, tryLandscape } from './orientation';
+import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
 import { getShip } from './ships';
@@ -32,7 +32,8 @@ createPanel(params.debug, stats);
 preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan starta direkt när spelet börjar
 startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
 for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { if (introVisible()) return; initAudio(); startMusic(); });
-window.addEventListener('pointerdown', () => { if (!introVisible()) tryLandscape(); });
+window.addEventListener('pointerup', () => { if (!introVisible()) tryLandscape(); }); // helskärm godkänns bara när fingret släpps, inte när det trycks ner
+addFullscreenButton();
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
 
 const hooks: Hooks = {
