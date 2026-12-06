@@ -10,6 +10,7 @@ import { createPanel, type Stats } from './panel';
 import { drawRadar } from './radar';
 import { ENEMY_MODEL } from './voxels';
 import { getShip } from './ships';
+import { modelUnit } from './world';
 
 const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bildhastighet
 const params = parseParams(window.location.search);
@@ -27,7 +28,9 @@ for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev
 const hooks: Hooks = {
   shot() {
     playShot();
-    particles.emitMuzzle(ship, game.ship.theta, game.ship.y, game.ship.facing, quality.level);
+    // mynning och motor sitter på det lutande skeppet, så deras höjd följer lutningen
+    const noseY = (ship.muzzle.dx + 1) * modelUnit() * Math.sin(game.ship.pitch);
+    particles.emitMuzzle(ship, game.ship.theta, game.ship.y + noseY, game.ship.facing, quality.level);
   },
   enemyKilled(e) {
     particles.spawnExplosion(ENEMY_MODEL, e.theta, e.y, 1, e.velTheta, quality.level);
@@ -60,7 +63,7 @@ function frame(now: number): void {
       for (const b of game.bullets) if (b.alive) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
     }
     if (game.ship.alive && quality.level >= 0.6) {
-      particles.emitTrail(ship, game.ship.theta, game.ship.y, game.ship.facing, game.ship.velTheta, quality.level);
+      particles.emitTrail(ship, game.ship.theta, game.ship.y + ship.engine.dx * modelUnit() * Math.sin(game.ship.pitch), game.ship.facing, game.ship.velTheta, quality.level);
     }
     particles.update(STEP);
     acc -= STEP;

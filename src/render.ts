@@ -128,17 +128,41 @@ export class Renderer {
   }
 
   /** Skeppet: matta kuber till bodies, självlysande (E, A, C) till glow-meshen. Returnerar nya antalet kroppar. */
-  private writeShip(n: number, theta: number, y: number, facing: number): number {
-    const t = this.tmp;
+  private writeShip(n: number, theta: number, y: number, facing: number, pitch: number, roll: number): number {
     const unit = modelUnit(), size = cube();
+    const s = Math.sin(theta), c = Math.cos(theta);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+    // Kubernas orientering: rullning runt längdaxeln, sedan lutning i banans plan. Spegling (facing = -1)
+    // gäller bara positionerna, så kuberna själva förblir vanliga rotationer.
+    const a = facing * pitch, ca = Math.cos(a), sa = Math.sin(a);
+    // axlarna i (T, U, N)-basen: x -> (ca, sa, 0), y -> (-sa*cr, ca*cr, sr), z -> (sa*sr, -ca*sr, cr)
+    const toWorld = (v: number[]) => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
+    const wx = toWorld([ca, sa, 0]), wy = toWorld([-sa * cr, ca * cr, sr]), wz = toWorld([sa * sr, -ca * sr, cr]);
+    const bx = RADIUS * s, bz = RADIUS * c; // skeppets mittpunkt på cylindern
     let g = 0;
     for (const v of this.shipDef.model) {
-      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, t, 0, unit);
-      if (v.glow) this.writeBody(g++, t[0], t[1], t[2], size, theta, v.r, v.g, v.b, this.glow);
-      else this.writeBody(n++, t[0], t[1], t[2], size, theta, v.r, v.g, v.b);
+      // modellpunkt -> rullning runt längdaxeln -> lutning av nosen -> världen
+      const y1 = (v.dy * cr - v.dz * sr) * unit, z1 = (v.dy * sr + v.dz * cr) * unit, x1 = v.dx * unit;
+      const x2 = x1 * cp - y1 * sp, y2 = x1 * sp + y1 * cp;
+      const mesh = v.glow ? this.glow : this.bodies;
+      const i = v.glow ? g++ : n++;
+      this.writeRotated(mesh, i, bx + facing * x2 * c + z1 * s, y + y2, bz - facing * x2 * s + z1 * c, size, wx, wy, wz, v.r, v.g, v.b);
     }
     this.setGlow(g);
     return n;
+  }
+
+  /** Kub med godtycklig rotation (tre axlar i världen). */
+  private writeRotated(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, k: number,
+    ex: number[], ey: number[], ez: number[], r: number, g: number, b: number): void {
+    const m = mesh.instanceMatrix.array as Float32Array;
+    const o = i * 16;
+    m[o] = ex[0] * k; m[o + 1] = ex[1] * k; m[o + 2] = ex[2] * k; m[o + 3] = 0;
+    m[o + 4] = ey[0] * k; m[o + 5] = ey[1] * k; m[o + 6] = ey[2] * k; m[o + 7] = 0;
+    m[o + 8] = ez[0] * k; m[o + 9] = ez[1] * k; m[o + 10] = ez[2] * k; m[o + 11] = 0;
+    m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+    const col = mesh.instanceColor!.array as Float32Array;
+    col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
   }
 
   private setGlow(count: number): void {
@@ -180,7 +204,7 @@ export class Renderer {
     // kroppar
     let n = this.staticCount;
     const ship = game.ship;
-    if (ship.alive) n = this.writeShip(n, ship.theta, ship.y, ship.facing);
+    if (ship.alive) n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     else this.setGlow(0);
     for (const b of game.bullets) {
       if (b.alive) n = this.writeModel(n, BULLET_MODEL, b.theta, b.y, Math.sign(b.velTheta) || 1);

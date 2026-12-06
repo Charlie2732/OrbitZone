@@ -6,6 +6,9 @@ export interface Tuning {
   shipSpeedVertical: number; // enheter/s upp/ner
   accelInertia: number; // hög = snabb acceleration
   brakeInertia: number; // låg = lång glidning
+  shipPitch: number; // nosens lutning (grader) när skeppet flyger upp/ner
+  shipBank: number; // rullning (grader) runt längdaxeln när skeppet flyger upp/ner
+  shipTiltSpeed: number; // hur snabbt skeppet går in i lutningen (1/s; högt = nästan direkt)
   fireRate: number; // skott/s
   bulletSpeed: number; // enheter/s
   bulletLife: number; // s
@@ -39,6 +42,9 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'shipSpeedVertical', group: 'Skepp', label: 'Fart upp/ner', min: 1, max: 20, step: 0.5, value: 8 },
   { key: 'accelInertia', group: 'Skepp', label: 'Acceleration', min: 0.5, max: 30, step: 0.1, value: 5 },
   { key: 'brakeInertia', group: 'Skepp', label: 'Inbromsning (lågt = glid)', min: 0.5, max: 30, step: 0.1, value: 2 },
+  { key: 'shipPitch', group: 'Skepp', label: 'Lutning nos (grader)', min: 0, max: 60, step: 1, value: 0 },
+  { key: 'shipBank', group: 'Skepp', label: 'Rullning vingar (grader)', min: 0, max: 80, step: 1, value: 35 },
+  { key: 'shipTiltSpeed', group: 'Skepp', label: 'Lutningshastighet', min: 2, max: 100, step: 1, value: 30 },
   { key: 'fireRate', group: 'Skott', label: 'Eldhastighet (/s)', min: 1, max: 40, step: 0.5, value: 12 },
   { key: 'bulletSpeed', group: 'Skott', label: 'Skotthastighet (enh/s)', min: 20, max: 200, step: 2, value: 80 },
   { key: 'bulletLife', group: 'Skott', label: 'Skottets livslängd (s)', min: 0.2, max: 3, step: 0.05, value: 0.8 },

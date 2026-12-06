@@ -95,3 +95,40 @@ describe('skjuta oberoende av flygriktning (som Resogun)', () => {
     expect(g.ship.facing).toBe(-1);
   });
 });
+
+describe('skeppet rullar när man flyger upp och ner', () => {
+  it('nosen lutar inte som standard, bara vingarna rullar', () => {
+    const s = new Ship();
+    s.y = 12;
+    for (let i = 0; i < 60; i++) stepShip(s, { moveX: 0, moveY: 1, fire: false }, 1 / 120);
+    expect(s.pitch).toBe(0);
+    expect(s.roll).toBeGreaterThan(0.4);
+  });
+  it('med lutning på går nosen upp med W, ner med S, och tillbaka direkt när man släpper', () => {
+    TUNING.shipPitch = 18;
+    const s = new Ship();
+    s.y = 12;
+    for (let i = 0; i < 30; i++) stepShip(s, { moveX: 0, moveY: 1, fire: false }, 1 / 120);
+    expect(s.pitch).toBeGreaterThan(0.2);
+    expect(s.roll).toBeGreaterThan(0.4);
+    for (let i = 0; i < 30; i++) stepShip(s, { moveX: 0, moveY: -1, fire: false }, 1 / 120);
+    expect(s.pitch).toBeLessThan(-0.2);
+    expect(s.roll).toBeLessThan(-0.4);
+    for (let i = 0; i < 40; i++) stepShip(s, none, 1 / 120);
+    expect(Math.abs(s.pitch)).toBeLessThan(0.02);
+    expect(Math.abs(s.roll)).toBeLessThan(0.02);
+  });
+  it('rullningen följer tangenten även när skeppet står mot taket och inte rör sig', () => {
+    const s = new Ship();
+    s.y = 100; // utanför banan, klampas till taket
+    for (let i = 0; i < 200; i++) stepShip(s, { moveX: 0, moveY: 1, fire: false }, 1 / 120);
+    expect(s.velY).toBe(0);
+    expect(s.roll).toBeGreaterThan(0.4);
+  });
+  it('går att stänga av med reglagen', () => {
+    TUNING.shipPitch = 0; TUNING.shipBank = 0;
+    const s = new Ship();
+    for (let i = 0; i < 60; i++) stepShip(s, { moveX: 0, moveY: 1, fire: false }, 1 / 120);
+    expect(s.pitch).toBe(0); expect(s.roll).toBe(0);
+  });
+});

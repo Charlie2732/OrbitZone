@@ -21,6 +21,8 @@ export class Ship {
   theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
   facing: 1 | -1 = 1;
   fireCooldown = 0; alive = true; respawnTimer = 0;
+  /** Lutning (radianer): nosen upp och vingarna vridna när skeppet flyger upp, tvärtom när det flyger ner. */
+  pitch = 0; roll = 0;
 }
 export class Enemy {
   theta = 0; y = 0; velTheta = 0; velY = 0; phase = 0; speedMul = 1; alive = false;
@@ -46,6 +48,10 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
   const ky = input.moveY === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
   ship.velTheta = approach(ship.velTheta, (input.moveX * TUNING.shipSpeedAngular) / RADIUS, kx, dt);
   ship.velY = approach(ship.velY, input.moveY * TUNING.shipSpeedVertical, ky, dt);
+  // Lutningen styrs av vad spelaren trycker (W/S), inte av farten, så skeppet slutar luta direkt när man släpper.
+  const k = TUNING.shipTiltSpeed;
+  ship.pitch = approach(ship.pitch, input.moveY * (TUNING.shipPitch * Math.PI) / 180, k, dt);
+  ship.roll = approach(ship.roll, input.moveY * (TUNING.shipBank * Math.PI) / 180, k, dt);
   ship.theta = wrapAngle(ship.theta + ship.velTheta * dt);
   ship.y += ship.velY * dt;
   if (ship.y < Y_MIN) { ship.y = Y_MIN; ship.velY = 0; }
@@ -71,7 +77,7 @@ export class Game {
   reset(): void {
     const s = this.ship;
     s.theta = 0; s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
-    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0;
     for (const b of this.bullets) b.alive = false;
     const n = Math.min(this.targetEnemies, MAX_ENEMIES);
     const arc = Math.PI * 2 - 1.6;
@@ -153,7 +159,9 @@ export class Game {
     b.alive = true;
     // Skottet startar vid G-kuben längst fram på skeppet.
     b.theta = wrapAngle(s.theta + (s.facing * this.shipDef.muzzle.dx * modelUnit()) / RADIUS);
-    b.y = s.y + this.shipDef.muzzle.dy * modelUnit();
+    // Nosen lutar med skeppet, så mynningen gör det också; skottet själv flyger rakt.
+    const m = this.shipDef.muzzle;
+    b.y = s.y + (m.dx * Math.sin(s.pitch) + m.dy * Math.cos(s.pitch)) * modelUnit();
     b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
     b.life = TUNING.bulletLife;
   }
