@@ -8,8 +8,10 @@ import type { Input } from './entities';
 export const input: Input = { moveX: 0, moveY: 0, fire: false, fireDir: 0 };
 
 const keys = new Set<string>();
-const STICK_RADIUS = 50; // px för full utslag
-const DEADZONE = 0.15;
+const STICK_RADIUS = 36; // px: så långt fingret får vara från mitten innan mitten följer efter (då går det snabbt att byta håll)
+const STICK_FULL = 0.55; // full fart redan vid så här stor andel av radien (snabbare svar, du behöver inte dra långt)
+const DEADZONE = 0.18;
+const AXIS_LOCK = 1.8; // är draget så här mycket mer åt ena hållet nollas det andra, så fingret inte driver upp och ner av misstag
 let stickId = -1;
 const fireButtons = new Map<number, -1 | 1>(); // pointerId -> riktning
 let mouseFire = false;
@@ -54,10 +56,19 @@ export function initInput(): void {
   });
   window.addEventListener('pointermove', (e) => {
     if (e.pointerId !== stickId) return;
-    let x = (e.clientX - originX) / STICK_RADIUS;
-    let y = -(e.clientY - originY) / STICK_RADIUS;
-    const len = Math.hypot(x, y);
-    if (len > 1) { x /= len; y /= len; }
+    let dx = e.clientX - originX, dy = e.clientY - originY;
+    const d = Math.hypot(dx, dy);
+    if (d > STICK_RADIUS) {
+      // Mitten följer efter fingret: byter du håll räcker det att dra tillbaka lite, du behöver inte dra förbi startpunkten.
+      const k = (d - STICK_RADIUS) / d;
+      originX += dx * k; originY += dy * k;
+      dx = e.clientX - originX; dy = e.clientY - originY;
+      stick.style.left = originX + 'px'; stick.style.top = originY + 'px';
+    }
+    const full = STICK_RADIUS * STICK_FULL;
+    let x = Math.max(-1, Math.min(1, dx / full));
+    let y = Math.max(-1, Math.min(1, -dy / full));
+    if (Math.abs(x) > AXIS_LOCK * Math.abs(y)) y = 0; else if (Math.abs(y) > AXIS_LOCK * Math.abs(x)) x = 0;
     stickX = Math.abs(x) < DEADZONE ? 0 : x;
     stickY = Math.abs(y) < DEADZONE ? 0 : y;
   });

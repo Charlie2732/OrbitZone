@@ -22,6 +22,8 @@ const game = new Game(params.enemies, params.invincible, ship);
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
 const particles = new Particles();
 const quality = new Quality();
+// På telefon backar kameran långt ut, så samma fart ser långsammare ut på skärmen: upp/ner får 1,5 gånger så hög fart (reglaget visar värdet).
+if (IS_MOBILE) TUNING.shipSpeedVertical = Math.min(20, TUNING.shipSpeedVertical * 1.5);
 if (IS_MOBILE) quality.level = 0.7; // telefoner börjar lägre i stället för att behöva ramla ner först
 const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
