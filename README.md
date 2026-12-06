@@ -25,6 +25,7 @@ npm run build           # bygger till dist/
 - `?debug` – visar justeringspanelen direkt
 - `?fiender=N` – starta med N fiender (0–500)
 - `?ododlig` – skeppet förstörs inte
+- `?skepp=pil` eller `?skepp=klinga` – välj skepp (Pil är standard)
 - Kombinera: `?debug&fiender=50&ododlig`
 
 ## Justera känslan

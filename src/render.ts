@@ -6,24 +6,27 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, VOXEL, angleDiff, localToWorld, wrapAngle } from './world';
-import { SHIP_MODEL, ENEMY_MODEL, BULLET_MODEL, trackCubes, type VoxelModel } from './voxels';
+import { ENEMY_MODEL, BULLET_MODEL, trackCubes, terrainCubes, type VoxelModel } from './voxels';
+import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
 import { MAX_PARTICLES, type Particles } from './particles';
 
-const BODY_CAPACITY = 32000;
+const BODY_CAPACITY = 40000;
 const CUBE = VOXEL * 0.92; // liten springa mellan kuberna så de syns som kuber
-const CAM_DISTANCE = 20;
+const CAM_DISTANCE = 28;
 
 export class Renderer {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+  private camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private bodies: THREE.InstancedMesh;
   private debris: THREE.InstancedMesh;
+  /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
+  private glow: THREE.InstancedMesh;
   private staticCount = 0;
-  private camTheta = 0;
+  camTheta = 0;
   private trauma = 0;
   private time = 0;
   private pixelKey = '';
@@ -33,10 +36,10 @@ export class Renderer {
   private boomLight = new THREE.PointLight(0xffa050, 0, 0, 2);
   private backdrop = makeBackdrop();
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.scene.background = makeSky();
-    this.scene.fog = new THREE.Fog(0x04030f, 28, 62);
+    this.scene.fog = new THREE.Fog(0x04030f, 50, 130);
     this.scene.add(makeStars(), makeWall(), makeFloorGlow(), this.backdrop, this.shipLight, this.boomLight);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
@@ -51,6 +54,7 @@ export class Renderer {
     const mat = () => new THREE.MeshLambertMaterial();
     this.bodies = this.makeMesh(geo, mat(), BODY_CAPACITY);
     this.debris = this.makeMesh(geo, mat(), MAX_PARTICLES);
+    this.glow = this.makeMesh(geo, new THREE.MeshBasicMaterial(), 1024);
     this.writeTrack();
 
     this.composer = new EffectComposer(this.renderer);
@@ -76,6 +80,9 @@ export class Renderer {
   private resize(): void {
     this.applyPixelRatio(true);
   }
+
+  /** Halva synliga bågen runt kamerans mitt, i radianer (kameran står ett cylinderradie ut). */
+  get viewHalfArc(): number { return Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect * CAM_DISTANCE / RADIUS); }
 
   /** Ljusblixt från en explosion vid (theta,y). Summeras och kapas så kedjor inte bränner ut bilden. */
   addExplosionLight(theta: number, y: number, power: number): void {
@@ -108,16 +115,35 @@ export class Renderer {
   // --- matriser ---------------------------------------------------------------------------
 
   /** Kub som följer cylindern (roterad så att den ligger längs banan). */
-  private writeBody(i: number, x: number, y: number, z: number, k: number, theta: number, r: number, g: number, b: number): void {
+  private writeBody(i: number, x: number, y: number, z: number, k: number, theta: number, r: number, g: number, b: number, mesh = this.bodies): void {
     const c = Math.cos(theta) * k, s = Math.sin(theta) * k;
-    const m = this.bodies.instanceMatrix.array as Float32Array;
+    const m = mesh.instanceMatrix.array as Float32Array;
     const o = i * 16;
     m[o] = c; m[o + 1] = 0; m[o + 2] = -s; m[o + 3] = 0;
     m[o + 4] = 0; m[o + 5] = k; m[o + 6] = 0; m[o + 7] = 0;
     m[o + 8] = s; m[o + 9] = 0; m[o + 10] = c; m[o + 11] = 0;
     m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
-    const col = this.bodies.instanceColor!.array as Float32Array;
+    const col = mesh.instanceColor!.array as Float32Array;
     col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
+  }
+
+  /** Skeppet: matta kuber till bodies, självlysande (E, A, C) till glow-meshen. Returnerar nya antalet kroppar. */
+  private writeShip(n: number, theta: number, y: number, facing: number): number {
+    const t = this.tmp;
+    let g = 0;
+    for (const v of this.shipDef.model) {
+      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, t);
+      if (v.glow) this.writeBody(g++, t[0], t[1], t[2], CUBE, theta, v.r, v.g, v.b, this.glow);
+      else this.writeBody(n++, t[0], t[1], t[2], CUBE, theta, v.r, v.g, v.b);
+    }
+    this.setGlow(g);
+    return n;
+  }
+
+  private setGlow(count: number): void {
+    this.glow.count = count;
+    this.glow.instanceMatrix.needsUpdate = true;
+    this.glow.instanceColor!.needsUpdate = true;
   }
 
   private writeModel(i: number, model: VoxelModel, theta: number, y: number, facing: number, glow = 1): number {
@@ -136,6 +162,10 @@ export class Renderer {
       localToWorld(theta, y, 1, 0, 0, 0, t);
       this.writeBody(i++, t[0], t[1], t[2], size, theta, 0.1 * k, 0.9 * k, 1.3 * k);
     }
+    for (const t of terrainCubes(RADIUS)) {
+      localToWorld(t.theta, t.y, 1, 0, 0, t.dz, this.tmp);
+      this.writeBody(i++, this.tmp[0], this.tmp[1], this.tmp[2], t.size, t.theta, t.r, t.g, t.b);
+    }
     this.staticCount = i;
   }
 
@@ -148,7 +178,8 @@ export class Renderer {
     // kroppar
     let n = this.staticCount;
     const ship = game.ship;
-    if (ship.alive) n = this.writeModel(n, SHIP_MODEL, ship.theta, ship.y, ship.facing);
+    if (ship.alive) n = this.writeShip(n, ship.theta, ship.y, ship.facing);
+    else this.setGlow(0);
     for (const b of game.bullets) {
       if (b.alive) n = this.writeModel(n, BULLET_MODEL, b.theta, b.y, Math.sign(b.velTheta) || 1);
     }
@@ -255,7 +286,7 @@ function makeWall(): THREE.Mesh {
   const mat = new THREE.MeshBasicMaterial({
     color: 0x0b3a66, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false,
   });
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(RADIUS - 0.4, RADIUS - 0.4, HEIGHT, 96, 1, true), mat);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(RADIUS - 0.4, RADIUS - 0.4, HEIGHT, 192, 1, true), mat);
   m.position.y = HEIGHT / 2;
   return m;
 }

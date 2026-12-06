@@ -2,7 +2,8 @@
 // En fast ringbuffert i typade arrayer, så inget skapas eller tas bort under spel.
 import { TUNING } from './tuning';
 import { RADIUS, localToWorld, toWorld } from './world';
-import { SHIP_ENGINE_DX, type VoxelModel } from './voxels';
+import type { VoxelModel } from './voxels';
+import type { ShipDef } from './ships';
 
 export const MAX_PARTICLES = 6000;
 const DRAG = 1.2;
@@ -62,23 +63,28 @@ export class Particles {
       const len = Math.hypot(ox, oy, oz) || 1;
       const speed = TUNING.explosionSpeed * (0.3 + Math.random() * 0.9);
       ox = (ox / len) * speed; oy = (oy / len) * speed; oz = (oz / len) * speed;
+      // Var tredje fragment är glödande orangevitt, resten behåller objektets färg.
+      const hot = k % 3 === 0;
+      const h = 0.6 + Math.random() * 0.8;
       this.emit(
         this.tmp[0], this.tmp[1], this.tmp[2], ox + tx, oy, oz + tz,
-        v.r, v.g, v.b, TUNING.explosionLife * (0.5 + Math.random() * 0.5), 0.7 + Math.random() * 1.3,
+        hot ? 3.4 * h : v.r, hot ? 1.7 * h : v.g, hot ? 0.45 * h : v.b,
+        TUNING.explosionLife * (0.5 + Math.random() * 0.5), 1.1 + Math.random() * 1.6,
       );
     }
   }
 
   /** Motorflamma bakom skeppet. Anropas en gång per simuleringssteg. */
-  emitTrail(theta: number, y: number, facing: number, velTheta: number, quality: number): void {
+  emitTrail(ship: ShipDef, theta: number, y: number, facing: number, velTheta: number, quality: number): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    localToWorld(theta, y, facing, SHIP_ENGINE_DX, (Math.random() - 0.5) * 2, 0, this.tmp);
+    localToWorld(theta, y, facing, ship.engine.dx, (Math.random() - 0.5) * 2, 0, this.tmp);
     const back = -facing * (2 + Math.random() * 2) + velTheta * RADIUS * 0.3;
     const hot = Math.random();
     this.emit(
       this.tmp[0], this.tmp[1], this.tmp[2],
       Math.cos(theta) * back, (Math.random() - 0.5) * 1.2, -Math.sin(theta) * back,
-      2.6, 1.2 + hot * 0.8, 0.25, 0.25 + Math.random() * 0.2, 0.8 + Math.random() * 0.6,
+      ship.engine.r * (0.3 + hot * 0.2), ship.engine.g * (0.3 + hot * 0.2), ship.engine.b * (0.3 + hot * 0.2),
+      0.25 + Math.random() * 0.2, 0.8 + Math.random() * 0.6,
     );
   }
 
@@ -94,9 +100,9 @@ export class Particles {
   }
 
   /** Gnistor vid mynningen när skeppet skjuter. */
-  emitMuzzle(theta: number, y: number, facing: number, quality: number): void {
+  emitMuzzle(ship: ShipDef, theta: number, y: number, facing: number, quality: number): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    localToWorld(theta, y, facing, 9, 0, 0, this.tmp);
+    localToWorld(theta, y, facing, ship.muzzle.dx + 1, ship.muzzle.dy, 0, this.tmp);
     const fwd = facing * (6 + Math.random() * 6);
     for (let i = 0; i < 4; i++) {
       this.emit(

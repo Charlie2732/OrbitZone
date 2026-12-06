@@ -7,12 +7,12 @@ Enda källan för justerbara värden. Läses varje bildruta; ändras av panelen.
 
 | Fält | Enhet | Standard (startvärde, ska justeras) | Intervall |
 |---|---|---|---|
-| shipSpeedAngular | rad/s | 1.6 | 0.2–4 |
+| shipSpeedAngular | enheter/s | 32 | 4–90 |
 | shipSpeedVertical | enhet/s | 8 | 1–20 |
 | accelInertia | 1/s | 6 | 0.5–30 |
 | brakeInertia | 1/s | 3 | 0.5–30 |
 | fireRate | skott/s | 12 | 1–40 |
-| bulletSpeed | rad/s | 4 | 1–10 |
+| bulletSpeed | enheter/s | 80 | 20–200 |
 | bulletLife | s | 0.8 | 0.2–3 |
 | explosionCubes | antal | 40 | 0–200 |
 | explosionSpeed | enhet/s | 10 | 1–40 |
@@ -22,7 +22,7 @@ Enda källan för justerbara värden. Läses varje bildruta; ändras av panelen.
 | bloomStrength | – | 1.2 | 0–4 |
 | bloomRadius | – | 0.6 | 0–1.5 |
 | bloomThreshold | – | 0.1 | 0–1 |
-| enemySpeed | rad/s | 0.5 | 0–3 |
+| enemySpeed | enheter/s | 10 | 0–60 |
 
 Validering: panelen begränsar till intervallet; kod som läser värden MUST tåla intervallets ytterkanter (0 och max) utan krasch.
 

@@ -1,8 +1,10 @@
 // Testparametrar från adressen. Ogiltiga värden ignoreras (standardvärde används).
 
-export interface TestParams { enemies: number; invincible: boolean; debug: boolean }
+import { DEFAULT_SHIP, type ShipId } from './ships';
 
-export const DEFAULT_ENEMIES = 12;
+export interface TestParams { enemies: number; invincible: boolean; debug: boolean; ship: ShipId }
+
+export const DEFAULT_ENEMIES = 30; // banan är stor, så fler fiender behövs för att den ska kännas levande
 export const MAX_ENEMIES = 500;
 
 export function parseParams(search: string): TestParams {
@@ -13,5 +15,7 @@ export function parseParams(search: string): TestParams {
     const n = Number(raw);
     if (n <= MAX_ENEMIES) enemies = n;
   }
-  return { enemies, invincible: q.has('ododlig'), debug: q.has('debug') };
+  const s = q.get('skepp');
+  const ship: ShipId = s === 'pil' || s === 'klinga' ? s : DEFAULT_SHIP;
+  return { enemies, invincible: q.has('ododlig'), debug: q.has('debug'), ship };
 }

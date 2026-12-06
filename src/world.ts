@@ -1,8 +1,8 @@
 // Cylinderbanan. Allt i spelet har en vinkel (theta) runt cylindern och en höjd (y).
 // Eftersom vinkeln bara är ett tal som "går runt" finns det ingen söm att hoppa över.
 
-export const RADIUS = 20;
-export const HEIGHT = 14;
+export const RADIUS = 48;
+export const HEIGHT = 18;
 export const VOXEL = 0.22; // kubstorlek i världsenheter
 const TWO_PI = Math.PI * 2;
 

@@ -8,6 +8,7 @@ Spelet har inget nätverks-API. De "externa" gränssnitten är adressen, indata 
 | `?fiender=N` | Startar med N fiender (heltal 0–500) | Ignoreras → standard 12 |
 | `?ododlig` | Skeppet förstörs inte vid kollision | – |
 | `?debug` | Panelen synlig från start (och fps-räknare) | – |
+| `?skepp=pil` / `?skepp=klinga` | Väljer skepp (ritningar i docs/skeppsritningar.md). Pil är standard | Ignoreras → pil |
 
 Parametrar kan kombineras: `?debug&fiender=50&ododlig`.
 

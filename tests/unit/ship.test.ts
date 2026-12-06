@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Ship, stepShip, Game, type Hooks } from '../../src/entities';
 import { resetTuning, TUNING, TUNING_DEFS } from '../../src/tuning';
+import { RADIUS } from '../../src/world';
 
 const none = { moveX: 0, moveY: 0, fire: false };
 const hooks = (): Hooks & { shots: number; kills: number; deaths: number } => {
@@ -14,7 +15,7 @@ describe('skeppets tröghet', () => {
     const s = new Ship();
     stepShip(s, { ...none, moveX: 1 }, 1 / 120);
     expect(s.velTheta).toBeGreaterThan(0);
-    expect(s.velTheta).toBeLessThan(TUNING.shipSpeedAngular * 0.1);
+    expect(s.velTheta).toBeLessThan((TUNING.shipSpeedAngular / RADIUS) * 0.1);
   });
   it('glider vidare efter släppt styrning', () => {
     const s = new Ship();

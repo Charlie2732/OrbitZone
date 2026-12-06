@@ -1,0 +1,81 @@
+// Skeppen, ritade som lager enligt docs/skeppsritningar.md. Sedda från sidan: vänster = bak (motor), höger = nos.
+// Lager 0 är mittskivan; lager n>0 speglas till z = +n och -n. Översta raden är högst upp.
+// H = skrov (matt), A = accent, C = cockpit, E = motor (alla tre självlysande), G = skottpunkt.
+import { voxel, type VoxelModel } from './voxels';
+
+export type ShipId = 'pil' | 'klinga';
+export const DEFAULT_SHIP: ShipId = 'pil';
+
+type Glyph = 'H' | 'A' | 'C' | 'E' | 'G';
+interface Blueprint { colors: Record<Glyph, number>; layers: string[][] }
+
+const BLUEPRINTS: Record<ShipId, Blueprint> = {
+  pil: {
+    colors: { H: 0xe8f4ff, A: 0x19c8ff, C: 0x7df9ff, E: 0xffb347, G: 0xffffff },
+    layers: [
+      ['..............', '......CCC.....', 'EHHHHHHHHHHHHG', 'EHHAAAAHHHHH..', '..HHHH........'],
+      ['..............', '..............', 'EHHHHHHHHHH...', '.HHAAAHHH.....', '..............'],
+      ['..............', '..............', '..HHHHHH......', '...AAA........', '..............'],
+      ['..............', '..............', '..AHH.........', '..............', '..............'],
+    ],
+  },
+  klinga: {
+    colors: { H: 0x2a1f3d, A: 0xff2bd6, C: 0xff9bf0, E: 0xb14bff, G: 0xffffff },
+    layers: [
+      ['.............', '.....CCC.....', 'EHHHHHHHHHHHG', '.HHAAHHH.....', '.............'],
+      ['.............', '.............', 'EHHHHHHHHH....', '.............', '.............'],
+      ['.............', '.............', '...HHHHHA....', '.............', '.............'],
+      ['.............', '.............', '.....HHHHA...', '.............', '.............'],
+      ['.............', '.............', '.......AAAA..', '.............', '.............'],
+    ],
+  },
+};
+
+// Ljusstyrka per tecken. Självlysande tecken ligger långt över 1 så att bloom tar dem;
+// skrovet dämpas så att det förblir matt och inte glöder av ljuset.
+const BRIGHTNESS: Record<Glyph, number> = { H: 0.55, A: 1.6, C: 1.8, E: 2.2, G: 0.8 };
+const GLOWING: Glyph[] = ['A', 'C', 'E'];
+
+export interface ShipDef {
+  id: ShipId;
+  model: VoxelModel;
+  /** Skottpunkten (G-kuben längst fram) i modellens rum. */
+  muzzle: { dx: number; dy: number };
+  /** Motorns läge och färg, för flamman. */
+  engine: { dx: number; r: number; g: number; b: number };
+}
+
+function build(id: ShipId): ShipDef {
+  const bp = BLUEPRINTS[id];
+  const width = bp.layers[0][0].length;
+  const cx = Math.floor(width * 0.4); // mitten ligger bakom nosen
+  const rows = bp.layers[0].length;
+  const model: VoxelModel = [];
+  let engineColor = { r: 1, g: 1, b: 1 };
+  bp.layers.forEach((rowsOfLayer, z) => {
+    for (const sz of z === 0 ? [0] : [z, -z]) {
+      rowsOfLayer.forEach((row, ry) => {
+        for (let x = 0; x < row.length; x++) {
+          const ch = row[x] as Glyph | '.';
+          if (ch === '.') continue;
+          const v = voxel(x - cx, Math.floor(rows / 2) - ry, sz, bp.colors[ch], BRIGHTNESS[ch]);
+          v.glow = GLOWING.includes(ch);
+          if (ch === 'E') engineColor = { r: v.r, g: v.g, b: v.b };
+          model.push(v);
+        }
+      });
+    }
+  });
+
+  const guns = bp.layers[0].flatMap((row, ry) => [...row].flatMap((ch, x) => (ch === 'G' ? [{ dx: x - cx, dy: Math.floor(rows / 2) - ry }] : [])));
+  const muzzle = guns.reduce((a, b) => (b.dx > a.dx ? b : a));
+  const backmost = Math.min(...model.map((m) => m.dx));
+  return { id, model, muzzle, engine: { dx: backmost - 1, ...engineColor } };
+}
+
+const cache = new Map<ShipId, ShipDef>();
+export function getShip(id: ShipId): ShipDef {
+  let s = cache.get(id);
+  if (!s) { s = build(id); cache.set(id, s); }
+  return s;
+}

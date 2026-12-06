@@ -1,17 +1,19 @@
 // Spelets tillstånd och regler: skepp, fiender, skott, kollisioner.
 // Ingen rendering här. Händelser (skott, död) skickas ut via Hooks så main.ts kan lägga på effekter.
 import { TUNING } from './tuning';
-import { RADIUS, HEIGHT, angleDiff, wrapAngle } from './world';
+import { RADIUS, HEIGHT, VOXEL, angleDiff, wrapAngle } from './world';
+import { TERRAIN_TOP } from './voxels';
+import { getShip, DEFAULT_SHIP, type ShipDef } from './ships';
 
 export interface Input { moveX: number; moveY: number; fire: boolean }
 
 export const MAX_ENEMIES = 500;
 const MAX_BULLETS = 128;
-const Y_MIN = 1;
+const Y_MIN = TERRAIN_TOP + 0.8; // ovanför stadens tak
 const Y_MAX = HEIGHT - 1;
-const SHIP_R = 1.0;
-const ENEMY_R = 1.0;
-const BULLET_R = 0.5;
+const SHIP_R = 0.9;
+const ENEMY_R = 0.8;
+const BULLET_R = 0.4;
 const RESPAWN_DELAY = 1.5;
 
 export class Ship {
@@ -41,7 +43,7 @@ function approach(v: number, target: number, k: number, dt: number): number {
 export function stepShip(ship: Ship, input: Input, dt: number): void {
   const kx = input.moveX === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
   const ky = input.moveY === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
-  ship.velTheta = approach(ship.velTheta, input.moveX * TUNING.shipSpeedAngular, kx, dt);
+  ship.velTheta = approach(ship.velTheta, (input.moveX * TUNING.shipSpeedAngular) / RADIUS, kx, dt);
   ship.velY = approach(ship.velY, input.moveY * TUNING.shipSpeedVertical, ky, dt);
   ship.theta = wrapAngle(ship.theta + ship.velTheta * dt);
   ship.y += ship.velY * dt;
@@ -56,7 +58,7 @@ export class Game {
   bullets: Bullet[] = [];
   time = 0;
 
-  constructor(public targetEnemies: number, public invincible: boolean) {
+  constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
     for (let i = 0; i < MAX_ENEMIES; i++) this.enemies.push(new Enemy());
     for (let i = 0; i < MAX_BULLETS; i++) this.bullets.push(new Bullet());
     this.reset();
@@ -65,7 +67,7 @@ export class Game {
   /** Startläge: skeppet i mitten, fiender utspridda över resten av cylindern. */
   reset(): void {
     const s = this.ship;
-    s.theta = 0; s.y = HEIGHT / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
+    s.theta = 0; s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
     s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0;
     for (const b of this.bullets) b.alive = false;
     const n = Math.min(this.targetEnemies, MAX_ENEMIES);
@@ -78,7 +80,7 @@ export class Game {
 
   private placeEnemy(e: Enemy, theta: number): void {
     e.theta = wrapAngle(theta);
-    e.y = 1.5 + Math.random() * (HEIGHT - 3);
+    e.y = Y_MIN + Math.random() * (Y_MAX - Y_MIN);
     e.velTheta = 0; e.velY = 0;
     e.phase = Math.random() * 6.28;
     e.speedMul = 0.6 + Math.random() * 0.6;
@@ -125,7 +127,7 @@ export class Game {
       let wantY: number;
       if (ship.alive) {
         const d = angleDiff(ship.theta, e.theta);
-        wantTheta = Math.sign(d) * Math.min(TUNING.enemySpeed * e.speedMul, Math.abs(d) * 3);
+        wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * e.speedMul) / RADIUS, Math.abs(d) * 3);
         wantY = (ship.y - e.y) * 0.8;
       } else {
         wantTheta = e.speedMul * 0.1;
@@ -146,9 +148,10 @@ export class Game {
     if (!b) return;
     const s = this.ship;
     b.alive = true;
-    b.theta = s.theta;
-    b.y = s.y;
-    b.velTheta = s.facing * TUNING.bulletSpeed;
+    // Skottet startar vid G-kuben längst fram på skeppet.
+    b.theta = wrapAngle(s.theta + (s.facing * this.shipDef.muzzle.dx * VOXEL) / RADIUS);
+    b.y = s.y + this.shipDef.muzzle.dy * VOXEL;
+    b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
     b.life = TUNING.bulletLife;
   }
 

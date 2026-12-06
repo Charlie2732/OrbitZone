@@ -7,12 +7,15 @@ import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion } from './audio';
 import { createPanel, type Stats } from './panel';
-import { ENEMY_MODEL, SHIP_MODEL } from './voxels';
+import { drawRadar } from './radar';
+import { ENEMY_MODEL } from './voxels';
+import { getShip } from './ships';
 
 const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bildhastighet
 const params = parseParams(window.location.search);
-const game = new Game(params.enemies, params.invincible);
-const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement);
+const ship = getShip(params.ship);
+const game = new Game(params.enemies, params.invincible, ship);
+const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
 const particles = new Particles();
 const quality = new Quality();
 const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
@@ -24,7 +27,7 @@ for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev
 const hooks: Hooks = {
   shot() {
     playShot();
-    particles.emitMuzzle(game.ship.theta, game.ship.y, game.ship.facing, quality.level);
+    particles.emitMuzzle(ship, game.ship.theta, game.ship.y, game.ship.facing, quality.level);
   },
   enemyKilled(e) {
     particles.spawnExplosion(ENEMY_MODEL, e.theta, e.y, 1, e.velTheta, quality.level);
@@ -33,7 +36,7 @@ const hooks: Hooks = {
     playExplosion();
   },
   shipKilled(s) {
-    particles.spawnExplosion(SHIP_MODEL, s.theta, s.y, s.facing, s.velTheta, quality.level, 4);
+    particles.spawnExplosion(ship.model, s.theta, s.y, s.facing, s.velTheta, quality.level, 4);
     renderer.addTrauma(1);
     renderer.addExplosionLight(s.theta, s.y, 30);
     playExplosion(true);
@@ -57,12 +60,13 @@ function frame(now: number): void {
       for (const b of game.bullets) if (b.alive) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
     }
     if (game.ship.alive && quality.level >= 0.6) {
-      particles.emitTrail(game.ship.theta, game.ship.y, game.ship.facing, game.ship.velTheta, quality.level);
+      particles.emitTrail(ship, game.ship.theta, game.ship.y, game.ship.facing, game.ship.velTheta, quality.level);
     }
     particles.update(STEP);
     acc -= STEP;
   }
   renderer.draw(dt, game, particles, quality.level);
+  drawRadar(dt, game, renderer.camTheta, renderer.viewHalfArc);
 
   statTimer += dt;
   if (statTimer > 0.25) { statTimer = 0; stats.fps = quality.fps; stats.quality = quality.level; }
