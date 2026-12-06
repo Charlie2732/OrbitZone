@@ -58,10 +58,11 @@ export const TERRAIN_TOP = 3.4;
 export function terrainCubes(radius: number): TerrainCube[] {
   const out: TerrainCube[] = [];
   const rnd = seeded(7);
-  const window_ = [[1.5, 0.8, 0.2], [0.25, 0.9, 1.4], [1.4, 0.3, 0.8], [1.2, 1.0, 0.4]];
-  const neon = [[0.15, 0.9, 1.3], [1.3, 0.25, 0.75]];
+  // Resogun-känsla: mörka, höga megastrukturer med små kyligt tända fönster och några varma accenter.
+  const window_ = [[0.2, 1.3, 1.5], [0.15, 1.0, 1.2], [0.3, 1.5, 1.0], [1.5, 0.8, 0.2]];
+  const neon = [[0.1, 1.1, 1.4], [0.2, 1.4, 0.6], [1.3, 0.35, 0.2]];
   const cols = Math.floor((Math.PI * 2 * radius) / TERRAIN_CUBE);
-  for (const row of [{ dz: -3, dim: 0.5, maxH: 8 }, { dz: 0, dim: 1, maxH: 8 }]) {
+  for (const row of [{ dz: -9, dim: 0.28, maxH: 20 }, { dz: -6, dim: 0.4, maxH: 14 }, { dz: -3, dim: 0.6, maxH: 10 }, { dz: 0, dim: 1, maxH: 8 }]) {
     let c = 0;
     while (c < cols) {
       const w = 2 + Math.floor(rnd() * 4);
@@ -73,7 +74,7 @@ export function terrainCubes(radius: number): TerrainCube[] {
           const lit = !top && i % 2 === 1 && j % 2 === 1 && rnd() < 0.5;
           const win = window_[Math.floor(rnd() * window_.length)];
           const shade = 0.8 + rnd() * 0.4;
-          let col: number[] = [0.05 * shade, 0.08 * shade, 0.18 * shade];
+          let col: number[] = [0.035 * shade, 0.06 * shade, 0.085 * shade];
           if (top) col = neonColor;
           else if (lit) col = win;
           out.push({
@@ -95,6 +96,7 @@ export function trackCubes(radius: number, height: number): [number, number, num
   for (let i = 0; i < ringN; i++) {
     const t = (i / ringN) * Math.PI * 2;
     out.push([t, height, 1.0, 0.26], [t, height - 0.3, 0.5, 0.18]);
+    out.push([t, -0.55, 1.15, 0.3]); // glödande kant längst ned, som banans skena
   }
   const pillars = 144;
   for (let p = 0; p < pillars; p++) {

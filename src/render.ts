@@ -11,7 +11,7 @@ import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from '.
 import { BULLET_MODEL, trackCubes, terrainCubes, type VoxelModel } from './voxels';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
-import { getEnemyModel, getBulletModel } from './enemies';
+import { getEnemyModel, getBulletModel, ENEMY_SIZE } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
@@ -25,10 +25,11 @@ export class Renderer {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private bodies: THREE.InstancedMesh;
+  /** Staden och banans skenor: tusentals kuber som aldrig rör sig. Enkla kuber (inte rundade) för att spara grafikkraft. */
+  private world: THREE.InstancedMesh;
   private debris: THREE.InstancedMesh;
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
-  private staticCount = 0;
   camTheta = 0;
   private trauma = 0;
   private time = 0;
@@ -44,7 +45,7 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.scene.background = makeSky();
-    this.scene.fog = new THREE.Fog(0x04030f, 50, 130);
+    this.scene.fog = new THREE.Fog(0x061018, 45, 125);
     this.scene.add(makeStars(), makeWall(), makeFloorGlow(), this.backdrop, this.shipLight, this.boomLight);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
@@ -61,6 +62,7 @@ export class Renderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const mat = () => { const m = new THREE.MeshStandardMaterial(); this.mats.push(m); return m; };
     const geo = new THREE.BoxGeometry(1, 1, 1); // byts mot rundad kub i updateLook()
+    this.world = this.makeMesh(new THREE.BoxGeometry(1, 1, 1), mat(), BODY_CAPACITY);
     this.bodies = this.makeMesh(geo, mat(), BODY_CAPACITY);
     this.debris = this.makeMesh(geo, mat(), MAX_PARTICLES);
     this.glow = this.makeMesh(geo, new THREE.MeshBasicMaterial(), 1024);
@@ -201,9 +203,9 @@ export class Renderer {
     this.glow.instanceColor!.needsUpdate = true;
   }
 
-  private writeModel(i: number, model: VoxelModel, theta: number, y: number, facing: number, glow = 1): number {
+  private writeModel(i: number, model: VoxelModel, theta: number, y: number, facing: number, glow = 1, scale = 1): number {
     const t = this.tmp;
-    const unit = modelUnit(), size = cube();
+    const unit = modelUnit() * scale, size = cube() * scale;
     for (const v of model) {
       localToWorld(theta, y, facing, v.dx, v.dy, v.dz, t, 0, unit);
       this.writeBody(i++, t[0], t[1], t[2], size * (v.s ?? 1), theta, v.r * glow, v.g * glow, v.b * glow);
@@ -216,13 +218,15 @@ export class Renderer {
     const t = this.tmp;
     for (const [theta, y, k, size] of trackCubes(RADIUS, HEIGHT)) {
       localToWorld(theta, y, 1, 0, 0, 0, t);
-      this.writeBody(i++, t[0], t[1], t[2], size, theta, 0.1 * k, 0.9 * k, 1.3 * k);
+      this.writeBody(i++, t[0], t[1], t[2], size, theta, 0.1 * k, 0.9 * k, 1.3 * k, this.world);
     }
     for (const t of terrainCubes(RADIUS)) {
       localToWorld(t.theta, t.y, 1, 0, 0, t.dz, this.tmp);
-      this.writeBody(i++, this.tmp[0], this.tmp[1], this.tmp[2], t.size, t.theta, t.r, t.g, t.b);
+      this.writeBody(i++, this.tmp[0], this.tmp[1], this.tmp[2], t.size, t.theta, t.r, t.g, t.b, this.world);
     }
-    this.staticCount = i;
+    this.world.count = i;
+    this.world.instanceMatrix.needsUpdate = true;
+    this.world.instanceColor!.needsUpdate = true;
   }
 
   // --- en bildruta ------------------------------------------------------------------------
@@ -232,7 +236,7 @@ export class Renderer {
     this.applyPixelRatio(false, quality);
 
     // kroppar
-    let n = this.staticCount;
+    let n = 0;
     const ship = game.ship;
     if (ship.alive) n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     else this.setGlow(0);
@@ -242,7 +246,7 @@ export class Renderer {
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       const model = getEnemyModel(en.kind);
-      if (en.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing);
+      if (en.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing, 1, ENEMY_SIZE);
     }
     for (const b of game.enemyBullets) {
       const model = getBulletModel(b.kind);
@@ -331,7 +335,7 @@ function makeSky(): THREE.Texture {
   c.width = 2; c.height = 256;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#07041a'); grad.addColorStop(0.55, '#1a0a38'); grad.addColorStop(1, '#03020a');
+  grad.addColorStop(0, '#02050c'); grad.addColorStop(0.5, '#0a1a26'); grad.addColorStop(1, '#020309');
   g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -405,7 +409,7 @@ function makeFloorGlow(): THREE.Mesh {
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
   const grad = g.createRadialGradient(64, 64, 8, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(60,170,255,0.16)'); grad.addColorStop(0.55, 'rgba(60,100,255,0.05)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+  grad.addColorStop(0, 'rgba(40,200,210,0.07)'); grad.addColorStop(0.55, 'rgba(30,120,160,0.025)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

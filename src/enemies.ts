@@ -7,11 +7,13 @@ export const ENEMY_KINDS: EnemyKind[] = ['skold', 'spets', 'tvilling', 'fat'];
 export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop';
 
 /** radius = träffyta i världsenheter (före modelScale); fireMul = hur ofta typen skjuter jämfört med reglaget. */
+/** Fienderna ritas så här mycket större än skeppets kuber, så de syns bättre. Träffytan följer med. */
+export const ENEMY_SIZE = 1.5;
 export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> = {
-  skold: { radius: 1.0, fireMul: 1 },
-  spets: { radius: 0.85, fireMul: 1.3 },
-  tvilling: { radius: 1.05, fireMul: 1.1 },
-  fat: { radius: 1.15, fireMul: 0.8 },
+  skold: { radius: 1.0 * ENEMY_SIZE, fireMul: 1 },
+  spets: { radius: 0.85 * ENEMY_SIZE, fireMul: 1.3 },
+  tvilling: { radius: 1.05 * ENEMY_SIZE, fireMul: 1.1 },
+  fat: { radius: 1.15 * ENEMY_SIZE, fireMul: 0.8 },
 };
 export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35 };
 

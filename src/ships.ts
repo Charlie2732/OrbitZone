@@ -93,7 +93,7 @@ const BLUEPRINTS: Record<ShipId, Blueprint> = {
 
 // Ljusstyrka per tecken. Självlysande tecken ligger långt över 1 så att bloom tar dem;
 // skrovet dämpas så att det förblir matt och inte glöder av ljuset.
-const BRIGHTNESS: Record<Glyph, number> = { H: 0.55, A: 1.6, C: 1.8, E: 2.2, G: 0.8 };
+const BRIGHTNESS: Record<Glyph, number> = { H: 0.55, A: 1.2, C: 1.4, E: 1.6, G: 0.8 };
 const GLOWING: Glyph[] = ['A', 'C', 'E'];
 
 export interface ShipDef {
