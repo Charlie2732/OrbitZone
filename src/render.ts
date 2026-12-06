@@ -34,6 +34,7 @@ export class Renderer {
   private debris: THREE.InstancedMesh;
   /** Skeppsmodellen (glb). Tills den laddats, eller om den inte går att ladda, ritas voxelskeppet. */
   private shipMesh: THREE.Group | null = null;
+  private shipLift = -1;
   private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
@@ -220,6 +221,20 @@ export class Renderer {
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
   }
 
+  /** Lyfter modellens färger med egen glöd (samma textur som självlysande) så detaljerna syns även i mörker. */
+  private setShipLift(v: number): void {
+    if (this.shipLift === v) return;
+    this.shipLift = v;
+    this.shipMesh!.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!m || !m.isMeshStandardMaterial) return;
+      m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = v;
+      m.metalness = Math.min(m.metalness, 0.35); // hög metall ser nästan svart ut i en mörk scen
+      m.envMapIntensity = 1 + v;
+      m.needsUpdate = true;
+    });
+  }
+
   /** Lägger glb-skeppet på cylindern, vänt åt det håll skeppet flyger, med rullning och lutning. */
   private placeShipMesh(theta: number, y: number, facing: number, pitch: number, roll: number): void {
     const g = this.shipMesh!;
@@ -235,7 +250,9 @@ export class Renderer {
       facing * wx[2], wy[2], facing * wz[2], RADIUS * c + wx[2] * off,
       0, 0, 0, 1,
     );
-    const k = modelUnit() / this.shipMeshUnit;
+    // större än fienderna, och något större när kameran backat ut på en smal skärm (men bara roten ur, annars blir det för stort)
+    const k = (modelUnit() / this.shipMeshUnit) * TUNING.shipScale * Math.sqrt(this.camDist / TUNING.camDistance);
+    this.setShipLift(TUNING.shipLift);
     g.matrix.scale(new THREE.Vector3(k, k, k));
     g.matrixWorldNeedsUpdate = true;
   }
