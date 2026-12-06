@@ -21,6 +21,9 @@ const crashY = (): number => Math.max(Y_FLOOR + 0.1, TERRAIN_TOP + TUNING.crashM
 const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
 const SPAWN_SHIELD = 2.5; // sekunder du är oskadbar efter att du dykt upp (skeppet blinkar)
 const BULLET_R = 0.4;
+const DODGE_SPEED = 8; // högsta fart (enheter/s) upp eller ner under en väjning
+const DODGE_TIME = 0.8; // en väjning tar så här lång tid: fart upp, lugn ner, glid ut (en mjuk båge, inte ett ryck)
+const DODGE_SEE = 0.6; // sekunder före träff som fienden ser skottet
 const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
 
 export class Ship {
@@ -41,6 +44,8 @@ export class Enemy {
   kind: EnemyKind = 'skold';
   facing: 1 | -1 = 1;
   fireTimer = 0; burst = 0;
+  /** Väjning: tid kvar av en väjning, vilket håll (1 = upp, -1 = ner), och vila innan den kan väja igen. */
+  dodgeTime = 0; dodgeDir: 1 | -1 = 1; dodgeRest = 0;
 }
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
@@ -197,8 +202,12 @@ export class Game {
         wantY = 0;
       }
       wantY += Math.sin(this.time * 1.7 + e.phase) * 2;
+      this.dodge(e, dt);
       e.velTheta = approach(e.velTheta, wantTheta, 3, dt);
-      e.velY = approach(e.velY, wantY, 3, dt);
+      // Under väjningen följer farten en mjuk klockkurva (noll i början och slutet), så rörelsen ser ut som ett styrt undanglid.
+      e.velY = e.dodgeTime > 0
+        ? approach(e.velY, e.dodgeDir * DODGE_SPEED * Math.sin(Math.PI * (1 - e.dodgeTime / DODGE_TIME)), 8, dt)
+        : approach(e.velY, wantY, 3, dt);
       e.theta = wrapAngle(e.theta + e.velTheta * dt);
       e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
       if (ship.alive) {
@@ -217,6 +226,31 @@ export class Game {
     }
 
     this.collide(hooks);
+  }
+
+  /**
+   * Fienden ser ett av dina skott komma mot sig och kan väja upp eller ner, bort från skottets höjd.
+   * Den väjer bara med en viss chans och måste vila efteråt, så det går att träffa den med bra sikte och flera skott.
+   */
+  private dodge(e: Enemy, dt: number): void {
+    if (e.dodgeTime > 0) e.dodgeTime -= dt;
+    if (e.dodgeRest > 0) { e.dodgeRest -= dt; return; }
+    if (TUNING.enemyDodge <= 0 || e.dodgeTime > 0) return;
+    const hit = (ENEMY_DEFS[e.kind].radius + BULLET_R) * TUNING.modelScale;
+    for (const b of this.bullets) {
+      if (!b.alive) continue;
+      const ahead = angleDiff(e.theta, b.theta) * RADIUS * Math.sign(b.velTheta); // åt skottets håll: positivt = fienden ligger framför det
+      const speed = Math.abs(b.velTheta) * RADIUS;
+      if (ahead < 2 || ahead > speed * DODGE_SEE) continue; // skottet är på väg mot fienden och inom synhåll
+      const dy = e.y - b.y;
+      if (Math.abs(dy) > hit + 0.6) continue; // skottet skulle ändå missa
+      e.dodgeRest = 1.2;
+      if (Math.random() >= TUNING.enemyDodge) return;
+      e.dodgeDir = dy > 0 || (dy === 0 && e.y < (Y_MIN + Y_MAX) / 2) ? 1 : -1;
+      if (e.y > Y_MAX - 2) e.dodgeDir = -1; else if (e.y < Y_MIN + 2) e.dodgeDir = 1; // väjer aldrig ut i taket eller ner i husen
+      e.dodgeTime = DODGE_TIME;
+      return;
+    }
   }
 
   private nextInterval(kind: EnemyKind): number {

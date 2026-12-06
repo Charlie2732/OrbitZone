@@ -26,6 +26,7 @@ export interface Tuning {
   bloomThreshold: number;
   enemySpeed: number; // enheter/s
   crashMargin: number; // krashhöjd relativt stadens högsta punkt: lägre (mer negativt) = du kan dyka längre ner mellan husen
+  enemyDodge: number; // chans (0–1) att en fiende väjer när ett av dina skott är på väg mot den. 0 = väjer aldrig
   enemyBehindMul: number; // fiender bakom skeppet (åt motsatt håll mot dit det tittar) rör sig så här många gånger snabbare
   cubeRound: number; // kubernas rundade kanter (0 = skarpa)
   shine: number; // blänk på kuberna (0 = matta, 1 = blanka)
@@ -85,12 +86,13 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'exposure', group: 'Grafik', label: 'Exponering', min: 0.3, max: 2, step: 0.01, value: 0.7 },
   { key: 'enemySpeed', group: 'Fiende', label: 'Fart (enh/s)', min: 0, max: 60, step: 1, value: 3.5 },
   { key: 'crashMargin', group: 'Skepp', label: 'Krashhöjd (lägre = dyk djupare)', min: -2.5, max: 1, step: 0.1, value: -1.2 },
+  { key: 'enemyDodge', group: 'Fiende', label: 'Väjer för skott (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
   { key: 'camMinAspect', group: 'Kamera', label: 'Min. bildformat (mobil)', min: 0.6, max: 3, step: 0.05, value: 2.2 },
   { key: 'camDistance', group: 'Kamera', label: 'Avstånd', min: 12, max: 80, step: 0.5, value: 28 },
   { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 0 },
-  { key: 'camFollowY', group: 'Kamera', label: 'Följ skeppet i höjd', min: 0, max: 1, step: 0.05, value: 0.85 },
+  { key: 'camFollowY', group: 'Kamera', label: 'Följ skeppet i höjd', min: 0, max: 1, step: 0.05, value: 0 },
   { key: 'camFov', group: 'Kamera', label: 'Synfält (grader)', min: 20, max: 90, step: 1, value: 45 },
   { key: 'shipScale', group: 'Kamera', label: 'Storlek ditt skepp', min: 0.6, max: 4, step: 0.05, value: 1.2 },
   { key: 'shipLift', group: 'Grafik', label: 'Skeppets ljushet', min: 0, max: 1.5, step: 0.05, value: 0.6 },

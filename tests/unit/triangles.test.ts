@@ -68,3 +68,40 @@ describe('fart bakifrån', () => {
     expect(behind).toBeGreaterThan(ahead * 1.2);
   });
 });
+
+describe('fienden väjer för skott', () => {
+  /** Ett skott avfyras mot en UFO. Returnerar om den väjde, åt vilket håll, och hur långt den kom. */
+  const shootAt = (chance: number) => {
+    TUNING.enemyDodge = chance; TUNING.enemySpeed = 0;
+    const g = new Game(1, true);
+    g.enemies.forEach((x, i) => { x.alive = i === 0; });
+    const e = g.enemies[0];
+    e.kind = 'skold'; e.theta = 0.4; e.y = 9; e.velTheta = 0; e.velY = 0; e.fireTimer = 99; e.speedMul = 0; e.phase = 0; e.wander = 0;
+    g.ship.theta = 0; g.ship.y = 9; g.ship.facing = 1; g.ship.shield = 0;
+    let dodged = false;
+    for (let i = 0; i < 120; i++) {
+      g.update(1 / 120, { moveX: 0, moveY: 0, fire: i < 2 }, hooks);
+      if (e.dodgeTime > 0) dodged = true;
+    }
+    return { dodged, moved: Math.abs(e.y - 9) };
+  };
+  it('väjer alltid när chansen är 1', () => {
+    const r = shootAt(1);
+    expect(r.dodged).toBe(true);
+    expect(r.moved).toBeGreaterThan(1.5);
+  });
+  it('väjer aldrig när chansen är 0', () => {
+    expect(shootAt(0).dodged).toBe(false);
+  });
+  it('väjer inte för skott som flyger bort från den', () => {
+    TUNING.enemyDodge = 1; TUNING.enemySpeed = 0;
+    const g = new Game(1, true);
+    g.enemies.forEach((x, i) => { x.alive = i === 0; });
+    const e = g.enemies[0];
+    e.kind = 'skold'; e.theta = -0.4; e.y = 9; e.fireTimer = 99; e.speedMul = 0;
+    g.ship.theta = 0; g.ship.y = 9; g.ship.facing = 1; g.ship.shield = 0; // skjuter åt höger, fienden är till vänster
+    let dodged = false;
+    for (let i = 0; i < 120; i++) { g.update(1 / 120, { moveX: 0, moveY: 0, fire: i < 2 }, hooks); if (e.dodgeTime > 0) dodged = true; }
+    expect(dodged).toBe(false);
+  });
+});
