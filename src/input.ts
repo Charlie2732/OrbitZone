@@ -17,11 +17,11 @@ let stickX = 0, stickY = 0; // -1..1
 let originX = 0, originY = 0;
 
 const FACING_FIRE_KEYS = ['Space', 'Enter', 'KeyJ', 'KeyK'];
-const LEFT_FIRE_KEYS = ['ArrowLeft', 'KeyZ'];
-const RIGHT_FIRE_KEYS = ['ArrowRight', 'KeyX'];
+const LEFT_FIRE_KEYS = ['KeyZ'];
+const RIGHT_FIRE_KEYS = ['KeyX'];
 const GAME_KEYS = new Set([
   ...FACING_FIRE_KEYS, ...LEFT_FIRE_KEYS, ...RIGHT_FIRE_KEYS,
-  'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD',
 ]);
 
 export function initInput(): void {
@@ -74,7 +74,7 @@ const down = (codes: string[]) => codes.some((c) => keys.has(c));
 
 /** Läser av tangenter och touch till `input`. Anropas en gång per bildruta. */
 export function pollInput(): void {
-  const kx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  const kx = (down(['KeyD', 'ArrowRight']) ? 1 : 0) - (down(['KeyA', 'ArrowLeft']) ? 1 : 0);
   const ky = (down(['KeyW', 'ArrowUp']) ? 1 : 0) - (down(['KeyS', 'ArrowDown']) ? 1 : 0);
   input.moveX = Math.max(-1, Math.min(1, kx + stickX));
   input.moveY = Math.max(-1, Math.min(1, ky + stickY));

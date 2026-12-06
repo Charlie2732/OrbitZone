@@ -15,9 +15,9 @@ Parametrar kan kombineras: `?debug&fiender=50&ododlig`.
 ## Indata
 | Åtgärd | Tangentbord | Touch |
 |---|---|---|
-| Styr vänster/höger | A D | dra i vänstra halvan |
-| Styr upp/ner | W S (eller ↑ ↓) | dra i vänstra halvan |
-| Skjut åt vänster / höger, oberoende av flygriktning (som Resogun) | ← → (eller Z X) | knapparna ◀ ▶ |
+| Styr vänster/höger | A D eller ← → | dra i vänstra halvan |
+| Styr upp/ner | W S eller ↑ ↓ | dra i vänstra halvan |
+| Skjut åt vänster / höger, oberoende av flygriktning (som Resogun) | Z X | knapparna ◀ ▶ |
 | Skjut dit skeppet tittar | Mellanslag, Enter, J, K eller musknapp på spelytan | – |
 | Visa/dölj panel | `P` | – |
 
