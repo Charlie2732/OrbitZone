@@ -8,7 +8,9 @@ import { loadShipModel, loadInstancedModel } from './shipmodel';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TUNING } from './tuning';
+import { bossShape, type Boss } from './boss';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { BULLET_MODEL, type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
@@ -72,6 +74,9 @@ export class Renderer {
   private boomLight = new THREE.PointLight(0xffa050, 0, 0, 2);
   private backdrop = makeBackdrop();
 
+  /** Bossmodellen. Läget kommer från spelet (game.boss). */
+  private bossMesh: THREE.Group | null = null;
+
   constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     Object.assign(this.vignetteEl.style, {
@@ -108,6 +113,7 @@ export class Renderer {
     this.loadShip();
     this.loadUfo();
     this.loadTriangle();
+    this.loadBoss();
 
     // Flerprovtagning (MSAA) i bildkedjan: utan den blir alla kanter och tunna linjer kantiga och prickiga. Färre prov på telefon.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 2 : 4 });
@@ -248,6 +254,34 @@ export class Renderer {
       this.shipMesh = g;
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
+  }
+
+  private loadBoss(): void {
+    new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/boss.glb').then((gltf) => {
+      gltf.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m && m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.5; } // lyser svagt, kärnan syns
+      });
+      const g = new THREE.Group();
+      g.add(gltf.scene);
+      g.visible = false;
+      this.scene.add(g);
+      this.bossMesh = g;
+    }).catch((e) => console.warn('Bossmodellen gick inte att ladda', e));
+  }
+
+  /** Placerar bossen på banan, vänd mot kameran. Storlek ungefär 2,5 UFO:n bred (hälften av först tänkt). */
+  private placeBoss(boss: Boss): void {
+    const g = this.bossMesh;
+    if (!g) return;
+    g.visible = boss.active;
+    if (!boss.active) return;
+    const size = bossShape().size;
+    const theta = boss.theta, y = boss.y;
+    const rr = RADIUS; // samma plan som ditt skepp: framför linjerna, med dem i bakgrunden
+    g.position.set(rr * Math.sin(theta), y, rr * Math.cos(theta));
+    g.rotation.y = theta; // framsidan utåt mot kameran
+    g.scale.setScalar(size / 1.9);
   }
 
   private loadUfo(): void {
@@ -440,6 +474,7 @@ export class Renderer {
 
     this.writeDebris(particles);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
+    this.placeBoss(game.boss);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till

@@ -5,6 +5,7 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, type EnemyKind, type BulletKind } from './enemies';
+import { Boss, bossShape, updateBossPosition } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
 export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1 }
@@ -92,6 +93,7 @@ export class Game {
   bullets: Bullet[] = [];
   enemyBullets: EnemyBullet[] = [];
   time = 0;
+  boss = new Boss();
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
     for (let i = 0; i < MAX_ENEMIES; i++) {
@@ -225,6 +227,7 @@ export class Game {
       if (b.life <= 0 || b.y < Y_MIN - 0.5 || b.y > HEIGHT + 1) b.alive = false;
     }
 
+    if (this.boss.active) updateBossPosition(this.boss, this.time);
     this.collide(hooks);
   }
 
@@ -359,6 +362,11 @@ export class Game {
       }
     }
     if (!ship.alive || ship.shield > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
+    if (this.boss.active && !this.invincible) { // flyger du in i bossen exploderar du
+      const sh = bossShape();
+      const bx = angleDiff(ship.theta, this.boss.theta) * RADIUS, by = ship.y - this.boss.y;
+      if ((bx / (sh.rx + SHIP_R)) ** 2 + (by / (sh.ry + SHIP_R)) ** 2 < 1) { this.killShip(hooks); return; }
+    }
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const dx = angleDiff(ship.theta, e.theta) * RADIUS;

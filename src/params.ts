@@ -2,7 +2,7 @@
 
 import { DEFAULT_SHIP, type ShipId } from './ships';
 
-export interface TestParams { enemies: number; invincible: boolean; debug: boolean; ship: ShipId }
+export interface TestParams { enemies: number; invincible: boolean; debug: boolean; ship: ShipId; boss: boolean }
 
 export const DEFAULT_ENEMIES = 14; // lagom för en stor bana: lugnare än tidigare, så man hinner läsa fienderna
 export const MAX_ENEMIES = 500;
@@ -17,5 +17,5 @@ export function parseParams(search: string): TestParams {
   }
   const s = q.get('skepp');
   const ship: ShipId = s === 'pil' || s === 'klinga' || s === 'vinge' ? s : DEFAULT_SHIP;
-  return { enemies, invincible: q.has('ododlig'), debug: q.has('debug'), ship };
+  return { enemies, invincible: q.has('ododlig'), debug: q.has('debug'), ship, boss: q.has('boss') };
 }

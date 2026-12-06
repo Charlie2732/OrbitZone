@@ -19,7 +19,9 @@ const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bi
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
+game.boss.active = params.boss; // ?boss: visa bossen (den gör inget än, bara svävar och är farlig att flyga in i)
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
+
 const particles = new Particles();
 const quality = new Quality();
 // På telefon backar kameran långt ut, så samma fart ser långsammare ut på skärmen: upp/ner får 1,5 gånger så hög fart (reglaget visar värdet).
