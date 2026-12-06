@@ -26,6 +26,16 @@ const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
 initInput();
 createPanel(params.debug, stats);
+
+// En stor fps-ruta i hörnet för test på mobil (visas med ?fps eller ?debug), där panelen är svår att läsa.
+const fpsBox = document.createElement('div');
+if (params.debug || new URLSearchParams(location.search).has('fps')) {
+  Object.assign(fpsBox.style, {
+    position: 'fixed', top: '8px', right: '8px', zIndex: '20', padding: '6px 10px', pointerEvents: 'none',
+    font: 'bold 20px monospace', color: '#7dff9b', background: 'rgba(0,0,0,0.6)', borderRadius: '6px',
+  });
+  document.body.appendChild(fpsBox);
+}
 for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { initAudio(); startMusic(); });
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
 
@@ -95,7 +105,7 @@ function frame(now: number): void {
   drawRadar(dt, game, renderer.camTheta, renderer.viewHalfArc);
 
   statTimer += dt;
-  if (statTimer > 0.25) { statTimer = 0; stats.fps = quality.fps; stats.quality = quality.level; }
+  if (statTimer > 0.25) { statTimer = 0; stats.fps = quality.fps; stats.quality = quality.level; fpsBox.textContent = `${Math.round(quality.fps)} fps · kvalitet ${quality.level.toFixed(2)}`; }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
