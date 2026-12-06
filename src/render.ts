@@ -168,7 +168,8 @@ export class Renderer {
   /** Kamerans avstånd. På smala skärmar (mobil stående) backar kameran så att man ser lika mycket i sidled som på en bred skärm. */
   private get camDist(): number {
     const back = Math.min(3.2, Math.max(1, TUNING.camMinAspect / this.camera.aspect));
-    return TUNING.camDistance * back;
+    const phone = IS_MOBILE && this.camera.aspect >= 1.3 ? TUNING.camMobile : 1; // bara liggande telefon
+    return TUNING.camDistance * back * phone;
   }
 
   /** Ljusblixt från en explosion vid (theta,y). Summeras och kapas så kedjor inte bränner ut bilden. */

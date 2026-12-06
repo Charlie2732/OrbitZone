@@ -35,6 +35,7 @@ export interface Tuning {
   enemyFireInterval: number; // sekunder mellan fiendeskott (före typens egen faktor)
   enemyBulletSpeed: number; // grundfart för fiendeskott (enheter/s)
   musicVolume: number; // 0 = ingen musik
+  camMobile: number; // telefon liggande: kamerans avstånd gånger det här (lägre = närmare, cylindern och allt i den blir större, men du ser mindre åt sidorna)
   camMinAspect: number; // smala skärmar (mobil stående): kameran backar så att bilden är minst så här bred jämfört med hög
   camDistance: number; // kamerans avstånd från banan
   camHeight: number; // kamerans höjd över skeppets nivå (0 = i skeppets höjd, tittar rakt fram)
@@ -89,6 +90,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'enemyDodge', group: 'Fiende', label: 'Väjer för skott (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
+  { key: 'camMobile', group: 'Kamera', label: 'Närmare på telefon (x)', min: 0.6, max: 1.2, step: 0.01, value: 0.9 },
   { key: 'camMinAspect', group: 'Kamera', label: 'Min. bildformat (mobil)', min: 0.6, max: 3, step: 0.05, value: 2.2 },
   { key: 'camDistance', group: 'Kamera', label: 'Avstånd', min: 12, max: 80, step: 0.5, value: 28 },
   { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 0 },
