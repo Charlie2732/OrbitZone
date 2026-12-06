@@ -47,7 +47,7 @@ export class Particles {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
     toWorld(theta, y, this.centre);
     const c = this.centre;
-    this.emit(c[0], c[1], c[2], 0, 0, 0, 4, 4, 4, 0.14, 9 * Math.min(1.5, amount ** 0.5)); // blixt
+    // Ingen stor blixt-kub: ljuset kommer från explosionslampan och bloom, annars ser det ut som en vit kloss.
 
     const n = Math.round(TUNING.explosionCubes * quality * amount);
     const inherit = velTheta * RADIUS * 0.5;
@@ -68,8 +68,9 @@ export class Particles {
       const h = 0.6 + Math.random() * 0.8;
       this.emit(
         this.tmp[0], this.tmp[1], this.tmp[2], ox + tx, oy, oz + tz,
-        hot ? 3.4 * h : v.r, hot ? 1.7 * h : v.g, hot ? 0.45 * h : v.b,
-        TUNING.explosionLife * (0.5 + Math.random() * 0.5), 1.1 + Math.random() * 1.6,
+        // eld: hetast vitgult, resten orange med en aning av objektets färg
+        hot ? 3.4 * h : 0.4 * v.r + 1.7 * h, hot ? 1.7 * h : 0.4 * v.g + 0.75 * h, hot ? 0.45 * h : 0.4 * v.b + 0.15 * h,
+        TUNING.explosionLife * (0.5 + Math.random() * 0.5), 0.4 + Math.random() * 0.7,
       );
     }
   }

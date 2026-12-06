@@ -46,9 +46,9 @@ const hooks: Hooks = {
   shipKilled(s) {
     hitstop = Math.max(hitstop, (TUNING.hitstop * 3) / 1000);
     // en stor första smäll, sedan fem mindre som följer efter över en halv sekund
-    particles.spawnExplosion(ship.model, s.theta, s.y, s.facing, s.velTheta, quality.level, 6);
-    renderer.addTrauma(1);
-    renderer.addExplosionLight(s.theta, s.y, 40);
+    particles.spawnExplosion(ship.model, s.theta, s.y, s.facing, s.velTheta, quality.level, 3);
+    renderer.addTrauma(0.8);
+    renderer.addExplosionLight(s.theta, s.y, 18);
     playExplosion(true);
     for (let i = 0; i < 5; i++) {
       blasts.push({ at: performance.now() / 1000 + 0.1 + i * 0.11 + Math.random() * 0.05, theta: s.theta + (Math.random() - 0.5) * 0.05, y: s.y + (Math.random() - 0.5) * 2.5 });
@@ -71,9 +71,9 @@ function frame(now: number): void {
     const bl = blasts[i];
     if (now / 1000 < bl.at) continue;
     blasts.splice(i, 1);
-    particles.spawnExplosion(ship.model, bl.theta, bl.y, 1, 0, quality.level, 1.5);
-    renderer.addTrauma(0.5);
-    renderer.addExplosionLight(bl.theta, bl.y, 14);
+    particles.spawnExplosion(ship.model, bl.theta, bl.y, 1, 0, quality.level, 1);
+    renderer.addTrauma(0.2);
+    renderer.addExplosionLight(bl.theta, bl.y, 7);
     playExplosion();
   }
 

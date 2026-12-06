@@ -68,7 +68,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'shakeStrength', group: 'Skakning', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 1 },
   { key: 'hitstop', group: 'Skakning', label: 'Hitstop (ms)', min: 0, max: 150, step: 5, value: 40 },
   { key: 'vignette', group: 'Grafik', label: 'Vinjett', min: 0, max: 1, step: 0.01, value: 0.45 },
-  { key: 'chroma', group: 'Grafik', label: 'Färgsplittring (explosion)', min: 0, max: 2, step: 0.05, value: 0.6 },
+  { key: 'chroma', group: 'Grafik', label: 'Färgsplittring (explosion)', min: 0, max: 2, step: 0.05, value: 0.12 },
   { key: 'shakeDecay', group: 'Skakning', label: 'Avtagande (/s)', min: 0.5, max: 10, step: 0.1, value: 2.5 },
   { key: 'bloomStrength', group: 'Glow', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 0.8 },
   { key: 'bloomRadius', group: 'Glow', label: 'Radie', min: 0, max: 1.5, step: 0.05, value: 0.6 },

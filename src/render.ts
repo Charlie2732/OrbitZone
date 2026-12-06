@@ -68,7 +68,10 @@ export class Renderer {
     const geo = new THREE.BoxGeometry(1, 1, 1); // byts mot rundad kub i updateLook()
     this.world = this.makeMesh(new THREE.BoxGeometry(1, 1, 1), mat(), BODY_CAPACITY);
     this.bodies = this.makeMesh(geo, mat(), BODY_CAPACITY);
-    this.debris = this.makeMesh(geo, mat(), MAX_PARTICLES);
+    // Eld och gnistor är mjuka, glödande, additiva puffar som alltid vänder sig mot kameran (inga kuber).
+    this.debris = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: makePuff(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    }), MAX_PARTICLES);
     this.glow = this.makeMesh(geo, new THREE.MeshBasicMaterial(), 1024);
     this.updateLook();
     this.writeTrack();
@@ -102,7 +105,7 @@ export class Renderer {
       this.roundKey = TUNING.cubeRound;
       const old = this.bodies.geometry;
       const geo = TUNING.cubeRound > 0 ? new RoundedBoxGeometry(1, 1, 1, 2, TUNING.cubeRound) : new THREE.BoxGeometry(1, 1, 1);
-      this.bodies.geometry = this.debris.geometry = this.glow.geometry = geo;
+      this.bodies.geometry = this.glow.geometry = geo;
       old.dispose();
     }
     for (const m of this.mats) { m.roughness = 0.8 - 0.6 * TUNING.shine; m.metalness = 0.5 * TUNING.shine; }
@@ -298,24 +301,29 @@ export class Renderer {
   }
 
   private writeDebris(p: Particles): void {
-    const size = cube();
+    const unit = cube() * 5; // en puff är mycket större än en kub: eld är ett moln, inte en klump
     const m = this.debris.instanceMatrix.array as Float32Array;
     const col = this.debris.instanceColor!.array as Float32Array;
+    const e = this.camera.matrixWorld.elements; // kamerans högerled, uppåt och bakåt: puffen vänds mot kameran
     let n = 0;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const life = p.life[i];
       if (life <= 0) continue;
-      const frac = life / p.maxLife[i];
-      const k = size * p.size[i] * Math.min(1, frac * 3);
-      const a = p.rot[i * 2], b = p.rot[i * 2 + 1];
-      const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+      const frac = life / p.maxLife[i]; // 1 = nyfödd, 0 = slocknad
+      const k = unit * p.size[i] * (1.5 - 0.7 * frac); // eld sväller medan den bleknar
+      const a = p.rot[i * 2] * 0.3;
+      const ca = Math.cos(a) * k, sa = Math.sin(a) * k;
       const o = n * 16;
-      m[o] = ca * k; m[o + 1] = 0; m[o + 2] = -sa * k; m[o + 3] = 0;
-      m[o + 4] = sa * sb * k; m[o + 5] = cb * k; m[o + 6] = ca * sb * k; m[o + 7] = 0;
-      m[o + 8] = sa * cb * k; m[o + 9] = -sb * k; m[o + 10] = ca * cb * k; m[o + 11] = 0;
+      m[o] = e[0] * ca + e[4] * sa; m[o + 1] = e[1] * ca + e[5] * sa; m[o + 2] = e[2] * ca + e[6] * sa; m[o + 3] = 0;
+      m[o + 4] = e[4] * ca - e[0] * sa; m[o + 5] = e[5] * ca - e[1] * sa; m[o + 6] = e[6] * ca - e[2] * sa; m[o + 7] = 0;
+      m[o + 8] = e[8] * k; m[o + 9] = e[9] * k; m[o + 10] = e[10] * k; m[o + 11] = 0;
       m[o + 12] = p.pos[i * 3]; m[o + 13] = p.pos[i * 3 + 1]; m[o + 14] = p.pos[i * 3 + 2]; m[o + 15] = 1;
-      const hot = 1 + 2.5 * frac * frac; // nyfödda fragment är vitglödgade
-      col[n * 3] = p.color[i * 3] * hot; col[n * 3 + 1] = p.color[i * 3 + 1] * hot; col[n * 3 + 2] = p.color[i * 3 + 2] * hot;
+      // additiv blandning: mörkare = mer genomskinlig. Vitgult först, sedan orange, sist mörkt rött.
+      const glow = frac * frac * (3 - 2 * frac) * 0.55;
+      const cool = 0.35 + 0.65 * frac;
+      col[n * 3] = p.color[i * 3] * glow * (1 + 1.5 * frac);
+      col[n * 3 + 1] = p.color[i * 3 + 1] * glow * cool * (1 + 1.5 * frac);
+      col[n * 3 + 2] = p.color[i * 3 + 2] * glow * cool * cool * (1 + 1.5 * frac);
       n++;
     }
     this.debris.count = n;
@@ -387,6 +395,20 @@ function makeWall(): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(RADIUS - 0.4, RADIUS - 0.4, HEIGHT, 192, 1, true), mat);
   m.position.y = HEIGHT / 2;
   return m;
+}
+
+/** Mjuk rund glöd: mitten ljus, kanten genomskinlig. Används för eld och gnistor. */
+function makePuff(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.3, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.65, 'rgba(255,255,255,0.12)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /** Svag nebulosa: stora mjuka färgfläckar långt bort. Hänger i en grupp som roteras långsamt för parallax. */
