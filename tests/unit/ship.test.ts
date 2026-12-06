@@ -41,7 +41,7 @@ describe('spel', () => {
   it('skott avfyras i färdriktningen och kontinuerligt', () => {
     const g = new Game(0, false), h = hooks();
     for (let i = 0; i < 120; i++) g.update(1 / 120, { moveX: 0, moveY: 0, fire: true }, h);
-    expect(h.shots).toBeGreaterThanOrEqual(11);
+    expect(h.shots).toBeGreaterThanOrEqual(Math.floor(TUNING.fireRate) - 1);
     expect(g.bullets.some((b) => b.alive && b.velTheta > 0)).toBe(true);
   });
   it('skott förstör en fiende framför skeppet', () => {

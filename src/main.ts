@@ -11,6 +11,7 @@ import { drawRadar } from './radar';
 import { getEnemyModel } from './enemies';
 import { getShip } from './ships';
 import { modelUnit } from './world';
+import { TUNING } from './tuning';
 
 const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bildhastighet
 const params = parseParams(window.location.search);
@@ -60,8 +61,8 @@ function frame(now: number): void {
   acc += dt;
   while (acc >= STEP) {
     game.update(STEP, input, hooks);
-    if (quality.level >= 0.6) {
-      for (const b of game.bullets) if (b.alive) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
+    if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
+      for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
     }
     if (game.ship.alive && quality.level >= 0.6) {
       particles.emitTrail(ship, game.ship.theta, game.ship.y + ship.engine.dx * modelUnit() * Math.sin(game.ship.pitch), game.ship.facing, game.ship.velTheta, quality.level);

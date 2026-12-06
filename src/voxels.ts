@@ -34,7 +34,7 @@ function buildEnemy(): VoxelModel {
 // Skott: en ljus stråle som bleknar bakåt.
 function buildBullet(): VoxelModel {
   const out: VoxelModel = [];
-  for (let i = 0; i < 6; i++) out.push(voxel(-i, 0, 0, i < 2 ? 0xfff6c0 : 0xff9a20, 3.4 - i * 0.45, 0.85 - i * 0.1));
+  for (let i = 0; i < 3; i++) out.push(voxel(-i, 0, 0, i < 1 ? 0xfff6c0 : 0xff9a20, 3.4 - i * 0.7, 0.95 - i * 0.15));
   return out;
 }
 
