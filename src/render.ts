@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { loadShipModel } from './shipmodel';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -31,6 +32,9 @@ export class Renderer {
   /** Staden och banans skenor: tusentals kuber som aldrig rör sig. Enkla kuber (inte rundade) för att spara grafikkraft. */
   private world: THREE.InstancedMesh;
   private debris: THREE.InstancedMesh;
+  /** Skeppsmodellen (glb). Tills den laddats, eller om den inte går att ladda, ritas voxelskeppet. */
+  private shipMesh: THREE.Group | null = null;
+  private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
   camTheta = 0;
@@ -75,6 +79,7 @@ export class Renderer {
     this.glow = this.makeMesh(geo, new THREE.MeshBasicMaterial(), 1024);
     this.updateLook();
     this.writeTrack();
+    this.loadShip();
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -205,6 +210,36 @@ export class Renderer {
     return n;
   }
 
+  private loadShip(): void {
+    this.shipMeshUnit = modelUnit();
+    const length = this.shipDef.length * this.shipMeshUnit; // samma längd som voxelskeppet
+    loadShipModel(import.meta.env.BASE_URL + 'models/klinga.glb', length).then((g) => {
+      g.matrixAutoUpdate = false;
+      this.shipMesh = g;
+      this.scene.add(g);
+    }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
+  }
+
+  /** Lägger glb-skeppet på cylindern, vänt åt det håll skeppet flyger, med rullning och lutning. */
+  private placeShipMesh(theta: number, y: number, facing: number, pitch: number, roll: number): void {
+    const g = this.shipMesh!;
+    const s = Math.sin(theta), c = Math.cos(theta);
+    const cp = Math.cos(facing * pitch), sp = Math.sin(facing * pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+    const w = (v: number[]) => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
+    const wx = w([cp, sp, 0]), wy = w([-sp * cr, cp * cr, sr]), wz = w([sp * sr, -cp * sr, cr]);
+    // facing = -1 vänder skeppet 180° runt höjdaxeln: nos och sida byter håll
+    const off = facing * this.shipDef.centre * modelUnit(); // glb-skeppets mitt = voxelskeppets mitt, så skott och flamma stämmer
+    g.matrix.set(
+      facing * wx[0], wy[0], facing * wz[0], RADIUS * s + wx[0] * off,
+      facing * wx[1], wy[1], facing * wz[1], y + wx[1] * off,
+      facing * wx[2], wy[2], facing * wz[2], RADIUS * c + wx[2] * off,
+      0, 0, 0, 1,
+    );
+    const k = modelUnit() / this.shipMeshUnit;
+    g.matrix.scale(new THREE.Vector3(k, k, k));
+    g.matrixWorldNeedsUpdate = true;
+  }
+
   /** Kub med godtycklig rotation (tre axlar i världen). */
   private writeRotated(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, k: number,
     ex: number[], ey: number[], ez: number[], r: number, g: number, b: number): void {
@@ -259,7 +294,11 @@ export class Renderer {
     // kroppar
     let n = 0;
     const ship = game.ship;
-    if (ship.alive) n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
+    if (this.shipMesh) this.shipMesh.visible = ship.alive;
+    if (ship.alive) {
+      if (this.shipMesh) this.placeShipMesh(ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
+      else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
+    }
     else this.setGlow(0);
     for (const b of game.bullets) {
       if (b.alive) n = this.writeModel(n, BULLET_MODEL, b.theta, b.y, Math.sign(b.velTheta) || 1);

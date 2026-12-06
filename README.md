@@ -56,3 +56,7 @@ Aktivera i repots inställningar: Pages → Source: GitHub Actions.
 ## Musik
 
 Banans musik är filen `public/musik/the-final-frontier.mp3` ("The Final Frontier", uppladdare x-cool41205, nedladdad från Pixabay). Kontrollera licensvillkoren på nedladdningssidan innan spelet delas vidare. Musik av/på med **M**, volym under Ljud i panelen (P).
+
+## Tillkännagivanden
+
+Skeppsmodell (Meshy AI, CC BY 4.0) och musik: se [CREDITS.md](CREDITS.md).

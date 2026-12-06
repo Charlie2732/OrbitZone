@@ -102,7 +102,11 @@ export interface ShipDef {
   /** Skottpunkten (G-kuben längst fram) i modellens rum. */
   muzzle: { dx: number; dy: number };
   /** Motorns läge och färg, för flamman. */
-  engine: { dx: number; r: number; g: number; b: number };
+  engine: { dx: number; dz: number; r: number; g: number; b: number };
+  /** Skeppets längd i kuber (nos till akter), för att skala glb-modellen lika lång. */
+  length: number;
+  /** Mitten av skeppet längs längdaxeln, i kuber. */
+  centre: number;
 }
 
 function build(id: ShipId): ShipDef {
@@ -130,7 +134,10 @@ function build(id: ShipId): ShipDef {
   const guns = bp.layers[0].flatMap((row, ry) => [...row].flatMap((ch, x) => (ch === 'G' ? [{ dx: x - cx, dy: Math.floor(rows / 2) - ry }] : [])));
   const muzzle = guns.reduce((a, b) => (b.dx > a.dx ? b : a));
   const backmost = Math.min(...model.map((m) => m.dx));
-  return { id, model, muzzle, engine: { dx: backmost - 1, ...engineColor } };
+  const frontmost = Math.max(...model.map((m) => m.dx));
+  const length = frontmost - backmost + 1;
+  // de två motorerna sitter i varsin pod bak på vingarna, ungefär 16 % av längden från mitten
+  return { id, model, muzzle, engine: { dx: backmost - 1, dz: length * 0.165, ...engineColor }, length, centre: (frontmost + backmost) / 2 };
 }
 
 const cache = new Map<ShipId, ShipDef>();
