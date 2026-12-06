@@ -43,6 +43,8 @@ export class Renderer {
   private triYaw = new Float32Array(MAX_ENEMIES);
   private triPitch = new Float32Array(MAX_ENEMIES);
   private triBank = new Float32Array(MAX_ENEMIES);
+  /** Laserskott i bilden just nu, ritas som glödande strålar. */
+  private lasers: { theta: number; y: number; velTheta: number; velY: number }[] = [];
   /** Kamerans fart i sidled (rad/s) och höjdled, utjämnad. Det ögat ser är fiendens fart minus kamerans. */
   private camVelTheta = 0; private camVelY = 0;
   private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
@@ -418,7 +420,9 @@ export class Renderer {
     }
     if (this.ufos) { this.ufos.count = u; this.ufos.instanceMatrix.needsUpdate = true; }
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
+    this.lasers.length = 0;
     for (const b of game.enemyBullets) {
+      if (b.alive && b.kind === 'laser') { this.lasers.push(b); continue; }
       const model = getBulletModel(b.kind);
       if (b.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, b.theta, b.y, Math.sign(b.velTheta) || 1);
     }
@@ -475,9 +479,37 @@ export class Renderer {
       col[n * 3 + 2] = p.color[i * 3 + 2] * glow * cool * cool * (1 + 1.5 * frac);
       n++;
     }
+    n = this.writeLasers(n, m, col, e);
     this.debris.count = n;
     this.debris.instanceMatrix.needsUpdate = true;
     this.debris.instanceColor!.needsUpdate = true;
+  }
+
+  /** Laserstrålar: en rad röda glödpuffar bakåt längs färdriktningen, vitrosa i spetsen och allt rödare och mindre bakåt. */
+  private writeLasers(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
+    const SEG = 14;
+    for (const b of this.lasers) {
+      if (n + SEG > MAX_PARTICLES) break;
+      const s = Math.sin(b.theta), c = Math.cos(b.theta);
+      const vx = b.velTheta * RADIUS, vy = b.velY;
+      const len = Math.hypot(vx, vy) || 1;
+      // färdriktningen i världen: längs cylindern (T) och upp
+      const dx = (vx / len) * c, dy = vy / len, dz = (-vx / len) * s;
+      for (let i = 0; i < SEG; i++) {
+        const t = i / SEG;
+        const k = cube() * 2.4 * (1 - 0.75 * t);
+        const o = n * 16;
+        m[o] = e[0] * k; m[o + 1] = e[1] * k; m[o + 2] = e[2] * k; m[o + 3] = 0;
+        m[o + 4] = e[4] * k; m[o + 5] = e[5] * k; m[o + 6] = e[6] * k; m[o + 7] = 0;
+        m[o + 8] = e[8] * k; m[o + 9] = e[9] * k; m[o + 10] = e[10] * k; m[o + 11] = 0;
+        const back = i * 0.26;
+        m[o + 12] = RADIUS * s - dx * back; m[o + 13] = b.y - dy * back; m[o + 14] = RADIUS * c - dz * back; m[o + 15] = 1;
+        const f = (1 - t) ** 1.4 * 1.0;
+        col[n * 3] = 3.0 * f; col[n * 3 + 1] = (0.25 + 0.5 * (1 - t) ** 3) * f; col[n * 3 + 2] = (0.2 + 0.5 * (1 - t) ** 4) * f;
+        n++;
+      }
+    }
+    return n;
   }
 
   private updateCamera(dt: number, shipTheta: number, shipVel: number, shipY: number): void {

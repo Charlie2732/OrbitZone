@@ -225,13 +225,14 @@ export class Game {
     if (Math.abs(dx) > FIRE_RANGE) { e.fireTimer = 0; return; }
     const sp = TUNING.enemyBulletSpeed;
     switch (e.kind) {
-      case 'skold': { // salva om tre klot mot spelaren
+      case 'skold': { // laser: två snabba, röda strålar mot spelaren
         const len = Math.hypot(dx, dy) || 1;
-        this.spawnEnemyBullet('klot', e.theta, e.y, (dx / len) * sp, (dy / len) * sp, 4);
-        hooks.enemyShot('klot');
-        if (e.burst <= 0) e.burst = 3;
+        const speed = sp * 2.6;
+        this.spawnEnemyBullet('laser', e.theta, e.y, (dx / len) * speed, (dy / len) * speed, 1.6);
+        hooks.enemyShot('laser');
+        if (e.burst <= 0) e.burst = 2;
         e.burst--;
-        e.fireTimer = e.burst > 0 ? 0.14 : this.nextInterval(e.kind);
+        e.fireTimer = e.burst > 0 ? 0.22 : this.nextInterval(e.kind);
         return;
       }
       case 'spets': { // ring av sex minor åt alla håll

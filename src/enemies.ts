@@ -8,7 +8,7 @@ export const TRIANGLE_KINDS: EnemyKind[] = ['spets'];
 /** Vridning (radianer, X, Y, Z) som lägger triangelns nos längs +x och dess plana yta mot kameran. */
 export const TRIANGLE_ROT: [number, number, number] = [Math.PI / 2, Math.PI, 0];
 export const ENEMY_KINDS: EnemyKind[] = ['skold', 'spets', 'tvilling', 'fat'];
-export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop';
+export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop' | 'laser';
 
 /** radius = träffyta i världsenheter (före modelScale); fireMul = hur ofta typen skjuter jämfört med reglaget. */
 /** Fienderna ritas så här mycket större än skeppets kuber, så de syns bättre. Träffytan följer med. */
@@ -19,7 +19,7 @@ export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> 
   tvilling: { radius: 1.05 * ENEMY_SIZE, fireMul: 1.1 },
   fat: { radius: 1.15 * ENEMY_SIZE, fireMul: 0.8 },
 };
-export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35 };
+export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35, laser: 0.35 };
 
 type Glyph = 'H' | 'A' | 'C' | 'E' | 'W';
 interface Blueprint { colors: Record<Glyph, number>; layers: string[][] }
@@ -94,6 +94,8 @@ function fat(): VoxelModel {
 }
 
 const BULLET_MODELS: Record<BulletKind, () => VoxelModel> = {
+  // laser: ritas inte som kuber utan som en glödande röd stråle (se render.ts); modellen här är bara en reserv
+  laser: () => [voxel(0, 0, 0, 0xff4a3a, 3.0, 0.8)],
   // klot: ljusblå kula
   klot: () => [voxel(0, 0, 0, 0xcfd8ff, 3.4, 1.2), ...([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => voxel(x, y, 0, 0x6f7bff, 2.2, 0.8))],
   // mina: röd, en liten kub med fyra spetsar

@@ -34,7 +34,7 @@ export function playShot(): void {
 
 let lastEnemyShot = 0;
 /** Fiendeskott: varje vapen har sin egen klang, så man hör vad som kommer. */
-export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop'): void {
+export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop' | 'laser'): void {
   if (!ctx) return;
   const t = ctx.currentTime;
   if (t - lastEnemyShot < 0.05) return;
@@ -46,6 +46,7 @@ export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop'): void {
     mina: ['triangle', 220, 90, 0.25, 0.09],
     lang: ['sawtooth', 1400, 260, 0.14, 0.04],
     drop: ['sine', 420, 160, 0.22, 0.07],
+    laser: ['sawtooth', 2200, 240, 0.2, 0.05],
   }[kind] as [OscillatorType, number, number, number, number];
   o.type = type;
   o.frequency.setValueAtTime(f0, t);
