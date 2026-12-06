@@ -140,12 +140,13 @@ describe('fiendeskott (spec 002)', () => {
     g.enemies.forEach((x, i) => { x.alive = i === 0; });
     e.kind = kind; e.theta = dx / RADIUS; e.y = g.ship.y + dy;
     e.velTheta = 0; e.velY = 0; e.fireTimer = 0;
+    e.dir = dx > 0 ? -1 : 1; // trianglar flyger mot spelaren, och skjuter bara rakt fram
     return e;
   };
   const run = (g: Game, h: Hooks, secs: number) => { for (let i = 0; i < secs * 120; i++) g.update(1 / 120, none, h); };
 
   it('varje typ skjuter sitt eget vapen', () => {
-    const counts = { skold: 3, spets: 6, tvilling: 2, fat: 1 };
+    const counts = { skold: 3, spets: 1, tvilling: 2, fat: 1 }; // spets är en triangel: ett riktat skott rakt fram
     for (const kind of ['skold', 'spets', 'tvilling', 'fat'] as const) {
       const g = new Game(1, true), h = hooks();
       place(g, kind, kind === 'fat' ? 2 : 10, kind === 'fat' ? 4 : 0);
@@ -186,10 +187,10 @@ describe('fiendeskott (spec 002)', () => {
   it('takten följer reglaget', () => {
     TUNING.enemyFireInterval = 0.4;
     const fast = new Game(1, true), hf = hooks();
-    place(fast, 'spets', 10, 0); run(fast, hf, 4);
+    place(fast, 'tvilling', 10, 0); run(fast, hf, 4);
     TUNING.enemyFireInterval = 8;
     const slow = new Game(1, true), hs = hooks();
-    place(slow, 'spets', 10, 0); run(slow, hs, 4);
+    place(slow, 'tvilling', 10, 0); run(slow, hs, 4);
     expect(hf.enemyShots).toBeGreaterThan(hs.enemyShots + 3);
   });
 });

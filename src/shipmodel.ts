@@ -35,7 +35,7 @@ export async function loadShipModel(url: string, length: number): Promise<THREE.
  * Laddar en modell med en enda mesh och returnerar dess geometri och material, så att många kopior kan ritas
  * som en InstancedMesh. Geometrin centreras och skalas så att den bredaste sidan i x/z blir 1 (diameter 1).
  */
-export async function loadInstancedModel(url: string): Promise<{ geometry: THREE.BufferGeometry; material: THREE.Material }> {
+export async function loadInstancedModel(url: string, rotation: [number, number, number] = [0, 0, 0]): Promise<{ geometry: THREE.BufferGeometry; material: THREE.Material }> {
   const gltf = await new GLTFLoader().loadAsync(url);
   let mesh: THREE.Mesh | null = null;
   gltf.scene.traverse((o) => { if (!mesh && (o as THREE.Mesh).isMesh) mesh = o as THREE.Mesh; });
@@ -44,8 +44,12 @@ export async function loadInstancedModel(url: string): Promise<{ geometry: THREE
   const geometry = m.geometry.clone();
   geometry.computeBoundingBox();
   const box = geometry.boundingBox!;
-  const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
   geometry.translate(-centre.x, -centre.y, -centre.z);
-  geometry.scale(1 / Math.max(size.x, size.z), 1 / Math.max(size.x, size.z), 1 / Math.max(size.x, size.z));
+  geometry.rotateX(rotation[0]); geometry.rotateY(rotation[1]); geometry.rotateZ(rotation[2]); // nosen längs +x, ytan mot kameran (+z)
+  geometry.computeBoundingBox();
+  const sz = geometry.boundingBox!.getSize(new THREE.Vector3());
+  const k = 1 / Math.max(sz.x, sz.y, sz.z);
+  geometry.scale(k, k, k);
   return { geometry, material: m.material as THREE.Material };
 }

@@ -4,7 +4,7 @@ import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef } from './ships';
-import { ENEMY_KINDS, ENEMY_DEFS, BULLET_RADIUS, type EnemyKind, type BulletKind } from './enemies';
+import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, type EnemyKind, type BulletKind } from './enemies';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
 export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1 }
@@ -31,6 +31,8 @@ export class Enemy {
   theta = 0; y = 0; velTheta = 0; velY = 0; phase = 0; speedMul = 1; alive = false;
   /** Eget beteende: vilken sida och hur långt från spelaren fienden helst håller sig, och hur fort den ändrar sig. */
   orbit = 0.5; wander = 1;
+  /** Bara trianglar: flygriktning (1 = höger, -1 = vänster) och tid kvar tills den får byta, vilket bara sker utanför bild. */
+  dir: 1 | -1 = 1; flipTimer = 10;
   kind: EnemyKind = 'skold';
   facing: 1 | -1 = 1;
   fireTimer = 0; burst = 0;
@@ -113,6 +115,8 @@ export class Game {
     e.speedMul = 0.5 + Math.random() * 0.8;
     e.orbit = (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.8);
     e.wander = 0.5 + Math.random() * 1.2;
+    e.dir = angleDiff(this.ship.theta, e.theta) >= 0 ? 1 : -1; // trianglar startar i riktning mot spelaren
+    e.flipTimer = 4 + Math.random() * 6;
     e.fireTimer = Math.random() * TUNING.enemyFireInterval;
     e.burst = 0;
     e.alive = true;
@@ -156,7 +160,18 @@ export class Game {
       if (!e.alive) continue;
       let wantTheta: number;
       let wantY: number;
-      if (ship.alive) {
+      if (TRIANGLE_KINDS.includes(e.kind)) {
+        // Trianglar gör anfall: de flyger rakt mot spelaren, siktar in sig på spelarens höjd, skjuter rakt fram,
+        // flyger förbi och vänder utom bild för nästa anfall. De vänder aldrig synligt.
+        e.flipTimer -= dt;
+        const toShip = angleDiff(ship.theta, e.theta);
+        if (ship.alive && e.flipTimer <= 0 && Math.abs(toShip) > 1.1 && e.dir !== (toShip >= 0 ? 1 : -1)) {
+          e.dir = toShip >= 0 ? 1 : -1; e.flipTimer = 7 + Math.random() * 6; // lång paus mellan anfallen
+        }
+        wantTheta = (e.dir * TUNING.enemySpeed * 1.5 * e.speedMul) / RADIUS;
+        const wiggle = Math.sin(this.time * 0.5 * e.wander + e.phase * 2) * 2;
+        wantY = ship.alive && toShip * e.dir > 0 && Math.abs(toShip) < 2.2 ? (ship.y - e.y) * 1.4 + wiggle * 0.3 : wiggle;
+      } else if (ship.alive) {
         // Varje fiende söker sig mot en egen plats vid sidan om spelaren som långsamt glider fram och tillbaka,
         // så de cirklar och driver fritt i stället för att alla rusar mot samma punkt.
         const spot = ship.theta + e.orbit + Math.sin(this.time * 0.35 * e.wander + e.phase) * 0.45;
@@ -206,6 +221,7 @@ export class Game {
     const ship = this.ship;
     const dx = angleDiff(ship.theta, e.theta) * RADIUS; // sidled till spelaren, i världsenheter
     const dy = ship.y - e.y;
+    if (TRIANGLE_KINDS.includes(e.kind)) { this.fireTriangle(e, dx, dy, hooks); return; }
     if (Math.abs(dx) > FIRE_RANGE) { e.fireTimer = 0; return; }
     const sp = TUNING.enemyBulletSpeed;
     switch (e.kind) {
@@ -242,6 +258,18 @@ export class Game {
       }
     }
     e.fireTimer = this.nextInterval(e.kind);
+  }
+
+  /** Trianglar skjuter bara rakt fram: spelaren måste ligga framför nosen, på ungefär samma höjd och inom räckhåll. Ett riktat skott åt gången. */
+  private fireTriangle(e: Enemy, dx: number, dy: number, hooks: Hooks): void {
+    const ahead = dx * e.dir; // avstånd framför nosen (negativt = spelaren är bakom)
+    if (ahead < 5 || ahead > FIRE_RANGE * 1.5 || Math.abs(dy) > 3) { e.fireTimer = 0.12; e.burst = 0; return; } // väntar på ett läge
+    const speed = TUNING.enemyBulletSpeed * 1.3;
+    const flight = ahead / speed;
+    const vy = Math.max(-speed * 0.5, Math.min(speed * 0.5, dy / flight)); // siktar på spelarens höjd just nu
+    this.spawnEnemyBullet('lang', e.theta, e.y, e.dir * speed, vy, 2.2);
+    hooks.enemyShot('lang');
+    e.fireTimer = this.nextInterval(e.kind); // ett skott i taget, så det går att hinna undan
   }
 
   private killShip(hooks: Hooks): void {

@@ -13,7 +13,7 @@ import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from '.
 import { BULLET_MODEL, trackCubes, terrainCubes, type VoxelModel } from './voxels';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
-import { getEnemyModel, getBulletModel, ENEMY_SIZE } from './enemies';
+import { getEnemyModel, getBulletModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
@@ -37,6 +37,14 @@ export class Renderer {
   private shipLift = -1;
   /** UFO-modellen (glb), ritad som en InstancedMesh: laddas en gång och återanvänds för alla fiender. */
   private ufos: THREE.InstancedMesh | null = null;
+  /** Triangelmodellen: flyger med nosen i färdriktningen och lutar sig i svängar. Samma storlek som UFO:t. */
+  private tris: THREE.InstancedMesh | null = null;
+  // utjämnad riktning (0 = framåt, π = bakåt), lutning av nosen och rullning, per fiende, bara för utseendet
+  private triYaw = new Float32Array(MAX_ENEMIES);
+  private triPitch = new Float32Array(MAX_ENEMIES);
+  private triBank = new Float32Array(MAX_ENEMIES);
+  /** Kamerans fart i sidled (rad/s) och höjdled, utjämnad. Det ögat ser är fiendens fart minus kamerans. */
+  private camVelTheta = 0; private camVelY = 0;
   private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
@@ -84,6 +92,7 @@ export class Renderer {
     this.writeTrack();
     this.loadShip();
     this.loadUfo();
+    this.loadTriangle();
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -237,6 +246,55 @@ export class Renderer {
     }).catch((e) => console.warn('UFO-modellen gick inte att ladda, använder voxelfienderna', e));
   }
 
+  private loadTriangle(): void {
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/triangel.glb', TRIANGLE_ROT).then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 2.4; m.metalness = Math.min(m.metalness, 0.35); }
+      const mesh = new THREE.InstancedMesh(geometry, material, MAX_ENEMIES);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.scene.add(mesh);
+      this.tris = mesh;
+    }).catch((e) => console.warn('Triangelmodellen gick inte att ladda, använder voxelfienderna', e));
+  }
+
+  /**
+   * En triangel: nosen pekar dit den flyger (vänder mjukt när riktningen byts), nosen lutar upp eller ner med
+   * höjdfarten och den rullar i svängarna. Inget snurrande.
+   */
+  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number): void {
+    const m = this.tris!.instanceMatrix.array as Float32Array;
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55; // samma diameter som UFO:t
+    const ease = 1 - Math.exp(-5 * dt);
+    // nosen pekar dit fienden verkar röra sig på skärmen: egen fart minus kamerans, annars ser den ut att flyga baklänges
+    const relTheta = en.velTheta - this.camVelTheta, relY = en.velY - this.camVelY;
+    // nosen sitter fast åt flygriktningen. Riktningen byts bara utom bild, så vi sätter den direkt (ingen synlig vändning).
+    this.triYaw[id] = en.dir > 0 ? 0 : Math.PI;
+    const sideSpeed = Math.abs(relTheta) * RADIUS;
+    const wantPitch = Math.max(-0.6, Math.min(0.6, Math.atan2(relY, sideSpeed + 1)));
+    this.triPitch[id] += (wantPitch - this.triPitch[id]) * ease;
+    const wantBank = Math.max(-0.8, Math.min(0.8, relY * 0.18)); // lutar i svängar uppåt och nedåt
+    this.triBank[id] += (wantBank - this.triBank[id]) * ease;
+    const s = Math.sin(en.theta), c = Math.cos(en.theta);
+    // banans axlar: T längs cylindern, U upp, N rakt ut
+    const T = [c, 0, -s], N = [s, 0, c];
+    const cy = Math.cos(this.triYaw[id]), sy = Math.sin(this.triYaw[id]);
+    // nos (x) vänd framåt eller bakåt, sida (z) följer med
+    let X = [T[0] * cy - N[0] * sy, 0, T[2] * cy - N[2] * sy];
+    let Z = [T[0] * sy + N[0] * cy, 0, T[2] * sy + N[2] * cy];
+    const cp = Math.cos(this.triPitch[id] * (cy >= 0 ? 1 : -1)), sp = Math.sin(this.triPitch[id] * (cy >= 0 ? 1 : -1));
+    const Xp = [X[0] * cp, sp, X[2] * cp], Yp = [-X[0] * sp, cp, -X[2] * sp];
+    const cb = Math.cos(this.triBank[id]), sb = Math.sin(this.triBank[id]);
+    const Yb = [Yp[0] * cb + Z[0] * sb, Yp[1] * cb + Z[1] * sb, Yp[2] * cb + Z[2] * sb];
+    const Zb = [Z[0] * cb - Yp[0] * sb, Z[1] * cb - Yp[1] * sb, Z[2] * cb - Yp[2] * sb];
+    const o = i * 16;
+    m[o] = Xp[0] * k; m[o + 1] = Xp[1] * k; m[o + 2] = Xp[2] * k; m[o + 3] = 0;
+    m[o + 4] = Yb[0] * k; m[o + 5] = Yb[1] * k; m[o + 6] = Yb[2] * k; m[o + 7] = 0;
+    m[o + 8] = Zb[0] * k; m[o + 9] = Zb[1] * k; m[o + 10] = Zb[2] * k; m[o + 11] = 0;
+    m[o + 12] = RADIUS * s; m[o + 13] = en.y; m[o + 14] = RADIUS * c; m[o + 15] = 1;
+  }
+
   /** En UFO: upprätt på sin plats på cylindern, snurrar långsamt runt sin egen lodräta axel (olika fas per fiende). */
   private writeUfo(i: number, theta: number, y: number, id: number): void {
     const m = this.ufos!.instanceMatrix.array as Float32Array;
@@ -349,15 +407,17 @@ export class Renderer {
     for (const b of game.bullets) {
       if (b.alive) n = this.writeModel(n, BULLET_MODEL, b.theta, b.y, Math.sign(b.velTheta) || 1);
     }
-    let u = 0;
+    let u = 0, t = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
-      if (this.ufos) { this.writeUfo(u++, en.theta, en.y, e); continue; }
+      if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
+      if (this.ufos && !TRIANGLE_KINDS.includes(en.kind)) { this.writeUfo(u++, en.theta, en.y, e); continue; }
       const model = getEnemyModel(en.kind);
       if (n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing, 1, ENEMY_SIZE);
     }
     if (this.ufos) { this.ufos.count = u; this.ufos.instanceMatrix.needsUpdate = true; }
+    if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
     for (const b of game.enemyBullets) {
       const model = getBulletModel(b.kind);
       if (b.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, b.theta, b.y, Math.sign(b.velTheta) || 1);
@@ -423,7 +483,9 @@ export class Renderer {
   private updateCamera(dt: number, shipTheta: number, shipVel: number, shipY: number): void {
     // Kameran släpar efter skeppet och tittar lite framåt, vilket ger känsla av fart.
     const target = shipTheta + shipVel * 0.12;
+    const oldTheta = this.camTheta;
     this.camTheta = wrapAngle(this.camTheta + angleDiff(target, this.camTheta) * (1 - Math.exp(-5 * dt)));
+    if (dt > 0) this.camVelTheta += (angleDiff(this.camTheta, oldTheta) / dt - this.camVelTheta) * (1 - Math.exp(-8 * dt));
     const s = Math.sin(this.camTheta), c = Math.cos(this.camTheta);
     if (this.camera.fov !== TUNING.camFov) {
       this.camera.fov = TUNING.camFov;
@@ -435,7 +497,9 @@ export class Renderer {
     fog.near = 32 * back; fog.far = 150 * back; // dimman följer med, så banan inte försvinner
     // Kameran står utanför cylindern och följer skeppets höjd, och tittar rakt in mot banan (aldrig uppifrån).
     const wantY = HEIGHT / 2 + (shipY - HEIGHT / 2) * TUNING.camFollowY + TUNING.camHeight;
+    const oldY = this.camY;
     this.camY += (wantY - this.camY) * (1 - Math.exp(-4 * dt));
+    if (dt > 0) this.camVelY += ((this.camY - oldY) / dt - this.camVelY) * (1 - Math.exp(-8 * dt));
     this.camera.position.set(dist * s, this.camY, dist * c);
 
     this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt);

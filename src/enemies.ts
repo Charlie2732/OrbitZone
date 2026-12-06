@@ -3,6 +3,10 @@
 import { voxel, type Voxel, type VoxelModel } from './voxels';
 
 export type EnemyKind = 'skold' | 'spets' | 'tvilling' | 'fat';
+/** Vilka fiendetyper som ritas med triangelmodellen (resten ritas som UFO). Blandningen ger variation i bild. */
+export const TRIANGLE_KINDS: EnemyKind[] = ['spets'];
+/** Vridning (radianer, X, Y, Z) som lägger triangelns nos längs +x och dess plana yta mot kameran. */
+export const TRIANGLE_ROT: [number, number, number] = [Math.PI / 2, Math.PI, 0];
 export const ENEMY_KINDS: EnemyKind[] = ['skold', 'spets', 'tvilling', 'fat'];
 export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop';
 
@@ -11,7 +15,7 @@ export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop';
 export const ENEMY_SIZE = 1.5;
 export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> = {
   skold: { radius: 1.0 * ENEMY_SIZE, fireMul: 1 },
-  spets: { radius: 0.85 * ENEMY_SIZE, fireMul: 1.3 },
+  spets: { radius: 0.85 * ENEMY_SIZE, fireMul: 2.2 },
   tvilling: { radius: 1.05 * ENEMY_SIZE, fireMul: 1.1 },
   fat: { radius: 1.15 * ENEMY_SIZE, fireMul: 0.8 },
 };
