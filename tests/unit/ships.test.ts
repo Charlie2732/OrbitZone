@@ -7,7 +7,7 @@ describe('skepp enligt docs/skeppsritningar.md', () => {
     expect(getShip('klinga').model.length).toBe(73);
   });
   it('bara E, A och C är självlysande, och de lyser över 1 så bloom tar dem', () => {
-    for (const id of ['pil', 'klinga'] as const) {
+    for (const id of ['pil', 'klinga', 'vinge'] as const) {
       const m = getShip(id).model;
       expect(m.some((v) => v.glow)).toBe(true);
       for (const v of m) {
@@ -18,7 +18,7 @@ describe('skepp enligt docs/skeppsritningar.md', () => {
     }
   });
   it('skottet utgår från G längst fram, framför alla andra kuber', () => {
-    for (const id of ['pil', 'klinga'] as const) {
+    for (const id of ['pil', 'klinga', 'vinge'] as const) {
       const s = getShip(id);
       expect(s.muzzle.dx).toBe(Math.max(...s.model.map((v) => v.dx)));
       expect(s.engine.dx).toBeLessThan(Math.min(...s.model.map((v) => v.dx)) + 1);

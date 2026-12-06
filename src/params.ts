@@ -16,6 +16,6 @@ export function parseParams(search: string): TestParams {
     if (n <= MAX_ENEMIES) enemies = n;
   }
   const s = q.get('skepp');
-  const ship: ShipId = s === 'pil' || s === 'klinga' ? s : DEFAULT_SHIP;
+  const ship: ShipId = s === 'pil' || s === 'klinga' || s === 'vinge' ? s : DEFAULT_SHIP;
   return { enemies, invincible: q.has('ododlig'), debug: q.has('debug'), ship };
 }

@@ -3,13 +3,73 @@
 // H = skrov (matt), A = accent, C = cockpit, E = motor (alla tre självlysande), G = skottpunkt.
 import { voxel, type VoxelModel } from './voxels';
 
-export type ShipId = 'pil' | 'klinga';
-export const DEFAULT_SHIP: ShipId = 'pil';
+export type ShipId = 'pil' | 'klinga' | 'vinge';
+export const DEFAULT_SHIP: ShipId = 'vinge';
 
 type Glyph = 'H' | 'A' | 'C' | 'E' | 'G';
 interface Blueprint { colors: Record<Glyph, number>; layers: string[][] }
 
 const BLUEPRINTS: Record<ShipId, Blueprint> = {
+  // Vinge: långt avsmalnande skrov, breda bakåtsvepta vingar som ligger lågt, två fenor, ljus kropp med blå accenter.
+  vinge: {
+    colors: { H: 0xeef2f8, A: 0x2a5bff, C: 0xffe28a, E: 0x9fd8ff, G: 0xffffff },
+    layers: [
+      [ // mitten
+        '....................',
+        '..HH................',
+        '.HHHHHH.CCCC........',
+        'EHHHHHHHHHHHHHHHHHHG',
+        '.HHHHHHHHHHHH.......',
+        '..HHHH..............',
+        '....................',
+      ],
+      [ // z = ±1: fenor, motorer och kroppens sidor
+        '..A.................',
+        '..HH................',
+        '.HHHHHH.............',
+        'EHHHHHHHHHHHHHH.....',
+        '.HHHHHHHHH..........',
+        '....................',
+        '....................',
+      ],
+      [ // z = ±2: vingens rot
+        '....................',
+        '....................',
+        '....................',
+        '..HHHHHH............',
+        '...HHHHHHHHAA.......',
+        '....................',
+        '....................',
+      ],
+      [ // z = ±3
+        '....................',
+        '....................',
+        '....................',
+        '....................',
+        '..HHHHHHHA..........',
+        '....................',
+        '....................',
+      ],
+      [ // z = ±4
+        '....................',
+        '....................',
+        '....................',
+        '....................',
+        '.HHHHHHA............',
+        '....................',
+        '....................',
+      ],
+      [ // z = ±5: vingspets
+        '....................',
+        '....................',
+        '....................',
+        '....................',
+        'AHHHA...............',
+        '....................',
+        '....................',
+      ],
+    ],
+  },
   pil: {
     colors: { H: 0xe8f4ff, A: 0x19c8ff, C: 0x7df9ff, E: 0xffb347, G: 0xffffff },
     layers: [
