@@ -18,6 +18,9 @@ import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
 /** Kubens kantlängd: lite mindre än avståndet mellan kuberna, så springorna visar att de är kuber. */
+/** Telefon eller surfplatta (tryckskärm): får lägre upplösning och färre effekter från början. */
+export const IS_MOBILE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 const cube = () => modelUnit() * 0.92;
 
 export class Renderer {
@@ -35,6 +38,8 @@ export class Renderer {
   /** Skeppsmodellen (glb). Tills den laddats, eller om den inte går att ladda, ritas voxelskeppet. */
   private shipMesh: THREE.Group | null = null;
   private shipLift = -1;
+  /** Mörka hörn som en CSS-overlay över spelytan. */
+  private vignetteEl = document.createElement('div');
   /** UFO-modellen (glb), ritad som en InstancedMesh: laddas en gång och återanvänds för alla fiender. */
   private ufos: THREE.InstancedMesh | null = null;
   /** Triangelmodellen: flyger med nosen i färdriktningen och lutar sig i svängar. Samma storlek som UFO:t. */
@@ -65,6 +70,11 @@ export class Renderer {
 
   constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    Object.assign(this.vignetteEl.style, {
+      position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '1',
+      background: 'radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.8) 100%)',
+    });
+    canvas.insertAdjacentElement('afterend', this.vignetteEl);
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.scene.add(makeStars(), makeWall(), makeFloorGlow(), this.backdrop, this.shipLight, this.boomLight);
@@ -110,8 +120,7 @@ export class Renderer {
           vec2 d = vUv - 0.5;
           vec2 off = d * uCA; // färgkanalerna förskjuts utåt från mitten
           vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
-          float v = smoothstep(0.85, 0.25, length(d) * 1.15); // mörkare mot hörnen
-          gl_FragColor = vec4(c * mix(1.0, v, uVig), 1.0);
+          gl_FragColor = vec4(c, 1.0);
         }`,
     });
     this.composer.addPass(this.finish);
@@ -170,7 +179,7 @@ export class Renderer {
   }
 
   private applyPixelRatio(force: boolean, level = 1): void {
-    let pr = Math.min(window.devicePixelRatio || 1, 2);
+    let pr = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2); // telefoner har ofta 3x: det är för tungt genom bloom
     if (level < 0.6) pr = Math.min(pr, 1);
     if (level < 0.4) pr = Math.min(pr, 0.75);
     const w = window.innerWidth, h = window.innerHeight;
@@ -449,9 +458,12 @@ export class Renderer {
     this.bloom.strength = TUNING.bloomStrength;
     this.bloom.radius = TUNING.bloomRadius;
     this.bloom.threshold = TUNING.bloomThreshold;
-    this.finish.enabled = quality >= 0.5 && (TUNING.vignette > 0 || TUNING.chroma > 0); // extra helskärmssteg: av först när det blir tungt
-    this.finish.uniforms.uVig.value = TUNING.vignette;
-    this.finish.uniforms.uCA.value = this.trauma * this.trauma * TUNING.chroma * 0.03; // bara vid stora explosioner
+    // Vinjetten är en CSS-overlay (kostar inget). Färgsplittringen är ett helskärmssteg som bara körs vid stora
+    // explosioner, aldrig på mobil, och aldrig när kvaliteten sjunkit.
+    const ca = this.trauma * this.trauma * TUNING.chroma * 0.03;
+    this.finish.enabled = !IS_MOBILE && quality >= 0.5 && ca > 0.0004;
+    this.finish.uniforms.uCA.value = ca;
+    this.vignetteEl.style.opacity = String(TUNING.vignette);
     this.composer.render();
   }
 

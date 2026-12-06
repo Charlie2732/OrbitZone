@@ -1,6 +1,6 @@
 // Startpunkt: kopplar ihop allt och kör spelloopen.
 import { Game, type Hooks } from './entities';
-import { Renderer } from './render';
+import { Renderer, IS_MOBILE } from './render';
 import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
@@ -21,6 +21,7 @@ const game = new Game(params.enemies, params.invincible, ship);
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
 const particles = new Particles();
 const quality = new Quality();
+if (IS_MOBILE) quality.level = 0.7; // telefoner börjar lägre i stället för att behöva ramla ner först
 const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
 initInput();
