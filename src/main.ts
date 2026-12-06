@@ -7,6 +7,7 @@ import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion, playEnemyShot } from './audio';
 import { startMusic, toggleMusic } from './music';
+import { startIntro, updateIntro, introVisible } from './studiointro';
 import { createPanel, type Stats } from './panel';
 import { drawRadar } from './radar';
 import { getEnemyModel } from './enemies';
@@ -26,7 +27,8 @@ const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
 initInput();
 createPanel(params.debug, stats);
-for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { initAudio(); startMusic(); });
+startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
+for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { if (introVisible()) return; initAudio(); startMusic(); });
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
 
 const hooks: Hooks = {
@@ -67,6 +69,7 @@ function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
   last = now;
   quality.update(dt);
+  const holding = updateIntro(dt); // spelet står still medan studiobilden visas
 
   for (let i = blasts.length - 1; i >= 0; i--) {
     const bl = blasts[i];
@@ -79,7 +82,7 @@ function frame(now: number): void {
   }
 
   pollInput();
-  if (hitstop > 0) hitstop -= dt; else acc += dt; // hitstop: simuleringen står still, bilden och skakningen går vidare
+  if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt; // hitstop: simuleringen står still, bilden och skakningen går vidare
   while (acc >= STEP) {
     game.update(STEP, input, hooks);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
