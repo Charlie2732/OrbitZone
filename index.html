@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>OrbitZone</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; touch-action: none; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #fire { position: fixed; right: 5vmin; bottom: 8vmin; width: 22vmin; height: 22vmin; max-width: 140px; max-height: 140px;
+      border-radius: 50%; border: 3px solid #5ff; background: rgba(80,255,255,.12); display: none; user-select: none; }
+    #stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%;
+      border: 2px solid rgba(95,255,255,.5); display: none; pointer-events: none; }
+    @media (pointer: coarse) { #fire { display: block; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="stick"></div>
+  <div id="fire"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

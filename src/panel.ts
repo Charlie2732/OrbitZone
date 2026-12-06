@@ -1,0 +1,27 @@
+// Justeringspanelen (lil-gui). Varje reglage skriver direkt i TUNING, som spelet läser varje bildruta.
+import GUI from 'lil-gui';
+import { TUNING, TUNING_DEFS, resetTuning } from './tuning';
+
+export interface Stats { fps: number; quality: number; enemies: number }
+
+export function createPanel(visible: boolean, stats: Stats): GUI {
+  const gui = new GUI({ title: 'OrbitZone – känsla (P döljer)' });
+  const folders = new Map<string, GUI>();
+  for (const d of TUNING_DEFS) {
+    let f = folders.get(d.group);
+    if (!f) { f = gui.addFolder(d.group); folders.set(d.group, f); }
+    f.add(TUNING, d.key, d.min, d.max, d.step).name(d.label);
+  }
+  const info = gui.addFolder('Mätare');
+  info.add(stats, 'fps').listen().disable().decimals(0);
+  info.add(stats, 'quality').name('kvalitet').listen().disable().decimals(2);
+  info.add(stats, 'enemies').name('fiender').disable();
+  gui.add({ reset: () => { resetTuning(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); } }, 'reset').name('Återställ standard');
+
+  let shown = visible;
+  gui.show(shown);
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyP' && !e.repeat) { shown = !shown; gui.show(shown); }
+  });
+  return gui;
+}

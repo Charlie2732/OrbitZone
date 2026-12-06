@@ -1,0 +1,188 @@
+// Spelets tillstånd och regler: skepp, fiender, skott, kollisioner.
+// Ingen rendering här. Händelser (skott, död) skickas ut via Hooks så main.ts kan lägga på effekter.
+import { TUNING } from './tuning';
+import { RADIUS, HEIGHT, angleDiff, wrapAngle } from './world';
+
+export interface Input { moveX: number; moveY: number; fire: boolean }
+
+export const MAX_ENEMIES = 500;
+const MAX_BULLETS = 128;
+const Y_MIN = 1;
+const Y_MAX = HEIGHT - 1;
+const SHIP_R = 1.0;
+const ENEMY_R = 1.0;
+const BULLET_R = 0.5;
+const RESPAWN_DELAY = 1.5;
+
+export class Ship {
+  theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
+  facing: 1 | -1 = 1;
+  fireCooldown = 0; alive = true; respawnTimer = 0;
+}
+export class Enemy {
+  theta = 0; y = 0; velTheta = 0; velY = 0; phase = 0; speedMul = 1; alive = false;
+}
+export class Bullet {
+  theta = 0; y = 0; velTheta = 0; life = 0; alive = false;
+}
+
+export interface Hooks {
+  shot(): void;
+  enemyKilled(e: Enemy): void;
+  shipKilled(s: Ship): void;
+}
+
+/** Närmar sig målvärdet mjukt. k = tröghet; oberoende av bildhastighet. */
+function approach(v: number, target: number, k: number, dt: number): number {
+  return v + (target - v) * (1 - Math.exp(-k * dt));
+}
+
+/** Skeppets rörelse med tröghet. Rent räknande, lätt att testa. */
+export function stepShip(ship: Ship, input: Input, dt: number): void {
+  const kx = input.moveX === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
+  const ky = input.moveY === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
+  ship.velTheta = approach(ship.velTheta, input.moveX * TUNING.shipSpeedAngular, kx, dt);
+  ship.velY = approach(ship.velY, input.moveY * TUNING.shipSpeedVertical, ky, dt);
+  ship.theta = wrapAngle(ship.theta + ship.velTheta * dt);
+  ship.y += ship.velY * dt;
+  if (ship.y < Y_MIN) { ship.y = Y_MIN; ship.velY = 0; }
+  if (ship.y > Y_MAX) { ship.y = Y_MAX; ship.velY = 0; }
+  if (input.moveX !== 0) ship.facing = input.moveX > 0 ? 1 : -1;
+}
+
+export class Game {
+  ship = new Ship();
+  enemies: Enemy[] = [];
+  bullets: Bullet[] = [];
+  time = 0;
+
+  constructor(public targetEnemies: number, public invincible: boolean) {
+    for (let i = 0; i < MAX_ENEMIES; i++) this.enemies.push(new Enemy());
+    for (let i = 0; i < MAX_BULLETS; i++) this.bullets.push(new Bullet());
+    this.reset();
+  }
+
+  /** Startläge: skeppet i mitten, fiender utspridda över resten av cylindern. */
+  reset(): void {
+    const s = this.ship;
+    s.theta = 0; s.y = HEIGHT / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0;
+    for (const b of this.bullets) b.alive = false;
+    const n = Math.min(this.targetEnemies, MAX_ENEMIES);
+    const arc = Math.PI * 2 - 1.6;
+    this.enemies.forEach((e, i) => {
+      e.alive = i < n;
+      if (e.alive) this.placeEnemy(e, 0.8 + ((i + Math.random() * 0.5) / n) * arc);
+    });
+  }
+
+  private placeEnemy(e: Enemy, theta: number): void {
+    e.theta = wrapAngle(theta);
+    e.y = 1.5 + Math.random() * (HEIGHT - 3);
+    e.velTheta = 0; e.velY = 0;
+    e.phase = Math.random() * 6.28;
+    e.speedMul = 0.6 + Math.random() * 0.6;
+    e.alive = true;
+  }
+
+  private killEnemy(e: Enemy, hooks: Hooks): void {
+    e.alive = false;
+    hooks.enemyKilled(e);
+    // Håll antalet uppe: ny fiende på andra sidan cylindern.
+    this.placeEnemy(e, this.ship.theta + Math.PI + (Math.random() - 0.5) * 1.5);
+  }
+
+  update(dt: number, input: Input, hooks: Hooks): void {
+    this.time += dt;
+    const ship = this.ship;
+
+    if (ship.alive) {
+      stepShip(ship, input, dt);
+      ship.fireCooldown -= dt;
+      if (input.fire && ship.fireCooldown <= 0) {
+        this.spawnBullet();
+        hooks.shot();
+        ship.fireCooldown += 1 / TUNING.fireRate;
+        if (ship.fireCooldown < 0) ship.fireCooldown = 0;
+      } else if (!input.fire && ship.fireCooldown < 0) {
+        ship.fireCooldown = 0;
+      }
+    } else {
+      ship.respawnTimer -= dt;
+      if (ship.respawnTimer <= 0) this.reset();
+    }
+
+    for (const b of this.bullets) {
+      if (!b.alive) continue;
+      b.theta = wrapAngle(b.theta + b.velTheta * dt);
+      b.life -= dt;
+      if (b.life <= 0) b.alive = false;
+    }
+
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      let wantTheta: number;
+      let wantY: number;
+      if (ship.alive) {
+        const d = angleDiff(ship.theta, e.theta);
+        wantTheta = Math.sign(d) * Math.min(TUNING.enemySpeed * e.speedMul, Math.abs(d) * 3);
+        wantY = (ship.y - e.y) * 0.8;
+      } else {
+        wantTheta = e.speedMul * 0.1;
+        wantY = 0;
+      }
+      wantY += Math.sin(this.time * 1.7 + e.phase) * 2;
+      e.velTheta = approach(e.velTheta, wantTheta, 3, dt);
+      e.velY = approach(e.velY, wantY, 3, dt);
+      e.theta = wrapAngle(e.theta + e.velTheta * dt);
+      e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
+    }
+
+    this.collide(hooks);
+  }
+
+  private spawnBullet(): void {
+    const b = this.bullets.find((x) => !x.alive);
+    if (!b) return;
+    const s = this.ship;
+    b.alive = true;
+    b.theta = s.theta;
+    b.y = s.y;
+    b.velTheta = s.facing * TUNING.bulletSpeed;
+    b.life = TUNING.bulletLife;
+  }
+
+  private collide(hooks: Hooks): void {
+    const ship = this.ship;
+    const rb = (ENEMY_R + BULLET_R) ** 2;
+    for (const b of this.bullets) {
+      if (!b.alive) continue;
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        const dx = angleDiff(b.theta, e.theta) * RADIUS;
+        const dy = b.y - e.y;
+        if (dx * dx + dy * dy < rb) {
+          b.alive = false;
+          this.killEnemy(e, hooks);
+          break;
+        }
+      }
+    }
+    if (!ship.alive) return;
+    const rs = (ENEMY_R + SHIP_R) ** 2;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const dx = angleDiff(ship.theta, e.theta) * RADIUS;
+      const dy = ship.y - e.y;
+      if (dx * dx + dy * dy >= rs) continue;
+      if (this.invincible) {
+        this.killEnemy(e, hooks);
+      } else {
+        ship.alive = false;
+        ship.respawnTimer = RESPAWN_DELAY;
+        hooks.shipKilled(ship);
+        return;
+      }
+    }
+  }
+}

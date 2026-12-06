@@ -1,0 +1,318 @@
+// Allt som ritas. Två InstancedMesh (kroppar och partiklar) = två draw calls oavsett antal kuber.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { TUNING } from './tuning';
+import { RADIUS, HEIGHT, VOXEL, angleDiff, localToWorld, wrapAngle } from './world';
+import { SHIP_MODEL, ENEMY_MODEL, BULLET_MODEL, trackCubes, type VoxelModel } from './voxels';
+import { MAX_ENEMIES, type Game } from './entities';
+import { MAX_PARTICLES, type Particles } from './particles';
+
+const BODY_CAPACITY = 32000;
+const CUBE = VOXEL * 0.92; // liten springa mellan kuberna så de syns som kuber
+const CAM_DISTANCE = 20;
+
+export class Renderer {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private bodies: THREE.InstancedMesh;
+  private debris: THREE.InstancedMesh;
+  private staticCount = 0;
+  private camTheta = 0;
+  private trauma = 0;
+  private time = 0;
+  private pixelKey = '';
+  private bloomAllowed = true;
+  private tmp = [0, 0, 0];
+  private shipLight = new THREE.PointLight(0x4de8ff, 0, 0, 2);
+  private boomLight = new THREE.PointLight(0xffa050, 0, 0, 2);
+  private backdrop = makeBackdrop();
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.scene.background = makeSky();
+    this.scene.fog = new THREE.Fog(0x04030f, 28, 62);
+    this.scene.add(makeStars(), makeWall(), makeFloorGlow(), this.backdrop, this.shipLight, this.boomLight);
+
+    // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
+    this.scene.add(this.camera);
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+    sun.position.set(-3, 5, 2);
+    sun.target.position.set(0, 0, -10);
+    this.camera.add(sun, sun.target);
+
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const mat = () => new THREE.MeshLambertMaterial();
+    this.bodies = this.makeMesh(geo, mat(), BODY_CAPACITY);
+    this.debris = this.makeMesh(geo, mat(), MAX_PARTICLES);
+    this.writeTrack();
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), TUNING.bloomStrength, TUNING.bloomRadius, TUNING.bloomThreshold);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  private makeMesh(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number): THREE.InstancedMesh {
+    const m = new THREE.InstancedMesh(geo, mat, capacity);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.setColorAt(0, new THREE.Color(1, 1, 1)); // skapar färgbufferten
+    m.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;
+    m.count = 0;
+    this.scene.add(m);
+    return m;
+  }
+
+  private resize(): void {
+    this.applyPixelRatio(true);
+  }
+
+  /** Ljusblixt från en explosion vid (theta,y). Summeras och kapas så kedjor inte bränner ut bilden. */
+  addExplosionLight(theta: number, y: number, power: number): void {
+    localToWorld(theta, y, 1, 0, 0, 4, this.tmp);
+    this.boomLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
+    this.boomLight.intensity = Math.min(30, this.boomLight.intensity + power);
+  }
+
+  /** Lägger skärmskakning. 0..1, summeras och kapas vid 1. */
+  addTrauma(amount: number): void {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  private applyPixelRatio(force: boolean, level = 1): void {
+    let pr = Math.min(window.devicePixelRatio || 1, 2);
+    if (level < 0.6) pr = Math.min(pr, 1);
+    if (level < 0.4) pr = Math.min(pr, 0.75);
+    const w = window.innerWidth, h = window.innerHeight;
+    const key = `${w}x${h}@${pr}`;
+    if (!force && key === this.pixelKey) return;
+    this.pixelKey = key;
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(pr);
+    this.composer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // --- matriser ---------------------------------------------------------------------------
+
+  /** Kub som följer cylindern (roterad så att den ligger längs banan). */
+  private writeBody(i: number, x: number, y: number, z: number, k: number, theta: number, r: number, g: number, b: number): void {
+    const c = Math.cos(theta) * k, s = Math.sin(theta) * k;
+    const m = this.bodies.instanceMatrix.array as Float32Array;
+    const o = i * 16;
+    m[o] = c; m[o + 1] = 0; m[o + 2] = -s; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = k; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = s; m[o + 9] = 0; m[o + 10] = c; m[o + 11] = 0;
+    m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+    const col = this.bodies.instanceColor!.array as Float32Array;
+    col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
+  }
+
+  private writeModel(i: number, model: VoxelModel, theta: number, y: number, facing: number, glow = 1): number {
+    const t = this.tmp;
+    for (const v of model) {
+      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, t);
+      this.writeBody(i++, t[0], t[1], t[2], CUBE * (v.s ?? 1), theta, v.r * glow, v.g * glow, v.b * glow);
+    }
+    return i;
+  }
+
+  private writeTrack(): void {
+    let i = 0;
+    const t = this.tmp;
+    for (const [theta, y, k, size] of trackCubes(RADIUS, HEIGHT)) {
+      localToWorld(theta, y, 1, 0, 0, 0, t);
+      this.writeBody(i++, t[0], t[1], t[2], size, theta, 0.1 * k, 0.9 * k, 1.3 * k);
+    }
+    this.staticCount = i;
+  }
+
+  // --- en bildruta ------------------------------------------------------------------------
+
+  draw(dt: number, game: Game, particles: Particles, quality: number): void {
+    this.time += dt;
+    this.applyPixelRatio(false, quality);
+
+    // kroppar
+    let n = this.staticCount;
+    const ship = game.ship;
+    if (ship.alive) n = this.writeModel(n, SHIP_MODEL, ship.theta, ship.y, ship.facing);
+    for (const b of game.bullets) {
+      if (b.alive) n = this.writeModel(n, BULLET_MODEL, b.theta, b.y, Math.sign(b.velTheta) || 1);
+    }
+    for (let e = 0; e < MAX_ENEMIES; e++) {
+      const en = game.enemies[e];
+      if (en.alive && n + ENEMY_MODEL.length <= BODY_CAPACITY) n = this.writeModel(n, ENEMY_MODEL, en.theta, en.y, 1);
+    }
+    this.bodies.count = n;
+    this.bodies.instanceMatrix.needsUpdate = true;
+    this.bodies.instanceColor!.needsUpdate = true;
+
+    this.writeDebris(particles);
+    this.updateCamera(dt, ship.theta, ship.velTheta);
+    this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
+
+    // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till
+    localToWorld(ship.theta, ship.y, 1, 0, 0, 7, this.tmp);
+    this.shipLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
+    this.shipLight.intensity = ship.alive ? 4 : 0;
+    this.boomLight.intensity *= Math.exp(-9 * dt);
+
+    // glow
+    this.bloomAllowed = quality >= 0.35;
+    this.bloom.enabled = this.bloomAllowed && TUNING.bloomStrength > 0;
+    this.bloom.strength = TUNING.bloomStrength;
+    this.bloom.radius = TUNING.bloomRadius;
+    this.bloom.threshold = TUNING.bloomThreshold;
+    this.composer.render();
+  }
+
+  private writeDebris(p: Particles): void {
+    const m = this.debris.instanceMatrix.array as Float32Array;
+    const col = this.debris.instanceColor!.array as Float32Array;
+    let n = 0;
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      const life = p.life[i];
+      if (life <= 0) continue;
+      const frac = life / p.maxLife[i];
+      const k = CUBE * p.size[i] * Math.min(1, frac * 3);
+      const a = p.rot[i * 2], b = p.rot[i * 2 + 1];
+      const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+      const o = n * 16;
+      m[o] = ca * k; m[o + 1] = 0; m[o + 2] = -sa * k; m[o + 3] = 0;
+      m[o + 4] = sa * sb * k; m[o + 5] = cb * k; m[o + 6] = ca * sb * k; m[o + 7] = 0;
+      m[o + 8] = sa * cb * k; m[o + 9] = -sb * k; m[o + 10] = ca * cb * k; m[o + 11] = 0;
+      m[o + 12] = p.pos[i * 3]; m[o + 13] = p.pos[i * 3 + 1]; m[o + 14] = p.pos[i * 3 + 2]; m[o + 15] = 1;
+      const hot = 1 + 2.5 * frac * frac; // nyfödda fragment är vitglödgade
+      col[n * 3] = p.color[i * 3] * hot; col[n * 3 + 1] = p.color[i * 3 + 1] * hot; col[n * 3 + 2] = p.color[i * 3 + 2] * hot;
+      n++;
+    }
+    this.debris.count = n;
+    this.debris.instanceMatrix.needsUpdate = true;
+    this.debris.instanceColor!.needsUpdate = true;
+  }
+
+  private updateCamera(dt: number, shipTheta: number, shipVel: number): void {
+    // Kameran släpar efter skeppet och tittar lite framåt, vilket ger känsla av fart.
+    const target = shipTheta + shipVel * 0.12;
+    this.camTheta = wrapAngle(this.camTheta + angleDiff(target, this.camTheta) * (1 - Math.exp(-5 * dt)));
+    const s = Math.sin(this.camTheta), c = Math.cos(this.camTheta);
+    const dist = RADIUS + CAM_DISTANCE;
+    this.camera.position.set(dist * s, HEIGHT / 2 + 2, dist * c);
+
+    this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt);
+    const amp = this.trauma * this.trauma * TUNING.shakeStrength;
+    const t = this.time;
+    const nx = (Math.sin(t * 47.1) + Math.sin(t * 23.7 + 1.3)) * 0.5;
+    const ny = (Math.sin(t * 41.3 + 2.1) + Math.sin(t * 19.9)) * 0.5;
+    this.camera.position.x += c * nx * amp;
+    this.camera.position.z += -s * nx * amp;
+    this.camera.position.y += ny * amp;
+    this.camera.lookAt(RADIUS * s, HEIGHT / 2, RADIUS * c);
+  }
+}
+
+/** Himmel: lodrät toning från lila till nästan svart. */
+function makeSky(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 2; c.height = 256;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#07041a'); grad.addColorStop(0.55, '#1a0a38'); grad.addColorStop(1, '#03020a');
+  g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Några hundra stjärnor långt bort. */
+function makeStars(): THREE.Points {
+  const n = 700;
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, b = Math.acos(2 * Math.random() - 1), r = 110 + Math.random() * 40;
+    pos[i * 3] = r * Math.sin(b) * Math.cos(a); pos[i * 3 + 1] = r * Math.cos(b); pos[i * 3 + 2] = r * Math.sin(b) * Math.sin(a);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xaab8ff, size: 1.6, sizeAttenuation: false, fog: false }));
+}
+
+/** Genomskinlig cylinderyta som ger banan en kropp. */
+function makeWall(): THREE.Mesh {
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x0b3a66, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false,
+  });
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(RADIUS - 0.4, RADIUS - 0.4, HEIGHT, 96, 1, true), mat);
+  m.position.y = HEIGHT / 2;
+  return m;
+}
+
+function bandedTexture(stops: [number, string][]): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 128);
+  for (const [at, col] of stops) grad.addColorStop(at, col);
+  g.fillStyle = grad; g.fillRect(0, 0, 4, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Avlägsna planeter och ringar. Hänger i en grupp som roteras långsamt för parallax. */
+function makeBackdrop(): THREE.Group {
+  const group = new THREE.Group();
+  const planet = (radius: number, angle: number, dist: number, y: number, stops: [number, string][]) => {
+    const m = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 32, 24),
+      new THREE.MeshBasicMaterial({ map: bandedTexture(stops), fog: false }),
+    );
+    m.position.set(dist * Math.sin(angle), y, dist * Math.cos(angle));
+    group.add(m);
+    return m;
+  };
+  // Kameran tittar mot vinkeln π när bakgrundsgruppen är orörd.
+  const big = planet(12, Math.PI + 0.8, 150, 22, [[0, '#ff9a5a'], [0.35, '#c2336f'], [0.7, '#5a1a7a'], [1, '#1a0b3a']]);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(20, 0.35, 6, 96),
+    new THREE.MeshBasicMaterial({ color: 0xffb98a, transparent: true, opacity: 0.55, fog: false }),
+  );
+  ring.position.copy(big.position);
+  ring.rotation.set(1.25, 0.2, 0.3);
+  group.add(ring);
+  planet(5, Math.PI - 0.5, 150, 12, [[0, '#6ee0ff'], [0.5, '#2a6ad0'], [1, '#0b1a50']]);
+  planet(3.5, Math.PI + 1.6, 130, 14, [[0, '#d0ffb0'], [1, '#2a7a50']]);
+  return group;
+}
+
+/** Mjuk glödande skiva under banan som grundar den i rymden. */
+function makeFloorGlow(): THREE.Mesh {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(60,170,255,0.16)'); grad.addColorStop(0.55, 'rgba(60,100,255,0.05)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(
+    new THREE.CircleGeometry(RADIUS * 2.2, 48),
+    new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = -0.6;
+  return m;
+}

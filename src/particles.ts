@@ -1,0 +1,121 @@
+// Explosionsfragment, motorflamma och blixtar. Allt är samma sak: en kub med fart, färg och livslängd.
+// En fast ringbuffert i typade arrayer, så inget skapas eller tas bort under spel.
+import { TUNING } from './tuning';
+import { RADIUS, localToWorld, toWorld } from './world';
+import { SHIP_ENGINE_DX, type VoxelModel } from './voxels';
+
+export const MAX_PARTICLES = 6000;
+const DRAG = 1.2;
+
+export class Particles {
+  pos = new Float32Array(MAX_PARTICLES * 3);
+  vel = new Float32Array(MAX_PARTICLES * 3);
+  rot = new Float32Array(MAX_PARTICLES * 2);
+  spin = new Float32Array(MAX_PARTICLES * 2);
+  color = new Float32Array(MAX_PARTICLES * 3);
+  size = new Float32Array(MAX_PARTICLES);
+  life = new Float32Array(MAX_PARTICLES);
+  maxLife = new Float32Array(MAX_PARTICLES);
+  private head = 0;
+  private cap = MAX_PARTICLES;
+  private tmp = [0, 0, 0];
+  private centre = [0, 0, 0];
+
+  /** Lägger ett fragment i ringbufferten (skriver över det äldsta när den är full). */
+  private emit(
+    x: number, y: number, z: number, vx: number, vy: number, vz: number,
+    r: number, g: number, b: number, life: number, size: number,
+  ): void {
+    const i = this.head;
+    this.head = (this.head + 1) % this.cap;
+    const p = i * 3;
+    this.pos[p] = x; this.pos[p + 1] = y; this.pos[p + 2] = z;
+    this.vel[p] = vx; this.vel[p + 1] = vy; this.vel[p + 2] = vz;
+    this.color[p] = r; this.color[p + 1] = g; this.color[p + 2] = b;
+    this.rot[i * 2] = Math.random() * 6.28; this.rot[i * 2 + 1] = Math.random() * 6.28;
+    this.spin[i * 2] = (Math.random() - 0.5) * 16; this.spin[i * 2 + 1] = (Math.random() - 0.5) * 16;
+    this.size[i] = size;
+    this.maxLife[i] = this.life[i] = life;
+  }
+
+  /**
+   * Spränger ett objekt: fragmenten startar där modellens egna kuber satt och flyger utåt,
+   * med en kort ljusblixt i mitten. `amount` multiplicerar antalet (skeppet exploderar större).
+   */
+  spawnExplosion(model: VoxelModel, theta: number, y: number, facing: number, velTheta: number, quality: number, amount = 1): void {
+    this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
+    toWorld(theta, y, this.centre);
+    const c = this.centre;
+    this.emit(c[0], c[1], c[2], 0, 0, 0, 4, 4, 4, 0.14, 9 * Math.min(1.5, amount ** 0.5)); // blixt
+
+    const n = Math.round(TUNING.explosionCubes * quality * amount);
+    const inherit = velTheta * RADIUS * 0.5;
+    const tx = Math.cos(theta) * inherit;
+    const tz = -Math.sin(theta) * inherit;
+    for (let k = 0; k < n; k++) {
+      const v = model[k % model.length];
+      localToWorld(theta, y, facing, v.dx, v.dy, v.dz, this.tmp);
+      // Riktning: bort från objektets mitt, plus slump så det blir ett moln.
+      let ox = this.tmp[0] - c[0] + (Math.random() - 0.5) * 0.8;
+      let oy = this.tmp[1] - c[1] + (Math.random() - 0.5) * 0.8;
+      let oz = this.tmp[2] - c[2] + (Math.random() - 0.5) * 0.8;
+      const len = Math.hypot(ox, oy, oz) || 1;
+      const speed = TUNING.explosionSpeed * (0.3 + Math.random() * 0.9);
+      ox = (ox / len) * speed; oy = (oy / len) * speed; oz = (oz / len) * speed;
+      this.emit(
+        this.tmp[0], this.tmp[1], this.tmp[2], ox + tx, oy, oz + tz,
+        v.r, v.g, v.b, TUNING.explosionLife * (0.5 + Math.random() * 0.5), 0.7 + Math.random() * 1.3,
+      );
+    }
+  }
+
+  /** Motorflamma bakom skeppet. Anropas en gång per simuleringssteg. */
+  emitTrail(theta: number, y: number, facing: number, velTheta: number, quality: number): void {
+    this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
+    localToWorld(theta, y, facing, SHIP_ENGINE_DX, (Math.random() - 0.5) * 2, 0, this.tmp);
+    const back = -facing * (2 + Math.random() * 2) + velTheta * RADIUS * 0.3;
+    const hot = Math.random();
+    this.emit(
+      this.tmp[0], this.tmp[1], this.tmp[2],
+      Math.cos(theta) * back, (Math.random() - 0.5) * 1.2, -Math.sin(theta) * back,
+      2.6, 1.2 + hot * 0.8, 0.25, 0.25 + Math.random() * 0.2, 0.8 + Math.random() * 0.6,
+    );
+  }
+
+  /** Svans efter ett skott. Anropas en gång per simuleringssteg och skott. */
+  emitBulletTrail(theta: number, y: number, facing: number, quality: number): void {
+    this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
+    localToWorld(theta, y, facing, -3, 0, 0, this.tmp);
+    this.emit(
+      this.tmp[0], this.tmp[1], this.tmp[2],
+      (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5,
+      2.4, 1.0, 0.2, 0.2 + Math.random() * 0.12, 0.6 + Math.random() * 0.4,
+    );
+  }
+
+  /** Gnistor vid mynningen när skeppet skjuter. */
+  emitMuzzle(theta: number, y: number, facing: number, quality: number): void {
+    this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
+    localToWorld(theta, y, facing, 9, 0, 0, this.tmp);
+    const fwd = facing * (6 + Math.random() * 6);
+    for (let i = 0; i < 4; i++) {
+      this.emit(
+        this.tmp[0], this.tmp[1], this.tmp[2],
+        Math.cos(theta) * fwd, (Math.random() - 0.5) * 8, -Math.sin(theta) * fwd,
+        3, 2.4, 0.9, 0.1 + Math.random() * 0.08, 0.7 + Math.random() * 0.6,
+      );
+    }
+  }
+
+  update(dt: number): void {
+    const drag = Math.exp(-DRAG * dt);
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      if (this.life[i] <= 0) continue;
+      this.life[i] -= dt;
+      const p = i * 3;
+      this.pos[p] += this.vel[p] * dt; this.pos[p + 1] += this.vel[p + 1] * dt; this.pos[p + 2] += this.vel[p + 2] * dt;
+      this.vel[p] *= drag; this.vel[p + 1] *= drag; this.vel[p + 2] *= drag;
+      this.rot[i * 2] += this.spin[i * 2] * dt; this.rot[i * 2 + 1] += this.spin[i * 2 + 1] * dt;
+    }
+  }
+}
