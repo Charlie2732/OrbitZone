@@ -7,20 +7,23 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; touch-action: none; }
     canvas { display: block; width: 100%; height: 100%; }
-    #fire { position: fixed; right: 5vmin; bottom: 8vmin; width: 22vmin; height: 22vmin; max-width: 140px; max-height: 140px;
-      border-radius: 50%; border: 3px solid #5ff; background: rgba(80,255,255,.12); display: none; user-select: none; }
+    .fire { position: fixed; bottom: 8vmin; width: 18vmin; height: 18vmin; max-width: 110px; max-height: 110px;
+      border-radius: 50%; border: 3px solid #5ff; background: rgba(80,255,255,.12); display: none; user-select: none;
+      color: #5ff; font: 700 5vmin sans-serif; line-height: 18vmin; text-align: center; }
+    #fireL { right: calc(5vmin + 22vmin); } #fireR { right: 5vmin; }
     #stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%;
       border: 2px solid rgba(95,255,255,.5); display: none; pointer-events: none; }
     #radar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); width: min(70vw, 720px); height: 34px;
       border: 1px solid rgba(90,240,255,.45); background: rgba(2,6,20,.55); pointer-events: none; }
-    @media (pointer: coarse) { #fire { display: block; } }
+    @media (pointer: coarse) { .fire { display: block; } }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
   <canvas id="radar"></canvas>
   <div id="stick"></div>
-  <div id="fire"></div>
+  <div id="fireL" class="fire">◀</div>
+  <div id="fireR" class="fire">▶</div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

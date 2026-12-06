@@ -70,3 +70,28 @@ describe('spel', () => {
     expect(h.kills).toBeGreaterThan(0);
   });
 });
+
+describe('skjuta oberoende av flygriktning (som Resogun)', () => {
+  it('skeppet kan flyga höger och skjuta vänster, och vänder sig åt skjutriktningen', () => {
+    const g = new Game(0, false), h = hooks();
+    for (let i = 0; i < 60; i++) g.update(1 / 120, { moveX: 1, moveY: 0, fire: true, fireDir: -1 }, h);
+    expect(g.ship.velTheta).toBeGreaterThan(0);
+    expect(g.ship.facing).toBe(-1);
+    const live = g.bullets.filter((b) => b.alive);
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.every((b) => b.velTheta < 0)).toBe(true);
+  });
+  it('utan fireDir skjuts det dit skeppet flyger (mellanslag)', () => {
+    const g = new Game(0, false), h = hooks();
+    for (let i = 0; i < 60; i++) g.update(1 / 120, { moveX: -1, moveY: 0, fire: true }, h);
+    expect(g.ship.facing).toBe(-1);
+    expect(g.bullets.filter((b) => b.alive).every((b) => b.velTheta < 0)).toBe(true);
+  });
+  it('byter skjutriktning direkt', () => {
+    const g = new Game(0, false), h = hooks();
+    g.update(1 / 120, { moveX: 0, moveY: 0, fire: true, fireDir: 1 }, h);
+    expect(g.ship.facing).toBe(1);
+    g.update(1 / 120, { moveX: 0, moveY: 0, fire: true, fireDir: -1 }, h);
+    expect(g.ship.facing).toBe(-1);
+  });
+});

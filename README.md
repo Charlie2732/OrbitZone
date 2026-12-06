@@ -16,8 +16,9 @@ npm run build           # bygger till dist/
 
 | | Dator | Mobil |
 |---|---|---|
-| Flyga | piltangenter / WASD | dra i vänstra delen av skärmen |
-| Skjuta | mellanslag, Enter, Z, X, J eller K (håll), eller musknapp på spelytan | knappen nere till höger |
+| Flyga | WASD (↑/↓ går också för höjd) | dra i vänstra delen av skärmen |
+| Skjuta åt vänster / höger | ← / → (eller Z / X), oavsett hur du flyger | ◀ / ▶ nere till höger |
+| Skjuta dit skeppet tittar | mellanslag, Enter, J, K eller musknapp på spelytan | – |
 | Panel | `P` | – |
 
 ## Testparametrar i adressen

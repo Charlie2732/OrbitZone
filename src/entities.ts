@@ -5,7 +5,8 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef } from './ships';
 
-export interface Input { moveX: number; moveY: number; fire: boolean }
+/** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
+export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1 }
 
 export const MAX_ENEMIES = 500;
 const MAX_BULLETS = 128;
@@ -49,7 +50,9 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
   ship.y += ship.velY * dt;
   if (ship.y < Y_MIN) { ship.y = Y_MIN; ship.velY = 0; }
   if (ship.y > Y_MAX) { ship.y = Y_MAX; ship.velY = 0; }
-  if (input.moveX !== 0) ship.facing = input.moveX > 0 ? 1 : -1;
+  // Skeppet vänder sig dit det skjuter (som i Resogun), annars dit det flyger.
+  if (input.fire && input.fireDir) ship.facing = input.fireDir;
+  else if (input.moveX !== 0) ship.facing = input.moveX > 0 ? 1 : -1;
 }
 
 export class Game {

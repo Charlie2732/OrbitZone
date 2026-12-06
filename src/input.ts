@@ -1,23 +1,33 @@
-// Indata: tangentbord (dator) och touch (mobil) blir samma tre värden: moveX, moveY, fire.
+// Indata: tangentbord (dator) och touch (mobil) blir samma fyra värden: moveX, moveY, fire, fireDir.
+// Som i Resogun är flygriktning och skjutriktning två olika saker:
+//   flyga:   WASD (↑/↓ går också för höjd), vänster joystick på mobil
+//   skjuta:  ← skjuter åt vänster, → åt höger (Z/X likadant), oavsett hur du flyger
+//            Mellanslag/Enter/J/K/mus skjuter åt det håll skeppet tittar
 import type { Input } from './entities';
 
-export const input: Input = { moveX: 0, moveY: 0, fire: false };
+export const input: Input = { moveX: 0, moveY: 0, fire: false, fireDir: 0 };
 
 const keys = new Set<string>();
 const STICK_RADIUS = 50; // px för full utslag
 const DEADZONE = 0.15;
-let stickId = -1, fireId = -1;
+let stickId = -1;
+const fireButtons = new Map<number, -1 | 1>(); // pointerId -> riktning
 let mouseFire = false;
-
-// Skjuttangenter. Flera, eftersom många tangentbord inte klarar piltangent + piltangent + mellanslag samtidigt.
-const FIRE_KEYS = ['Space', 'Enter', 'KeyZ', 'KeyX', 'KeyJ', 'KeyK'];
-const GAME_KEYS = new Set([...FIRE_KEYS, 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
 let stickX = 0, stickY = 0; // -1..1
 let originX = 0, originY = 0;
 
+const FACING_FIRE_KEYS = ['Space', 'Enter', 'KeyJ', 'KeyK'];
+const LEFT_FIRE_KEYS = ['ArrowLeft', 'KeyZ'];
+const RIGHT_FIRE_KEYS = ['ArrowRight', 'KeyX'];
+const GAME_KEYS = new Set([
+  ...FACING_FIRE_KEYS, ...LEFT_FIRE_KEYS, ...RIGHT_FIRE_KEYS,
+  'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD',
+]);
+
 export function initInput(): void {
   const stick = document.getElementById('stick')!;
-  const fireBtn = document.getElementById('fire')!;
+  const fireL = document.getElementById('fireL')!;
+  const fireR = document.getElementById('fireR')!;
 
   // Capture-läge: vi hinner före panelens egna reglage. Tryck på en spelknapp släpper panelens fokus,
   // annars skulle piltangenterna ändra ett reglage i stället för att styra skeppet.
@@ -32,7 +42,8 @@ export function initInput(): void {
   window.addEventListener('blur', () => keys.clear());
 
   window.addEventListener('pointerdown', (e) => {
-    if (e.target === fireBtn) { fireId = e.pointerId; return; }
+    if (e.target === fireL) { fireButtons.set(e.pointerId, -1); return; }
+    if (e.target === fireR) { fireButtons.set(e.pointerId, 1); return; }
     // Mus: håll ner knappen på spelytan för att skjuta (inte i panelen).
     if (e.pointerType === 'mouse' && (e.target as HTMLElement).tagName === 'CANVAS') { mouseFire = true; return; }
     if (e.pointerType === 'mouse' || stickId !== -1 || e.clientX > window.innerWidth * 0.6) return;
@@ -52,20 +63,26 @@ export function initInput(): void {
   });
   const release = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') mouseFire = false;
-    if (e.pointerId === fireId) fireId = -1;
+    fireButtons.delete(e.pointerId);
     if (e.pointerId === stickId) { stickId = -1; stickX = stickY = 0; stick.style.display = 'none'; }
   };
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
 }
 
-const down = (...codes: string[]) => codes.some((c) => keys.has(c));
+const down = (codes: string[]) => codes.some((c) => keys.has(c));
 
 /** Läser av tangenter och touch till `input`. Anropas en gång per bildruta. */
 export function pollInput(): void {
-  const kx = (down('ArrowRight', 'KeyD') ? 1 : 0) - (down('ArrowLeft', 'KeyA') ? 1 : 0);
-  const ky = (down('ArrowUp', 'KeyW') ? 1 : 0) - (down('ArrowDown', 'KeyS') ? 1 : 0);
+  const kx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  const ky = (down(['KeyW', 'ArrowUp']) ? 1 : 0) - (down(['KeyS', 'ArrowDown']) ? 1 : 0);
   input.moveX = Math.max(-1, Math.min(1, kx + stickX));
   input.moveY = Math.max(-1, Math.min(1, ky + stickY));
-  input.fire = down(...FIRE_KEYS) || fireId !== -1 || mouseFire;
+
+  // Skjutriktning: -1 vänster, 1 höger, 0 = dit skeppet tittar. Båda åt olika håll samtidigt = dit skeppet tittar.
+  let left = down(LEFT_FIRE_KEYS), right = down(RIGHT_FIRE_KEYS);
+  for (const dir of fireButtons.values()) { if (dir < 0) left = true; else right = true; }
+  const facingFire = down(FACING_FIRE_KEYS) || mouseFire;
+  input.fire = left || right || facingFire;
+  input.fireDir = left && !right ? -1 : right && !left ? 1 : 0;
 }
