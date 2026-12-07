@@ -271,7 +271,8 @@ export class Renderer {
   }
 
   /** Placerar bossen på banan, vänd mot kameran. Storlek ungefär 2,5 UFO:n bred (hälften av först tänkt). */
-  private placeBoss(boss: Boss): void {
+  private bossYaw = 0;
+  private placeBoss(boss: Boss, shipTheta: number): void {
     const g = this.bossMesh;
     if (!g) return;
     g.visible = boss.active;
@@ -280,7 +281,14 @@ export class Renderer {
     const theta = boss.theta, y = boss.y;
     const rr = RADIUS; // samma plan som ditt skepp: framför linjerna, med dem i bakgrunden
     g.position.set(rr * Math.sin(theta), y, rr * Math.cos(theta));
-    g.rotation.y = theta; // framsidan utåt mot kameran
+    // Ögat ska möta skeppets nos: du skjuter längs banan, så bossen vrids mot dig (åt det håll du är) men så att ögat ändå syns.
+    const cam = this.camera.position;
+    const camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z); // rakt mot kameran
+    const dir = angleDiff(shipTheta, boss.theta) >= 0 ? 1 : -1; // vilket håll skeppet är åt
+    const tanA = Math.atan2(dir * Math.cos(theta), -dir * Math.sin(theta)); // längs banan, mot skeppet
+    const want = camA + wrapAngle(tanA - camA) * 0.75;
+    this.bossYaw += wrapAngle(want - this.bossYaw) * 0.08; // vrider sig mjukt när du flyger förbi
+    g.rotation.y = this.bossYaw;
     g.scale.setScalar(size / 1.9);
   }
 
@@ -474,7 +482,7 @@ export class Renderer {
 
     this.writeDebris(particles);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
-    this.placeBoss(game.boss);
+    this.placeBoss(game.boss, ship.theta);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till

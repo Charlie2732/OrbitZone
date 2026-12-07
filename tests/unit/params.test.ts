@@ -25,3 +25,11 @@ describe('?skepp', () => {
     for (const bad of ['hammare', 'tvilling', 'x', '']) expect(parseParams('?skepp=' + bad).ship).toBe('pil');
   });
 });
+
+describe('?boss tål tecken efter länken', () => {
+  it('?boss, och ?boss. räknas som ?boss', () => {
+    expect(parseParams('?boss,').boss).toBe(true);
+    expect(parseParams('?boss.').boss).toBe(true);
+    expect(parseParams('?bo').boss).toBe(false);
+  });
+});
