@@ -3,7 +3,9 @@
 // Webbläsare kräver ofta en tangent eller ett tryck innan ljud får spela: då startar musiken vid första trycket.
 import { TUNING } from './tuning';
 
-const URL = `${import.meta.env.BASE_URL}musik/the-final-frontier.mp3`;
+const SONGS = ['the-final-frontier.mp3', 'The Final Frontier - Oken remix v3.mp3']; // bana 1, bana 2
+const url = (level: number): string => `${import.meta.env.BASE_URL}musik/${encodeURIComponent(SONGS[level - 1])}`;
+let song = 1;
 let track: HTMLAudioElement | null = null;
 let playing = false;
 let muted = false;
@@ -12,7 +14,7 @@ let wired = false;
 /** Skapar ljudet och börjar ladda filen, men spelar inte än. Anropas en gång direkt vid start. */
 export function preloadMusic(): void {
   if (track) return;
-  track = new Audio(URL);
+  track = new Audio(url(song));
   track.loop = true;
   track.preload = 'auto';
   track.volume = 0;
@@ -35,6 +37,15 @@ export function startMusic(): void {
     if (!track || !playing) return;
     if (document.hidden) track.pause(); else void track.play();
   });
+}
+
+/** Byter till banans låt. Spelar musiken redan fortsätter den med den nya. */
+export function setMusicLevel(level: number): void {
+  if (level === song) return;
+  song = level;
+  if (!track) return;
+  track.src = url(song);
+  if (playing) void track.play().catch(() => { playing = false; });
 }
 
 /** M: musik av/på. */

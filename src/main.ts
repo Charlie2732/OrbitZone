@@ -8,7 +8,7 @@ import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam } from './audio';
 import { updateHud, announce } from './hud';
 import { bossShape } from './boss';
-import { preloadMusic, startMusic, toggleMusic } from './music';
+import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
@@ -28,6 +28,7 @@ const particles = new Particles();
 function goToLevel(level: number): void {
   game.startLevel(level);
   renderer.setLevel(level);
+  setMusicLevel(level);
   if (level === 2) announce('BANA 2: ÖKNEN');
 }
 if (params.level === 2) goToLevel(2);
