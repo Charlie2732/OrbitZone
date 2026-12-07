@@ -141,6 +141,17 @@ export class Game {
     this.reset();
   }
 
+  level = 1;
+
+  /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
+  startLevel(level: number): void {
+    this.level = level;
+    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.crystalPoints = 0; this.bossDone = false;
+    this.boss.active = false; this.boss.beam = 'off';
+    for (const c of this.crystals) c.alive = false;
+    this.reset();
+  }
+
   /** Startläge: skeppet i mitten, fiender utspridda över resten av cylindern. */
   reset(): void {
     const s = this.ship;
@@ -149,7 +160,7 @@ export class Game {
     s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = SPAWN_SHIELD;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
-    const n = this.boss.active ? 0 : Math.min(this.targetEnemies, MAX_ENEMIES); // inga vanliga fiender under bosskampen
+    const n = this.boss.active || this.level === 2 ? 0 : Math.min(this.targetEnemies, MAX_ENEMIES); // inga vanliga fiender under bosskampen
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));

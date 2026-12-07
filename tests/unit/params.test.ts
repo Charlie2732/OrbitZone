@@ -3,10 +3,10 @@ import { parseParams, DEFAULT_ENEMIES } from '../../src/params';
 
 describe('URL-parametrar', () => {
   it('standardvärden när inget anges', () => {
-    expect(parseParams('')).toEqual({ enemies: DEFAULT_ENEMIES, invincible: false, debug: false, ship: 'pil', boss: false });
+    expect(parseParams('')).toEqual({ enemies: DEFAULT_ENEMIES, invincible: false, debug: false, ship: 'pil', boss: false, level: 1 });
   });
   it('läser fiender, ododlig och debug', () => {
-    expect(parseParams('?debug&fiender=50&ododlig')).toEqual({ enemies: 50, invincible: true, debug: true, ship: 'pil', boss: false });
+    expect(parseParams('?debug&fiender=50&ododlig')).toEqual({ enemies: 50, invincible: true, debug: true, ship: 'pil', boss: false, level: 1 });
     expect(parseParams('?fiender=0').enemies).toBe(0);
     expect(parseParams('?fiender=500').enemies).toBe(500);
   });

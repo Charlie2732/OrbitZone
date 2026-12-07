@@ -34,26 +34,34 @@ export function announce(text: string): void {
 const memo: Record<string, string | number> = {};
 const set = (k: string, v: string | number, f: () => void) => { if (memo[k] !== v) { memo[k] = v; f(); } };
 
-function showEnd(title: string, sub: string, color: string): void {
+function button(text: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button'); b.textContent = text;
+  css(b, { font: 'bold 18px monospace', letterSpacing: '3px', padding: '10px 22px', background: 'transparent', color: '#7dfcff', border: '2px solid #4de1ff', cursor: 'pointer', pointerEvents: 'auto' });
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function showEnd(title: string, sub: string, color: string, level: number, next?: () => void): void {
   end.innerHTML = '';
   const h = document.createElement('div'); h.textContent = title; h.style.color = color;
   const s = document.createElement('div'); s.textContent = sub; css(s, { font: '16px monospace', letterSpacing: '2px', color: '#c9c2e8', maxWidth: '80vw' });
-  const b = document.createElement('button'); b.textContent = 'SPELA IGEN';
-  css(b, { font: 'bold 18px monospace', letterSpacing: '3px', padding: '10px 22px', background: 'transparent', color: '#7dfcff', border: '2px solid #4de1ff', cursor: 'pointer', pointerEvents: 'auto' });
-  b.addEventListener('click', () => { window.location.href = window.location.pathname; }); // ny omgång utan testparametrar
-  end.append(h, s, b);
+  // Ny omgång utan testparametrar; efter game over på bana 2 börjar du om på bana 2.
+  const again = button('SPELA IGEN', () => { window.location.href = window.location.pathname + (level === 2 && !next && title === 'GAME OVER' ? '?bana=2' : ''); });
+  end.append(h, s);
+  if (next) end.append(button('NÄSTA BANA', () => { end.style.display = 'none'; next(); }));
+  end.append(again);
   end.style.display = 'flex';
 }
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
-export function updateHud(game: Game): void {
+export function updateHud(game: Game, nextLevel: () => void): void {
   if (!bar.isConnected) document.body.append(lives, bar, end);
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
   const boss = game.boss;
   if (boss.active) {
     set('mode', 'boss', () => { track.style.borderColor = '#ff5a46'; track.style.boxShadow = '0 0 10px rgba(255,60,40,0.55)'; fill.style.background = 'linear-gradient(90deg,#ff2a1a,#ff7a3a)'; label.style.color = '#ffb0a0'; label.textContent = 'BOSS'; bar.style.display = 'block'; });
     set('fill', Math.round((boss.hp / boss.maxHp) * 500), () => { fill.style.transform = `scaleX(${Math.max(0, boss.hp / boss.maxHp)})`; });
-  } else if (game.bossDone) {
+  } else if (game.bossDone || game.level === 2) { // bana 2 har varken fiender, kristaller eller boss ännu
     set('mode', 'none', () => { bar.style.display = 'none'; });
   } else {
     // Första fyllningen är blå, den andra grön (efter den kommer bossen).
@@ -65,6 +73,10 @@ export function updateHud(game: Game): void {
     const p = Math.min(FILL_GOAL, Math.round(game.crystalPoints));
     set('fill', `${game.fills}:${p}`, () => { fill.style.transform = `scaleX(${p / FILL_GOAL})`; label.textContent = `KRISTALLER ${p} / ${FILL_GOAL}   (${game.fills + 1} av 2)`; });
   }
-  if (game.state === 'over') set('end', 'over', () => showEnd('GAME OVER', 'Alla liv är slut.', '#ff4d7a'));
-  else if (game.state === 'won') set('end', 'won', () => showEnd('DU VANN!', 'Bossen är besegrad. Bana 2 kommer snart.', '#7dfcff'));
+  if (game.state === 'over') set('end', 'over', () => showEnd('GAME OVER', 'Alla liv är slut.', '#ff4d7a', game.level));
+  else if (game.state === 'won') {
+    set('end', 'won', () => (game.level === 1
+      ? showEnd('DU VANN!', 'Bossen är besegrad. Bana 2: öknen.', '#7dfcff', 1, nextLevel)
+      : showEnd('DU VANN!', 'Du har klarat båda banorna.', '#7dfcff', 2)));
+  } else set('end', 'play', () => { end.style.display = 'none'; });
 }

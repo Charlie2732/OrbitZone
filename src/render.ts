@@ -14,6 +14,7 @@ import { bossShape, BEAM_LENGTH, BEAM_WARN, type Boss } from './boss';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { BULLET_MODEL, type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
+import { makeDesert, type Desert } from './desert';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
@@ -91,12 +92,14 @@ export class Renderer {
     canvas.insertAdjacentElement('afterend', this.vignetteEl);
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
-    this.scene.add(makeStars(), makeFloorGlow(), this.backdrop, this.shipLight, this.boomLight);
+    this.space = [makeStars(), makeFloorGlow(), this.backdrop];
+    this.scene.add(...this.space, this.shipLight, this.boomLight);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera);
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+    this.ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    this.scene.add(this.ambient);
+    const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(-3, 5, 2);
     sun.target.position.set(0, 0, -10);
     this.camera.add(sun, sun.target);
@@ -450,9 +453,31 @@ export class Renderer {
     return i;
   }
 
+  private city!: THREE.Object3D;
+  private desert: Desert | null = null;
+  private space: THREE.Object3D[] = []; // stjärnor, golvglöd och nebulosa: bara på bana 1
+  private ambient!: THREE.AmbientLight;
+  private sun!: THREE.DirectionalLight;
+
+  /** Byter miljö: bana 1 är staden, bana 2 öknen. */
+  setLevel(level: number): void {
+    const desert = level === 2;
+    if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
+    this.city.visible = !desert;
+    for (const o of this.space) o.visible = !desert;
+    if (this.desert) this.desert.group.visible = desert;
+    (this.scene.fog as THREE.Fog).color.set(desert ? 0x5a2414 : 0x061018);
+    // I öknen kommer ljuset varmt och lågt från solens håll (vänster), med svagt lila motljus i skuggorna.
+    this.ambient.color.set(desert ? 0x8a5a90 : 0xffffff);
+    this.sun.color.set(desert ? 0xffa050 : 0xffffff);
+    this.sun.intensity = desert ? 3 : 1.2;
+    if (desert) this.sun.position.set(-10, 1.5, -7); else this.sun.position.set(-3, 5, 2);
+  }
+
   /** Staden (en instanserad mesh med fönster i shadern) och två tunna ljusringar uppe och nere. Byggs en gång. */
   private writeTrack(): void {
-    this.scene.add(makeCityMesh(cityBuildings(RADIUS)));
+    this.city = makeCityMesh(cityBuildings(RADIUS));
+    this.scene.add(this.city);
     this.scene.add(makeRing(RADIUS, HEIGHT, 0.11), makeRing(RADIUS, -0.55, 0.11));
     this.scene.add(makeCylinder(RADIUS, HEIGHT));
   }
@@ -502,6 +527,7 @@ export class Renderer {
     this.writeDebris(particles, game);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
     this.placeBoss(game.boss, ship.theta);
+    if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till

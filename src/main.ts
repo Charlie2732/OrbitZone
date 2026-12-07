@@ -25,6 +25,12 @@ if (params.boss) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen dir
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
 
 const particles = new Particles();
+function goToLevel(level: number): void {
+  game.startLevel(level);
+  renderer.setLevel(level);
+  if (level === 2) announce('BANA 2: ÖKNEN');
+}
+if (params.level === 2) goToLevel(2);
 const quality = new Quality();
 // På telefon backar kameran långt ut, så samma fart ser långsammare ut på skärmen: upp/ner får 1,5 gånger så hög fart (reglaget visar värdet).
 if (IS_MOBILE) TUNING.shipSpeedVertical = Math.min(20, TUNING.shipSpeedVertical * 1.5);
@@ -131,7 +137,7 @@ function frame(now: number): void {
     acc -= STEP;
   }
   renderer.draw(dt, game, particles, quality.level);
-  updateHud(game);
+  updateHud(game, () => goToLevel(2));
 
   statTimer += dt;
   if (statTimer > 0.25) { statTimer = 0; stats.fps = quality.fps; stats.quality = quality.level; }
