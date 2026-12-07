@@ -106,3 +106,68 @@ describe('fienden väjer för skott', () => {
     expect(dodged).toBe(false);
   });
 });
+
+const idle = { moveX: 0, moveY: 0, fire: false };
+const only = (g: Game, ...ids: number[]) => g.enemies.forEach((x, i) => { x.alive = ids.includes(i); });
+
+describe('smarta fiender', () => {
+  const calm = (g: Game, i: number, theta: number, y: number) => {
+    const e = g.enemies[i];
+    e.kind = 'skold'; e.theta = theta; e.y = y; e.velTheta = 0; e.velY = 0; e.fireTimer = 999; e.speedMul = 1; e.orbit = 0.5; e.wander = 0.5; e.phase = 0;
+    return e;
+  };
+  it('omringar dig: en går ovanför, en under och en bakom', () => {
+    TUNING.enemyDodge = 0;
+    const g = new Game(3, true);
+    only(g, 0, 1, 2);
+    g.ship.theta = 0; g.ship.y = 10; g.ship.facing = 1;
+    const [a, b, c] = [0, 1, 2].map((i) => { const e = calm(g, i, 0.5, i === 1 ? 8 : 13); e.role = i; return e; });
+    for (let i = 0; i < 120 * 15; i++) g.update(1 / 120, idle, hooks);
+    expect(a.y).toBeGreaterThan(g.ship.y + 2);
+    expect(b.y).toBeLessThan(g.ship.y - 2);
+    expect(angleDiff(c.theta, g.ship.theta)).toBeLessThan(0); // bakom (skeppet tittar åt höger)
+  });
+  it('glider ur skottlinjen framför din nos', () => {
+    TUNING.enemyDodge = 0;
+    const g = new Game(1, true);
+    only(g, 0);
+    g.ship.theta = 0; g.ship.y = 10; g.ship.facing = 1;
+    const e = calm(g, 0, 12 / RADIUS, 10.2); e.role = 2;
+    for (let i = 0; i < 120; i++) g.update(1 / 120, idle, hooks);
+    expect(Math.abs(e.y - 10)).toBeGreaterThan(2);
+  });
+  it('vaktar en kristall du inte har hämtat', () => {
+    const g = new Game(1, true);
+    only(g, 0);
+    g.ship.theta = 3; g.ship.y = 10;
+    const e = calm(g, 0, 0.3, 14);
+    const c = g.crystals[0]; c.alive = true; c.life = 20; c.theta = 0; c.y = 8; c.velTheta = 0; c.velY = 0;
+    for (let i = 0; i < 120 * 6; i++) g.update(1 / 120, idle, hooks);
+    expect(e.guard).toBe(c);
+    expect(Math.abs(angleDiff(e.theta, c.theta)) * RADIUS).toBeLessThan(3);
+    expect(Math.abs(e.y - c.y)).toBeLessThan(3);
+  });
+  it('skjuter dit du är på väg, inte dit du är', () => {
+    const g = new Game(1, true);
+    only(g, 0);
+    g.ship.theta = 0; g.ship.y = 8;
+    const e = calm(g, 0, 14 / RADIUS, 8); e.fireTimer = 0;
+    let vy: number | null = null;
+    for (let i = 0; i < 60 && vy === null; i++) {
+      g.ship.velY = 8; g.ship.y = 8;
+      g.update(1 / 120, { moveX: 0, moveY: 1, fire: false }, hooks);
+      const b = g.enemyBullets.find((x) => x.alive);
+      if (b) vy = b.velY;
+    }
+    expect(vy).toBeGreaterThan(2); // siktar uppåt, dit du flyger
+  });
+});
+
+describe('svårare att träffa och samla', () => {
+  it('kortare skott, kristaller försvinner fortare och magneten når kortare', () => {
+    expect(TUNING.bulletLife).toBe(0.6);
+    expect(TUNING.enemyDodge).toBe(0.7);
+    expect(TUNING.crystalLife).toBe(4);
+    expect(TUNING.crystalMagnet).toBe(2);
+  });
+});

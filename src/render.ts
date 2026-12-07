@@ -674,7 +674,7 @@ export class Renderer {
   private writeCrystals(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
     for (const c of game.crystals) {
       if (!c.alive || n + 3 > MAX_PARTICLES) continue;
-      if (c.life < 3 && Math.floor(this.time * 10) % 2 === 0) continue; // blinkar före det är slut
+      if (c.life < 1.5 && Math.floor(this.time * 10) % 2 === 0) continue; // blinkar före det är slut
       const x = RADIUS * Math.sin(c.theta), z = RADIUS * Math.cos(c.theta);
       const y = c.y + Math.sin(this.time * 3 + c.theta * 20) * 0.15;
       n = this.puff(n, m, col, e, x, y, z, 1.5, 0.1, 0.9, 1.6);

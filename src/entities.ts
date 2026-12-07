@@ -20,13 +20,11 @@ const Y_MAX = HEIGHT - 1;
 const Y_FLOOR = 0.5; // absolut lägsta höjd (golvet under krashgränsen, så att höjden aldrig blir negativ)
 const crashY = (): number => Math.max(Y_FLOOR + 0.1, TERRAIN_TOP + TUNING.crashMargin); // flyger skeppet så lågt har det nuddat husen och exploderar
 /** Fiendernas träffyta växer med deras storlek, men bara hälften så mycket (så det går att slinka förbi). */
-const enemyHit = (): number => (1 + TUNING.enemyScale) / 2;
+const enemyHit = (): number => ((1 + TUNING.enemyScale) / 2) * 0.75; // träffytan är mindre än fienden ser ut: man måste sikta
 const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
 export const BOSS_GOAL = 1000; // så många kristallpoäng krävs för att möta bossen
-const CRYSTAL_LIFE = 12; // sekunder en kristall ligger kvar
-const CRYSTAL_MAGNET = 4; // inom så här långt drar skeppet kristallen till sig
 const CRYSTAL_PICKUP = 1.4;
 export const MAX_CRYSTALS = 80;
 const EYE_DAMAGE = 3; // ögat tar mer skada än kroppen (1)
@@ -56,6 +54,10 @@ export class Enemy {
   fireTimer = 0; burst = 0;
   /** Väjning: tid kvar av en väjning, vilket håll (1 = upp, -1 = ner), och vila innan den kan väja igen. */
   dodgeTime = 0; dodgeDir: 1 | -1 = 1; dodgeRest = 0;
+  /** Uppgift i flocken: 0 = ovanför dig, 1 = under dig, 2 = bakom dig. */
+  role = 0;
+  /** Kristallen fienden just nu vaktar, om någon. */
+  guard: Crystal | null = null;
 }
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
@@ -124,6 +126,7 @@ export class Game {
     for (let i = 0; i < MAX_ENEMIES; i++) {
       const e = new Enemy();
       e.kind = ENEMY_KINDS[i % ENEMY_KINDS.length]; // blandar typerna jämnt
+      e.role = Math.floor(i / ENEMY_KINDS.length) % 3; // och uppgifterna
       this.enemies.push(e);
     }
     for (let i = 0; i < MAX_ENEMY_BULLETS; i++) this.enemyBullets.push(new EnemyBullet());
@@ -158,6 +161,7 @@ export class Game {
     e.flipTimer = 4 + Math.random() * 6;
     e.fireTimer = Math.random() * TUNING.enemyFireInterval;
     e.burst = 0;
+    e.guard = null;
     e.alive = true;
   }
 
@@ -174,7 +178,7 @@ export class Game {
   private dropCrystal(e: Enemy): void {
     const c = this.crystals.find((x) => !x.alive);
     if (!c) return;
-    c.alive = true; c.theta = e.theta; c.y = e.y; c.life = CRYSTAL_LIFE;
+    c.alive = true; c.theta = e.theta; c.y = e.y; c.life = TUNING.crystalLife;
     c.velTheta = ((Math.random() - 0.5) * 3) / RADIUS; c.velY = 1 + Math.random() * 2;
   }
 
@@ -289,8 +293,8 @@ export class Game {
         this.crystalPoints += TUNING.crystalValue;
         hooks.crystal?.(c);
         if (this.crystalPoints >= BOSS_GOAL && !this.boss.active && !this.bossDone) this.startBoss(hooks);
-      } else if (d < CRYSTAL_MAGNET) { // skeppet drar kristallen till sig
-        const pull = (1 - d / CRYSTAL_MAGNET) * 16 * dt;
+      } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
+        const pull = (1 - d / TUNING.crystalMagnet) * 16 * dt;
         c.theta = wrapAngle(c.theta + ((dx / d) * pull) / RADIUS);
         c.y += (dy / d) * pull;
       }
@@ -344,6 +348,7 @@ export class Game {
       if (b.life <= 0) b.alive = false;
     }
 
+    this.assignGuards();
     for (const e of this.enemies) {
       if (!e.alive) continue;
       let wantTheta: number;
@@ -362,12 +367,29 @@ export class Game {
         const wiggle = Math.sin(this.time * 0.5 * e.wander + e.phase * 2) * 2;
         wantY = ship.alive && toShip * e.dir > 0 && Math.abs(toShip) < 2.2 ? (ship.y - e.y) * 1.4 + wiggle * 0.3 : wiggle;
       } else if (ship.alive) {
-        // Varje fiende söker sig mot en egen plats vid sidan om spelaren som långsamt glider fram och tillbaka,
-        // så de cirklar och driver fritt i stället för att alla rusar mot samma punkt.
-        const spot = ship.theta + e.orbit + Math.sin(this.time * 0.35 * e.wander + e.phase) * 0.45;
+        // Flocken omringar dig: några går ovanför, några under och några bakom. Vaktar fienden en kristall ligger den vid den.
+        const drift = Math.sin(this.time * 0.35 * e.wander + e.phase) * 0.25;
+        let spot: number, height: number;
+        if (e.guard) { spot = e.guard.theta; height = e.guard.y + (e.role === 1 ? -1.2 : 1.2); }
+        else if (e.role === 2) {
+          spot = ship.theta - ship.facing * (0.2 + Math.abs(e.orbit) * 0.3) + drift * 0.4;
+          // Först förbi dig över eller under, sedan in bakom dig på din höjd. Aldrig rakt igenom dig.
+          const stillAhead = angleDiff(e.theta, ship.theta) * RADIUS * ship.facing > -5;
+          height = stillAhead ? ship.y + (e.y >= ship.y && ship.y < Y_MAX - 5 || ship.y < Y_MIN + 5 ? 5.5 : -5.5) : ship.y;
+        }
+        else { spot = ship.theta + e.orbit * 0.6 + drift; height = ship.y + (e.role === 0 ? 4.5 : -4.5); }
         const d = angleDiff(spot, e.theta);
-        wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * e.speedMul * behind) / RADIUS, Math.abs(d) * 3);
-        wantY = (ship.y - e.y) * 0.25 + Math.sin(this.time * 0.5 * e.wander + e.phase * 2) * 3;
+        wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * 1.5 * e.speedMul * behind) / RADIUS, Math.abs(d) * 3);
+        height = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, height));
+        wantY = (height - e.y) * (e.guard ? 1.2 : 0.8) + Math.sin(this.time * 0.5 * e.wander + e.phase * 2) * 1.2;
+        // Ur skottlinjen: ligger den framför din nos på din höjd glider den undan uppåt eller nedåt i en båge.
+        const ahead = angleDiff(e.theta, ship.theta) * RADIUS * ship.facing;
+        const off = e.y - ship.y;
+        if (ahead > 4 && ahead < 30 && Math.abs(off) < 2.5) {
+          let away = off >= 0 ? 1 : -1;
+          if (e.y > Y_MAX - 2) away = -1; else if (e.y < Y_MIN + 2) away = 1;
+          wantY = away * 5;
+        }
       } else {
         wantTheta = e.speedMul * 0.1;
         wantY = 0;
@@ -404,6 +426,22 @@ export class Game {
     }
     this.updateCrystals(dt, hooks);
     this.collide(hooks);
+  }
+
+  /** Varje kristall får en vakt: den närmaste lediga fienden inom synhåll (högst tre vakter samtidigt). */
+  private assignGuards(): void {
+    for (const e of this.enemies) e.guard = null;
+    let guards = 0;
+    for (const c of this.crystals) {
+      if (!c.alive || guards >= 3) continue;
+      let best: Enemy | null = null, bestD = 25;
+      for (const e of this.enemies) {
+        if (!e.alive || e.guard || TRIANGLE_KINDS.includes(e.kind)) continue;
+        const d = Math.hypot(angleDiff(c.theta, e.theta) * RADIUS, c.y - e.y);
+        if (d < bestD) { best = e; bestD = d; }
+      }
+      if (best) { best.guard = c; guards++; }
+    }
   }
 
   /**
@@ -452,9 +490,12 @@ export class Game {
     const sp = TUNING.enemyBulletSpeed;
     switch (e.kind) {
       case 'skold': { // laser: två snabba, röda strålar mot spelaren
-        const len = Math.hypot(dx, dy) || 1;
         const speed = sp * 1.9;
-        this.spawnEnemyBullet('laser', e.theta, e.y, (dx / len) * speed, (dy / len) * speed, 1.6);
+        // siktar dit du är på väg: din fart under tiden skottet flyger (högst en sekund framåt)
+        const t = Math.min(1, Math.hypot(dx, dy) / speed);
+        const ax = dx + ship.velTheta * RADIUS * t, ay = dy + ship.velY * t;
+        const len = Math.hypot(ax, ay) || 1;
+        this.spawnEnemyBullet('laser', e.theta, e.y, (ax / len) * speed, (ay / len) * speed, 1.6);
         hooks.enemyShot('laser');
         if (e.burst <= 0) e.burst = 2;
         e.burst--;
@@ -493,7 +534,8 @@ export class Game {
     if (ahead < 5 || ahead > FIRE_RANGE * 1.5 || Math.abs(dy) > 3) { e.fireTimer = 0.12; e.burst = 0; return; } // väntar på ett läge
     const speed = TUNING.enemyBulletSpeed * 1.15;
     const flight = ahead / speed;
-    const vy = Math.max(-speed * 0.5, Math.min(speed * 0.5, dy / flight)); // siktar på spelarens höjd just nu
+    const lead = dy + this.ship.velY * Math.min(1, flight); // siktar på höjden du är på väg till
+    const vy = Math.max(-speed * 0.5, Math.min(speed * 0.5, lead / flight));
     this.spawnEnemyBullet('lang', e.theta, e.y, e.dir * speed, vy, 2.2);
     hooks.enemyShot('lang');
     e.fireTimer = this.nextInterval(e.kind); // ett skott i taget, så det går att hinna undan

@@ -186,6 +186,7 @@ describe('fiendeskott (spec 002)', () => {
   it('fatet släpper bara skott när spelaren är under', () => {
     const g = new Game(1, true), h = hooks();
     place(g, 'fat', 2, -4); // fatet är under spelaren
+    g.enemies[0].role = 1; // och har uppgiften att hålla sig under (annars flyger det upp och släpper därifrån)
     run(g, h, 1);
     expect(h.enemyShots).toBe(0);
   });

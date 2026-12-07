@@ -264,7 +264,7 @@ describe('kristaller och bossens ankomst', () => {
   it('kristaller nära skeppet dras mot det, långt bort ligger de kvar', () => {
     const g = new Game(0, true), h = mk();
     const c = g.crystals[0]; c.alive = true; c.life = 10; c.velTheta = 0; c.velY = 0;
-    c.theta = g.ship.theta + 3 / RADIUS; c.y = g.ship.y;
+    c.theta = g.ship.theta + 1.8 / RADIUS; c.y = g.ship.y;
     for (let i = 0; i < 120; i++) g.update(1 / 120, none, h);
     expect(g.crystalPoints).toBeGreaterThan(0);
   });
