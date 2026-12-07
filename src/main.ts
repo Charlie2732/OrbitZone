@@ -21,7 +21,7 @@ const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bi
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
-if (params.boss) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt med trippelskottet, för att testa
+if (params.boss) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
 
 const particles = new Particles();
@@ -63,7 +63,7 @@ const hooks: Hooks = {
     playExplosion();
   },
   crystal() { playPickup(); },
-  weapon(fills) { announce(fills === 1 ? 'NYTT VAPEN: TRIPPELSKOTT' : 'BOSSEN KOMMER'); playPickup(); },
+  weapon(fills) { announce(fills === 1 ? `TRIPPELSKOTT I ${TUNING.tripleTime} SEKUNDER` : 'BOSSEN KOMMER'); playPickup(); },
   bossBeam(phase) { playBossBeam(phase === 'fire'); },
   bossSpawned(b) {
     renderer.addTrauma(0.2);

@@ -19,7 +19,7 @@ bar.append(label, track);
 css(end, { position: 'fixed', inset: '0', zIndex: '20', display: 'none', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '18px', background: 'rgba(2,4,10,0.72)', color: '#fff', font: 'bold 40px monospace', letterSpacing: '6px', textAlign: 'center', textShadow: '0 0 14px #4de1ff' });
 
 const news = document.createElement('div');
-css(news, { position: 'fixed', top: '58px', left: '0', right: '0', zIndex: '6', pointerEvents: 'none', display: 'none', textAlign: 'center', font: 'bold 20px monospace', letterSpacing: '3px', color: '#fff', textShadow: '0 0 12px #4de1ff' });
+css(news, { position: 'fixed', top: '76px', left: '0', right: '0', zIndex: '6', pointerEvents: 'none', display: 'none', textAlign: 'center', font: 'bold 20px monospace', letterSpacing: '3px', color: '#fff', textShadow: '0 0 12px #4de1ff' });
 let newsTimer = 0;
 
 /** En kort rubrik under mätaren, till exempel när du får ett nytt vapen. */
@@ -30,6 +30,10 @@ export function announce(text: string): void {
   window.clearTimeout(newsTimer);
   newsTimer = window.setTimeout(() => { news.style.display = 'none'; }, 3000);
 }
+
+// Nedräkningen för trippelskottet, under kristallmätaren (nyhetsrubriken ligger under den).
+const count = document.createElement('div');
+css(count, { position: 'fixed', top: '50px', left: '0', right: '0', zIndex: '5', pointerEvents: 'none', display: 'none', textAlign: 'center', font: 'bold 16px monospace', letterSpacing: '3px', color: '#ffd27a', textShadow: '0 0 10px #ff8a20' });
 
 const memo: Record<string, string | number> = {};
 const set = (k: string, v: string | number, f: () => void) => { if (memo[k] !== v) { memo[k] = v; f(); } };
@@ -55,8 +59,10 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(lives, bar, end);
+  if (!bar.isConnected) document.body.append(lives, bar, count, end);
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
+  const left = game.state === 'play' && game.triple > 0 ? Math.ceil(game.triple) : 0;
+  set('triple', left, () => { count.textContent = `TRIPPELSKOTT ${left}`; count.style.display = left ? 'block' : 'none'; });
   const boss = game.boss;
   if (boss.active) {
     set('mode', 'boss', () => { track.style.borderColor = '#ff5a46'; track.style.boxShadow = '0 0 10px rgba(255,60,40,0.55)'; fill.style.background = 'linear-gradient(90deg,#ff2a1a,#ff7a3a)'; label.style.color = '#ffb0a0'; label.textContent = 'BOSS'; bar.style.display = 'block'; });

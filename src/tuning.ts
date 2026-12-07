@@ -31,6 +31,7 @@ export interface Tuning {
   bossDodge: number; // chans (0–1) att bossen väjer när ett av dina skott är på väg mot den
   crystalLife: number; // sekunder en kristall ligger kvar
   crystalMagnet: number; // inom så här långt drar skeppet kristallen till sig
+  tripleTime: number; // så många sekunder trippelskottet varar
   crystalValue: number; // poäng per kristall (1000 behövs för att möta bossen)
   crashMargin: number; // krashhöjd relativt stadens högsta punkt: lägre (mer negativt) = du kan dyka längre ner mellan husen
   enemyDodge: number; // chans (0–1) att en fiende väjer när ett av dina skott är på väg mot den. 0 = väjer aldrig
@@ -97,12 +98,13 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'enemySpeed', group: 'Fiende', label: 'Fart (enh/s)', min: 0, max: 60, step: 1, value: 3.5 },
   { key: 'crashMargin', group: 'Skepp', label: 'Krashhöjd (lägre = dyk djupare)', min: -2.5, max: 1, step: 0.1, value: -1.2 },
   { key: 'enemyDodge', group: 'Fiende', label: 'Väjer för skott (chans)', min: 0, max: 1, step: 0.05, value: 0.7 },
-  { key: 'bossHealth', group: 'Boss', label: 'Bossens liv', min: 10, max: 1000, step: 10, value: 250 },
+  { key: 'bossHealth', group: 'Boss', label: 'Bossens liv', min: 10, max: 1000, step: 10, value: 150 },
   { key: 'bossLaserEvery', group: 'Boss', label: 'Laser var (s)', min: 3, max: 30, step: 1, value: 10 },
   { key: 'bossRingEvery', group: 'Boss', label: 'Skottring var (s)', min: 2, max: 20, step: 1, value: 5 },
   { key: 'bossDodge', group: 'Boss', label: 'Bossen väjer (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'crystalLife', group: 'Boss', label: 'Kristallen ligger kvar (s)', min: 2, max: 20, step: 0.5, value: 4 },
   { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 2 },
+  { key: 'tripleTime', group: 'Skott', label: 'Trippelskottet varar (s)', min: 3, max: 60, step: 1, value: 15 },
   { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 50 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },

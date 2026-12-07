@@ -25,7 +25,7 @@ const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
 export const FILL_GOAL = 500; // så många kristallpoäng fyller mätaren en gång
-export const FILLS_TO_BOSS = 2; // 1:a fyllningen: trippelskott. 2:a: bossen kommer
+export const FILLS_TO_BOSS = 2; // 1:a fyllningen: trippelskott en stund (bana 1). 2:a: bossen kommer
 const SPREAD_VY = 7; // trippelskottets sidoskott: fart uppåt och nedåt
 const CRYSTAL_PICKUP = 1.4;
 export const MAX_CRYSTALS = 80;
@@ -124,8 +124,10 @@ export class Game {
   /** play = spelet pågår, over = alla liv slut, won = bossen besegrad (bana 2 finns inte än). */
   state: 'play' | 'over' | 'won' = 'play';
   crystalPoints = 0;
-  /** Antal fulla mätare. Vapnet behåller du även när du dör. */
+  /** Antal fulla mätare. */
   fills = 0;
+  /** Sekunder kvar av trippelskottet. Tiden står still medan du är död. */
+  triple = 0;
   bossDone = false;
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
@@ -146,7 +148,7 @@ export class Game {
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
     this.level = level;
-    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.crystalPoints = 0; this.bossDone = false;
+    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.triple = 0; this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
     for (const c of this.crystals) c.alive = false;
     this.reset();
@@ -311,6 +313,7 @@ export class Game {
         hooks.crystal?.(c);
         if (this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
           this.fills++;
+          if (this.fills === (this.level === 1 ? 1 : 2)) this.triple = TUNING.tripleTime; // bana 2: först efter andra rundan
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
           if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone) { this.startBoss(hooks); return; }
@@ -340,6 +343,7 @@ export class Game {
     this.time += dt;
     const ship = this.ship;
     if (ship.alive && ship.shield > 0) ship.shield -= dt;
+    if (ship.alive && this.triple > 0) this.triple -= dt;
 
     if (ship.alive) {
       stepShip(ship, input, dt);
@@ -587,8 +591,8 @@ export class Game {
   }
 
   private spawnBullet(): void {
-    // efter första fyllningen: tre skott i solfjäder
-    for (const vy of this.fills >= 1 ? [0, SPREAD_VY, -SPREAD_VY] : [0]) this.spawnOneBullet(vy);
+    // så länge trippelskottet varar: tre skott i solfjäder
+    for (const vy of this.triple > 0 ? [0, SPREAD_VY, -SPREAD_VY] : [0]) this.spawnOneBullet(vy);
   }
 
   private spawnOneBullet(vy: number): void {
