@@ -68,9 +68,9 @@ export interface TuningDef {
 
 export const TUNING_DEFS: TuningDef[] = [
   { key: 'shipSpeedAngular', group: 'Skepp', label: 'Fart runt (enh/s)', min: 4, max: 90, step: 1, value: 16 },
-  { key: 'shipSpeedVertical', group: 'Skepp', label: 'Fart upp/ner', min: 1, max: 20, step: 0.5, value: 9.5 },
-  { key: 'accelInertia', group: 'Skepp', label: 'Acceleration', min: 0.5, max: 30, step: 0.1, value: 5 },
-  { key: 'brakeInertia', group: 'Skepp', label: 'Inbromsning (lågt = glid)', min: 0.5, max: 30, step: 0.1, value: 2 },
+  { key: 'shipSpeedVertical', group: 'Skepp', label: 'Fart upp/ner', min: 1, max: 20, step: 0.5, value: 11.5 },
+  { key: 'accelInertia', group: 'Skepp', label: 'Acceleration', min: 0.5, max: 30, step: 0.1, value: 8 },
+  { key: 'brakeInertia', group: 'Skepp', label: 'Inbromsning (lågt = glid)', min: 0.5, max: 30, step: 0.1, value: 3.5 },
   { key: 'shipPitch', group: 'Skepp', label: 'Lutning nos (grader)', min: 0, max: 60, step: 1, value: 0 },
   { key: 'shipBank', group: 'Skepp', label: 'Rullning vingar (grader)', min: 0, max: 80, step: 1, value: 35 },
   { key: 'shipTiltSpeed', group: 'Skepp', label: 'Lutningshastighet', min: 2, max: 100, step: 1, value: 30 },
