@@ -109,6 +109,14 @@ export interface ShipDef {
   centre: number;
 }
 
+// Nosspetsen på skeppsmodellen (klinga.glb) ligger så här långt under mitten, som andel av längden (uppmätt på modellen).
+const NOSE_DROP = 0.133;
+
+/** Nosspetsen i kuber från skeppets läge: där skott och mynningsflamma kommer ut. `scale` = skeppets extra storlek. */
+export function nose(def: ShipDef, scale: number): { dx: number; dy: number } {
+  return { dx: def.centre + (def.length / 2) * scale, dy: -NOSE_DROP * def.length * scale };
+}
+
 function build(id: ShipId): ShipDef {
   const bp = BLUEPRINTS[id];
   const width = bp.layers[0][0].length;

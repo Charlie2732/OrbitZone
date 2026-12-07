@@ -76,7 +76,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'fireRate', group: 'Skott', label: 'Eldhastighet (/s)', min: 1, max: 40, step: 0.5, value: 6 },
   { key: 'bulletSpeed', group: 'Skott', label: 'Skotthastighet (enh/s)', min: 20, max: 200, step: 2, value: 45 },
   { key: 'bulletLife', group: 'Skott', label: 'Skottets livslängd (s)', min: 0.2, max: 3, step: 0.05, value: 0.6 },
-  { key: 'bulletTrail', group: 'Skott', label: 'Svans efter skott', min: 0, max: 1, step: 0.05, value: 0.1 },
+  { key: 'bulletTrail', group: 'Skott', label: 'Svans efter skott', min: 0, max: 1, step: 0.05, value: 0 },
   { key: 'explosionCubes', group: 'Explosion', label: 'Kuber per explosion', min: 0, max: 300, step: 1, value: 120 },
   { key: 'explosionSpeed', group: 'Explosion', label: 'Spridningsfart', min: 1, max: 40, step: 0.5, value: 10 },
   { key: 'explosionLife', group: 'Explosion', label: 'Livslängd (s)', min: 0.2, max: 4, step: 0.05, value: 1.2 },

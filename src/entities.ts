@@ -3,7 +3,7 @@
 import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
-import { getShip, DEFAULT_SHIP, type ShipDef } from './ships';
+import { getShip, DEFAULT_SHIP, type ShipDef, nose } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, type EnemyKind, type BulletKind } from './enemies';
 import { Boss, bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT } from './boss';
 
@@ -596,10 +596,10 @@ export class Game {
     if (!b) return;
     const s = this.ship;
     b.alive = true;
-    // Skottet startar vid G-kuben längst fram på skeppet.
-    b.theta = wrapAngle(s.theta + (s.facing * this.shipDef.muzzle.dx * modelUnit()) / RADIUS);
+    // Skottet startar vid skeppets nosspets.
+    const m = nose(this.shipDef, TUNING.shipScale);
+    b.theta = wrapAngle(s.theta + (s.facing * m.dx * modelUnit()) / RADIUS);
     // Nosen lutar med skeppet, så mynningen gör det också; skottet själv flyger rakt.
-    const m = this.shipDef.muzzle;
     b.y = s.y + (m.dx * Math.sin(s.pitch) + m.dy * Math.cos(s.pitch)) * modelUnit();
     b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
     b.velY = vy;

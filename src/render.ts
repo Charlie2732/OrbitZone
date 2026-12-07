@@ -12,7 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TUNING } from './tuning';
 import { bossShape, BEAM_LENGTH, BEAM_WARN, type Boss } from './boss';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
-import { BULLET_MODEL, type VoxelModel } from './voxels';
+import { type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
 import { makeDesert, type Desert } from './desert';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
@@ -498,9 +498,6 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
-    for (const b of game.bullets) {
-      if (b.alive) n = this.writeModel(n, BULLET_MODEL, b.theta, b.y, Math.sign(b.velTheta) || 1);
-    }
     let u = 0, t = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
@@ -586,6 +583,7 @@ export class Renderer {
     n = this.writeBalls(n, m, col, e);
     n = this.writeBeamFlare(n, m, col, e, game);
     this.updateBeam(game);
+    n = this.writeTracers(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     n = this.writeShield(n, m, col, e, game);
     this.debris.count = n;
@@ -602,6 +600,26 @@ export class Renderer {
     m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
     col[n * 3] = r; col[n * 3 + 1] = g; col[n * 3 + 2] = b;
     return n + 1;
+  }
+
+  /**
+   * Dina skott: ett lysande stråk med vit spets och orange svans. Svansen är aldrig längre än skottet har flugit,
+   * så stråket växer ut ur nosen i stället för att dyka upp framför den.
+   */
+  private writeTracers(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const PARTS = 12;
+    for (const b of game.bullets) {
+      if (!b.alive || n + PARTS + 1 > MAX_PARTICLES) continue;
+      const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
+      const length = Math.min(3.2, (TUNING.bulletLife - b.life) * speed + 0.2);
+      for (let i = PARTS - 1; i >= 0; i--) {
+        const f = i / PARTS, back = f * length;
+        const th = b.theta - ((vt / speed) * back) / RADIUS, y = b.y - (b.velY / speed) * back, k = 1 - f;
+        n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), (0.18 + 0.42 * k) * TUNING.modelScale, 2.4 * k + 0.4, 1.7 * k * k, 0.8 * k * k * k);
+      }
+      n = this.puff(n, m, col, e, RADIUS * Math.sin(b.theta), b.y, RADIUS * Math.cos(b.theta), 0.36 * TUNING.modelScale, 3, 2.9, 2.4);
+    }
+    return n;
   }
 
   /** Bossens skott: ett rött sken med het kärna. De är små i början och växer medan de flyger ut. */

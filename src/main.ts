@@ -13,7 +13,7 @@ import { startIntro, updateIntro, introVisible } from './studiointro';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
-import { getShip } from './ships';
+import { getShip, nose } from './ships';
 import { modelUnit, RADIUS, angleDiff } from './world';
 import { TUNING } from './tuning';
 
@@ -51,8 +51,8 @@ const hooks: Hooks = {
   shot() {
     playShot();
     // mynning och motor sitter på det lutande skeppet, så deras höjd följer lutningen
-    const noseY = (ship.muzzle.dx + 1) * modelUnit() * Math.sin(game.ship.pitch);
-    particles.emitMuzzle(ship, game.ship.theta, game.ship.y + noseY, game.ship.facing, quality.level);
+    const noseY = nose(ship, TUNING.shipScale).dx * modelUnit() * Math.sin(game.ship.pitch);
+    particles.emitMuzzle(ship, game.ship.theta, game.ship.y + noseY, game.ship.facing, game.ship.velTheta, quality.level);
   },
   enemyShot(kind) { playEnemyShot(kind); },
   enemyKilled(e) {

@@ -3,7 +3,7 @@
 import { TUNING } from './tuning';
 import { RADIUS, localToWorld, modelUnit, toWorld } from './world';
 import type { VoxelModel } from './voxels';
-import type { ShipDef } from './ships';
+import { nose, type ShipDef } from './ships';
 
 export const MAX_PARTICLES = 6000;
 const DRAG = 1.2;
@@ -117,16 +117,23 @@ export class Particles {
     );
   }
 
-  /** Gnistor vid mynningen när skeppet skjuter. */
-  emitMuzzle(ship: ShipDef, theta: number, y: number, facing: number, quality: number): void {
+  /**
+   * Mynningsflamma: en mycket kort, spetsig eldslåga rakt ut ur nosen (vit i roten, orange i spetsen),
+   * som följer med skeppet. Inga gnistor som sprätter åt sidorna.
+   */
+  emitMuzzle(ship: ShipDef, theta: number, y: number, facing: number, velTheta: number, quality: number): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    localToWorld(theta, y, facing, ship.muzzle.dx + 1, ship.muzzle.dy, 0, this.tmp, 0, modelUnit());
-    const fwd = facing * (6 + Math.random() * 6);
-    for (let i = 0; i < 4; i++) {
+    const along = velTheta * RADIUS;
+    const vx = Math.cos(theta) * along, vz = -Math.sin(theta) * along;
+    const flicker = 0.85 + Math.random() * 0.3;
+    const tip = nose(ship, TUNING.shipScale);
+    for (let i = 0; i < 5; i++) {
+      const f = i / 4; // 0 = vid mynningen, 1 = flammans spets
+      localToWorld(theta, y, facing, tip.dx + i * 0.9 * flicker, tip.dy, 0, this.tmp, 0, modelUnit());
       this.emit(
-        this.tmp[0], this.tmp[1], this.tmp[2],
-        Math.cos(theta) * fwd, (Math.random() - 0.5) * 8, -Math.sin(theta) * fwd,
-        3, 2.4, 0.9, 0.1 + Math.random() * 0.08, 0.7 + Math.random() * 0.6,
+        this.tmp[0], this.tmp[1], this.tmp[2], vx, 0, vz,
+        2.6 - f * 0.8, 2.2 - f * 1.5, 1.4 - f * 1.3,
+        0.055, (0.62 - f * 0.4) * flicker,
       );
     }
   }
