@@ -175,13 +175,22 @@ export class Renderer {
   }
 
   /** Halva synliga bågen runt kamerans mitt, i radianer (kameran står ett cylinderradie ut). */
-  get viewHalfArc(): number { return Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect * this.camDist / RADIUS); }
+  get viewHalfArc(): number {
+    // vinkeln θ där en punkt på banan hamnar vid skärmkanten: R·sinθ / (D − R·cosθ) = h
+    const h = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect, D = RADIUS + this.camDist;
+    const k = (h * D) / (RADIUS * Math.hypot(1, h));
+    return k < 1 ? Math.asin(k) - Math.atan(h) : Math.acos(RADIUS / D);
+  }
 
   /** Kamerans avstånd. På smala skärmar (mobil stående) backar kameran så att man ser lika mycket i sidled som på en bred skärm. */
   private get camDist(): number {
-    const back = Math.min(3.2, Math.max(1, TUNING.camMinAspect / this.camera.aspect));
+    // Avståndet räknas ut så att lika stor del av banan syns på alla skärmformat.
+    const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const arc = THREE.MathUtils.degToRad(TUNING.camArc);
+    const byArc = RADIUS * Math.cos(arc) + (RADIUS * Math.sin(arc)) / (tanV * this.camera.aspect) - RADIUS;
+    const byHeight = (HEIGHT * 0.34) / tanV; // men aldrig så nära att för lite av höjden syns
     const phone = IS_MOBILE && this.camera.aspect >= 1.3 ? TUNING.camMobile : 1; // bara liggande telefon
-    return TUNING.camDistance * back * phone;
+    return Math.max(byArc, byHeight) * phone;
   }
 
   /** Ljusblixt från en explosion vid (theta,y). Summeras och kapas så kedjor inte bränner ut bilden. */
@@ -333,7 +342,7 @@ export class Renderer {
    */
   private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number): void {
     const m = this.tris!.instanceMatrix.array as Float32Array;
-    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE; // samma diameter som UFO:t
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // samma diameter som UFO:t
     const ease = 1 - Math.exp(-5 * dt);
     // nosen pekar dit fienden verkar röra sig på skärmen: egen fart minus kamerans, annars ser den ut att flyga baklänges
     const relTheta = en.velTheta - this.camVelTheta, relY = en.velY - this.camVelY;
@@ -366,7 +375,7 @@ export class Renderer {
   /** En UFO: upprätt på sin plats på cylindern, snurrar långsamt runt sin egen lodräta axel (olika fas per fiende). */
   private writeUfo(i: number, theta: number, y: number, id: number): void {
     const m = this.ufos!.instanceMatrix.array as Float32Array;
-    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE; // diametern, ungefär som voxelfatet
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // diametern, ungefär som voxelfatet
     const a = this.time * 0.6 + id * 1.9;
     const ca = Math.cos(a) * k, sa = Math.sin(a) * k;
     const o = i * 16;
@@ -406,7 +415,7 @@ export class Renderer {
       0, 0, 0, 1,
     );
     // större än fienderna, och något större när kameran backat ut på en smal skärm (men bara roten ur, annars blir det för stort)
-    const k = (modelUnit() / this.shipMeshUnit) * TUNING.shipScale * Math.sqrt(this.camDist / TUNING.camDistance);
+    const k = (modelUnit() / this.shipMeshUnit) * TUNING.shipScale;
     this.setShipLift(TUNING.shipLift);
     g.matrix.scale(new THREE.Vector3(k, k, k));
     g.matrixWorldNeedsUpdate = true;
@@ -474,7 +483,7 @@ export class Renderer {
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       if (this.ufos && !TRIANGLE_KINDS.includes(en.kind)) { this.writeUfo(u++, en.theta, en.y, e); continue; }
       const model = getEnemyModel(en.kind);
-      if (n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing, 1, ENEMY_SIZE);
+      if (n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing, 1, ENEMY_SIZE * TUNING.enemyScale);
     }
     if (this.ufos) { this.ufos.count = u; this.ufos.instanceMatrix.needsUpdate = true; }
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
@@ -680,7 +689,7 @@ export class Renderer {
     if (!ship.alive || ship.shield <= 0 || n + 26 > MAX_PARTICLES) return n;
     if (ship.shield < 2 && Math.floor(this.time * 8) % 2 === 0) return n;
     const x = RADIUS * Math.sin(ship.theta), z = RADIUS * Math.cos(ship.theta);
-    const R = 1.9 * TUNING.shipScale * 0.8;
+    const R = 2.3 * TUNING.shipScale;
     n = this.puff(n, m, col, e, x, ship.y, z, R * 1.7, 0.05, 0.25, 0.4); // mjukt sken över hela skölden
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2 + this.time * 0.8;
@@ -719,9 +728,9 @@ export class Renderer {
 
   private updateCamera(dt: number, shipTheta: number, shipVel: number, shipY: number): void {
     // Kameran släpar efter skeppet och tittar lite framåt, vilket ger känsla av fart.
-    const target = shipTheta + shipVel * 0.12;
+    const target = shipTheta + shipVel * TUNING.camLead; // lite före skeppet i flygriktningen
     const oldTheta = this.camTheta;
-    this.camTheta = wrapAngle(this.camTheta + angleDiff(target, this.camTheta) * (1 - Math.exp(-5 * dt)));
+    this.camTheta = wrapAngle(this.camTheta + angleDiff(target, this.camTheta) * (1 - Math.exp(-TUNING.camFollow * dt)));
     if (dt > 0) this.camVelTheta += (angleDiff(this.camTheta, oldTheta) / dt - this.camVelTheta) * (1 - Math.exp(-8 * dt));
     const s = Math.sin(this.camTheta), c = Math.cos(this.camTheta);
     if (this.camera.fov !== TUNING.camFov) {
@@ -729,18 +738,21 @@ export class Renderer {
       this.camera.updateProjectionMatrix();
     }
     const dist = RADIUS + this.camDist;
-    const back = this.camDist / TUNING.camDistance;
+    const back = this.camDist / 28;
     const fog = this.scene.fog as THREE.Fog;
     fog.near = 32 * back; fog.far = 150 * back; // dimman följer med, så banan inte försvinner
     // Kameran står utanför cylindern och följer skeppets höjd, och tittar rakt in mot banan (aldrig uppifrån).
-    const wantY = HEIGHT / 2 + (shipY - HEIGHT / 2) * TUNING.camFollowY + TUNING.camHeight;
+    // Ryms inte hela höjden (bred, låg skärm som en liggande telefon) följer kameran skeppet så mycket som behövs.
+    const halfSeen = this.camDist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const follow = Math.max(TUNING.camFollowY, Math.min(1, Math.max(0, 1 - (halfSeen - 1.2) / 8)));
+    const wantY = HEIGHT / 2 + (shipY - HEIGHT / 2) * follow + TUNING.camHeight;
     const oldY = this.camY;
     this.camY += (wantY - this.camY) * (1 - Math.exp(-4 * dt));
     if (dt > 0) this.camVelY += ((this.camY - oldY) / dt - this.camVelY) * (1 - Math.exp(-8 * dt));
     this.camera.position.set(dist * s, this.camY, dist * c);
 
     this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt);
-    const amp = this.trauma * this.trauma * TUNING.shakeStrength;
+    const amp = this.trauma * this.trauma * TUNING.shakeStrength * (this.camDist / 30); // närmare kamera: mindre utslag, så skakningen känns lika
     const t = this.time;
     const nx = (Math.sin(t * 47.1) + Math.sin(t * 23.7 + 1.3)) * 0.5;
     const ny = (Math.sin(t * 41.3 + 2.1) + Math.sin(t * 19.9)) * 0.5;

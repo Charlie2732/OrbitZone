@@ -19,6 +19,8 @@ const Y_MIN = TERRAIN_TOP + 0.8; // ovanför stadens tak
 const Y_MAX = HEIGHT - 1;
 const Y_FLOOR = 0.5; // absolut lägsta höjd (golvet under krashgränsen, så att höjden aldrig blir negativ)
 const crashY = (): number => Math.max(Y_FLOOR + 0.1, TERRAIN_TOP + TUNING.crashMargin); // flyger skeppet så lågt har det nuddat husen och exploderar
+/** Fiendernas träffyta växer med deras storlek, men bara hälften så mycket (så det går att slinka förbi). */
+const enemyHit = (): number => (1 + TUNING.enemyScale) / 2;
 const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
@@ -412,7 +414,7 @@ export class Game {
     if (e.dodgeTime > 0) e.dodgeTime -= dt;
     if (e.dodgeRest > 0) { e.dodgeRest -= dt; return; }
     if (TUNING.enemyDodge <= 0 || e.dodgeTime > 0) return;
-    const hit = (ENEMY_DEFS[e.kind].radius + BULLET_R) * TUNING.modelScale;
+    const hit = (ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * TUNING.modelScale;
     for (const b of this.bullets) {
       if (!b.alive) continue;
       const ahead = angleDiff(e.theta, b.theta) * RADIUS * Math.sign(b.velTheta); // åt skottets håll: positivt = fienden ligger framför det
@@ -552,7 +554,7 @@ export class Game {
         if (!e.alive) continue;
         const dx = angleDiff(b.theta, e.theta) * RADIUS;
         const dy = b.y - e.y;
-        if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius + BULLET_R) * sc) ** 2) {
+        if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
           b.alive = false;
           this.killEnemy(e, hooks);
           break;
@@ -569,7 +571,7 @@ export class Game {
       if (!e.alive) continue;
       const dx = angleDiff(ship.theta, e.theta) * RADIUS;
       const dy = ship.y - e.y;
-      if (dx * dx + dy * dy >= ((ENEMY_DEFS[e.kind].radius + SHIP_R) * sc) ** 2) continue;
+      if (dx * dx + dy * dy >= ((ENEMY_DEFS[e.kind].radius * enemyHit() + SHIP_R) * sc) ** 2) continue;
       if (this.invincible) {
         this.killEnemy(e, hooks);
       } else {

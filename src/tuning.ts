@@ -41,8 +41,10 @@ export interface Tuning {
   enemyBulletSpeed: number; // grundfart för fiendeskott (enheter/s)
   musicVolume: number; // 0 = ingen musik
   camMobile: number; // telefon liggande: kamerans avstånd gånger det här (lägre = närmare, cylindern och allt i den blir större, men du ser mindre åt sidorna)
-  camMinAspect: number; // smala skärmar (mobil stående): kameran backar så att bilden är minst så här bred jämfört med hög
-  camDistance: number; // kamerans avstånd från banan
+  camArc: number; // hur stor del av banan som syns: halva bågen i grader (45 = en fjärdedel av omkretsen). Lägre = närmare
+  camLead: number; // kameran siktar så här många sekunder före skeppet i flygriktningen
+  camFollow: number; // hur snabbt kameran hinner ikapp (högt = stel, lågt = mjuk)
+  enemyScale: number; // fiendernas storlek
   camHeight: number; // kamerans höjd över skeppets nivå (0 = i skeppets höjd, tittar rakt fram)
   camFollowY: number; // hur mycket kameran följer skeppet upp och ner (0 = fast i banans mitt, 1 = alltid i skeppets höjd)
   camFov: number; // synfält i grader
@@ -100,13 +102,15 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 50 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
-  { key: 'camMobile', group: 'Kamera', label: 'Närmare på telefon (x)', min: 0.6, max: 1.2, step: 0.01, value: 0.9 },
-  { key: 'camMinAspect', group: 'Kamera', label: 'Min. bildformat (mobil)', min: 0.6, max: 3, step: 0.05, value: 2.2 },
-  { key: 'camDistance', group: 'Kamera', label: 'Avstånd', min: 12, max: 80, step: 0.5, value: 28 },
+  { key: 'camMobile', group: 'Kamera', label: 'Närmare på telefon (x)', min: 0.6, max: 1.2, step: 0.01, value: 1 },
+  { key: 'camArc', group: 'Kamera', label: 'Synlig båge (halv, grader)', min: 20, max: 60, step: 1, value: 38 },
+  { key: 'camLead', group: 'Kamera', label: 'Framförhållning (s)', min: 0, max: 1.2, step: 0.05, value: 0.5 },
+  { key: 'camFollow', group: 'Kamera', label: 'Följsamhet', min: 1, max: 15, step: 0.5, value: 5 },
+  { key: 'enemyScale', group: 'Kamera', label: 'Storlek fiender', min: 0.8, max: 2, step: 0.05, value: 1.35 },
   { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 0 },
   { key: 'camFollowY', group: 'Kamera', label: 'Följ skeppet i höjd', min: 0, max: 1, step: 0.05, value: 0 },
-  { key: 'camFov', group: 'Kamera', label: 'Synfält (grader)', min: 20, max: 90, step: 1, value: 45 },
-  { key: 'shipScale', group: 'Kamera', label: 'Storlek ditt skepp', min: 0.6, max: 4, step: 0.05, value: 1.2 },
+  { key: 'camFov', group: 'Kamera', label: 'Synfält (grader)', min: 20, max: 90, step: 1, value: 50 },
+  { key: 'shipScale', group: 'Kamera', label: 'Storlek ditt skepp', min: 0.6, max: 4, step: 0.05, value: 1 },
   { key: 'shipLift', group: 'Grafik', label: 'Skeppets ljushet', min: 0, max: 1.5, step: 0.05, value: 0.6 },
   { key: 'modelScale', group: 'Kamera', label: 'Storlek skepp/fiender', min: 0.4, max: 3, step: 0.05, value: 1.2 },
 ];
