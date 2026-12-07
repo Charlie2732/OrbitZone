@@ -19,6 +19,24 @@ export function initAudio(): void {
 }
 
 /** Bossens laser: varning (stigande ton) eller själva strålen (djup och lång). */
+/** Revan öppnas: ett djupt muller som stiger. */
+export function playRift(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  for (const [type, f0, f1, vol] of [['sawtooth', 32, 95, 0.2], ['sine', 48, 140, 0.25], ['triangle', 220, 900, 0.04]] as const) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + 3.4);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 2.6);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 3.6);
+    o.connect(g).connect(master);
+    o.start(t); o.stop(t + 3.65);
+  }
+}
+
 export function playBossBeam(fire: boolean): void {
   if (!ctx) return;
   const t = ctx.currentTime;

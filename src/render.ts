@@ -10,7 +10,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TUNING } from './tuning';
-import { bossShape, BEAM_LENGTH, BEAM_WARN, type Boss } from './boss';
+import { bossShape, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, type Boss } from './boss';
+import { makeRift } from './rift';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
@@ -96,7 +97,7 @@ export class Renderer {
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop];
-    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh);
+    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera);
@@ -297,12 +298,19 @@ export class Renderer {
   private placeBoss(boss: Boss, shipTheta: number): void {
     const g = this.bossMesh;
     if (!g) return;
-    g.visible = boss.active;
-    if (!boss.active) return;
+    // Ut ur revan: först en mörk, liten gestalt långt inne, sedan glider den fram i full storlek.
+    const p = 1 - boss.enter / ENTER_TIME;
+    const t = Math.min(1, Math.max(0, (p - 0.45) / 0.55));
+    const out = t * t * (3 - 2 * t);
+    g.visible = boss.active && out > 0;
+    if (!g.visible) return;
     const size = bossShape().size;
     const theta = boss.theta, y = boss.y;
-    const rr = RADIUS; // samma plan som ditt skepp: framför linjerna, med dem i bakgrunden
-    g.position.set(rr * Math.sin(theta), y, rr * Math.cos(theta));
+    // samma plan som ditt skepp: framför linjerna, med dem i bakgrunden
+    g.position.set(RADIUS * Math.sin(theta), y, RADIUS * Math.cos(theta));
+    // under entrén kommer den bakifrån längs siktlinjen, så att den hela tiden sitter mitt i revan
+    const away = g.position.distanceTo(this.camera.position);
+    g.position.sub(this.camera.position).multiplyScalar((away + (1 - out) * 9) / away).add(this.camera.position);
     // Ögat ska möta skeppets nos: du skjuter längs banan, så bossen vrids mot dig (åt det håll du är) men så att ögat ändå syns.
     const cam = this.camera.position;
     const camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z); // rakt mot kameran
@@ -312,8 +320,8 @@ export class Renderer {
     this.bossYaw += wrapAngle(want - this.bossYaw) * 0.08; // vrider sig mjukt när du flyger förbi
     g.rotation.y = this.bossYaw;
     const blink = boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0; // blinkar vid träff
-    for (const mm of this.bossMats) mm.emissiveIntensity = blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5; // arg boss pulserar
-    g.scale.setScalar(size / 1.9);
+    for (const mm of this.bossMats) mm.emissiveIntensity = boss.enter > 0 ? 0.04 + 0.46 * out * out : blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5; // arg boss pulserar
+    g.scale.setScalar((size / 1.9) * (0.2 + 0.8 * out));
   }
 
   private loadUfo(): void {
@@ -462,6 +470,7 @@ export class Renderer {
   private gemDummy = new THREE.Object3D();
   private shield = makeShieldMesh();
   private shock = makeShockwave(RADIUS + 0.6);
+  private rift = makeRift();
   private space: THREE.Object3D[] = []; // stjärnor, golvglöd och nebulosa: bara på bana 1
   private ambient!: THREE.AmbientLight;
   private sun!: THREE.DirectionalLight;
@@ -532,6 +541,7 @@ export class Renderer {
     this.writeDebris(particles, game);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
     this.placeBoss(game.boss, ship.theta);
+    this.rift.update(game.boss, this.camera, this.time);
     if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 

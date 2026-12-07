@@ -5,7 +5,7 @@ import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
-import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift } from './audio';
 import { updateHud, announce, padMenu } from './hud';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
@@ -71,8 +71,9 @@ const hooks: Hooks = {
   crystal() { playPickup(); },
   weapon(fills) { announce(fills === 1 ? `TRIPPELSKOTT I ${TUNING.tripleTime} SEKUNDER` : 'BOSSEN KOMMER'); playPickup(); },
   bossBeam(phase) { playBossBeam(phase === 'fire'); },
-  bossSpawned(b) {
-    renderer.addTrauma(0.2);
+  bossSpawned() { playRift(); },
+  bossArrived(b) {
+    renderer.addTrauma(0.25);
     playExplosion(true);
     renderer.addExplosionLight(b.theta, b.y, 14);
   },

@@ -8,6 +8,8 @@ export class Boss {
   y = HEIGHT * 0.58;
   hp = 1; maxHp = 1;
   flash = 0; // sekunder kvar av träffblinkningen
+  /** Sekunder kvar av entrén ur revan. Under tiden kan bossen varken skada eller skadas. */
+  enter = 0;
   /** Attacker: tid till nästa skottring och nästa laser, och laserns läge. */
   ringTimer = 3; laserTimer = 6;
   beam: 'off' | 'warn' | 'fire' = 'off';
@@ -19,6 +21,8 @@ export class Boss {
   /** Under halva livet blir bossen arg: den rör sig och attackerar fortare. */
   get rage(): boolean { return this.active && this.hp < this.maxHp * 0.5; }
 }
+
+export const ENTER_TIME = 3.5; // varning, revan öppnas, bossen glider ut
 
 /** Laserstrålens längd, tjocklek (halva) och tider i sekunder. */
 export const BEAM_LENGTH = 30; // kort nog att inte kröka sig långt runt cylindern

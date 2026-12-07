@@ -21,7 +21,7 @@ describe('bomben', () => {
   });
   it('tar en tiondel av bossens liv, en gång', () => {
     const g = new Game(0, true);
-    g.startBoss();
+    g.startBoss(); g.boss.enter = 0;
     run(g, true);
     expect(g.boss.hp).toBeCloseTo(g.boss.maxHp * 0.9);
   });

@@ -5,7 +5,7 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, type EnemyKind, type BulletKind } from './enemies';
-import { Boss, bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT } from './boss';
+import { Boss, bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
 export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean }
@@ -85,6 +85,7 @@ export interface Hooks {
   /** Valfria: kristall upplockad, bossen dyker upp/träffas/dör, spelet slut. */
   crystal?(c: Crystal): void;
   bossSpawned?(b: Boss): void;
+  bossArrived?(b: Boss): void;
   bossHit?(eye: boolean, b: Boss): void;
   bossBeam?(phase: 'warn' | 'fire'): void;
   bossDied?(b: Boss): void;
@@ -337,13 +338,12 @@ export class Game {
     }
   }
 
-  /** Bossen dyker upp: alla andra fiender, deras skott och kristallerna försvinner, och du möter bara bossen. */
+  /** Bossen är på väg: skott och kristaller försvinner, fienderna flyr, och sedan möter du bara bossen. */
   startBoss(hooks?: Hooks): void {
-    for (const e of this.enemies) e.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     for (const c of this.crystals) c.alive = false;
     const b = this.boss;
-    b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0;
+    b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0; b.enter = ENTER_TIME;
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
@@ -419,7 +419,11 @@ export class Game {
       let wantY: number;
       // Fiender som kommer bakifrån (bakom skeppet, sett från dit det tittar) rör sig snabbare än de som kommer framifrån.
       const behind = ship.alive && angleDiff(e.theta, ship.theta) * ship.facing < 0 ? TUNING.enemyBehindMul : 1;
-      if (TRIANGLE_KINDS.includes(e.kind)) {
+      const fleeing = this.boss.enter > 0;
+      if (fleeing) { // bossen är på väg: bort härifrån, åt det håll de redan är
+        wantTheta = ((angleDiff(e.theta, ship.theta) >= 0 ? 1 : -1) * 26) / RADIUS;
+        wantY = (Y_MAX - e.y) * 0.5;
+      } else if (TRIANGLE_KINDS.includes(e.kind)) {
         // Trianglar gör anfall: de flyger rakt mot spelaren, siktar in sig på spelarens höjd, skjuter rakt fram,
         // flyger förbi och vänder utom bild för nästa anfall. De vänder aldrig synligt.
         e.flipTimer -= dt;
@@ -459,7 +463,7 @@ export class Game {
         wantY = 0;
       }
       wantY += Math.sin(this.time * 1.7 + e.phase) * 2;
-      this.dodge(e, dt);
+      if (!fleeing) this.dodge(e, dt);
       e.velTheta = approach(e.velTheta, wantTheta, 3, dt);
       // Under väjningen följer farten en mjuk klockkurva (noll i början och slutet), så rörelsen ser ut som ett styrt undanglid.
       e.velY = e.dodgeTime > 0
@@ -467,7 +471,7 @@ export class Game {
         : approach(e.velY, wantY, 3, dt);
       e.theta = wrapAngle(e.theta + e.velTheta * dt);
       e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
-      if (ship.alive) {
+      if (ship.alive && !fleeing) {
         e.facing = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1; // vänder sig mot spelaren
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) this.fireEnemy(e, hooks);
@@ -482,7 +486,14 @@ export class Game {
       if (b.life <= 0 || b.y < Y_MIN - 0.5 || b.y > HEIGHT + 1) b.alive = false;
     }
 
-    if (this.boss.active) {
+    if (this.boss.active && this.boss.enter > 0) {
+      this.boss.enter -= dt;
+      if (this.boss.enter <= 0) {
+        this.boss.enter = 0;
+        for (const e of this.enemies) e.alive = false;
+        hooks.bossArrived?.(this.boss);
+      }
+    } else if (this.boss.active) {
       const bs = this.boss;
       this.moveBoss(dt);
       bs.flash = Math.max(0, bs.flash - dt);
@@ -616,7 +627,7 @@ export class Game {
 
   private damageBoss(amount: number, strong: boolean, hooks: Hooks): void {
     const boss = this.boss;
-    if (!boss.active) return;
+    if (!boss.active || boss.enter > 0) return;
     boss.hp -= amount;
     boss.flash = 0.12;
     hooks.bossHit?.(strong, boss);
@@ -652,6 +663,7 @@ export class Game {
   private hitBoss(hooks: Hooks): void {
     const boss = this.boss, sh = bossShape();
     const dir = angleDiff(this.ship.theta, boss.theta) >= 0 ? 1 : -1; // ögat sitter på sidan mot skeppet
+    if (boss.enter > 0) return; // skotten går rakt igenom tills den är framme
     for (const b of this.bullets) {
       if (!b.alive || !boss.active) continue;
       const dx = angleDiff(b.theta, boss.theta) * RADIUS, dy = b.y - boss.y;
@@ -681,6 +693,7 @@ export class Game {
       }
     }
     if (!ship.alive || ship.shield > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
+    if (this.boss.enter > 0) return; // under entrén skadar ingenting
     if (this.boss.active && !this.invincible) { // flyger du in i bossen exploderar du
       const sh = bossShape();
       const bx = angleDiff(ship.theta, this.boss.theta) * RADIUS, by = ship.y - this.boss.y;
