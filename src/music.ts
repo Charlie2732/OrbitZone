@@ -31,7 +31,8 @@ export function startMusic(): void {
   setInterval(() => {
     if (!track || !playing) return;
     const target = muted ? 0 : TUNING.musicVolume;
-    track.volume += (target - track.volume) * 0.15; // mjuk volymändring, inga klick
+    const step = Math.max(0.01, TUNING.musicVolume) / 20; // 20 steg à 50 ms: låten tonas in på en sekund
+    track.volume = target > track.volume ? Math.min(target, track.volume + step) : Math.max(target, track.volume - step);
   }, 50);
   document.addEventListener('visibilitychange', () => {
     if (!track || !playing) return;
@@ -44,6 +45,7 @@ export function setMusicLevel(level: number): void {
   if (level === song) return;
   song = level;
   if (!track) return;
+  track.volume = 0; // den nya låten tonas också in
   track.src = url(song);
   if (playing) void track.play().catch(() => { playing = false; });
 }
