@@ -15,6 +15,7 @@ import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from '.
 import { type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
 import { makeCrystalMesh } from './crystal';
+import { makeShieldMesh } from './shield';
 import { makeDesert, type Desert } from './desert';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
@@ -94,7 +95,7 @@ export class Renderer {
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop];
-    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems);
+    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera);
@@ -458,6 +459,7 @@ export class Renderer {
   private desert: Desert | null = null;
   private gems = makeCrystalMesh(80);
   private gemDummy = new THREE.Object3D();
+  private shield = makeShieldMesh();
   private space: THREE.Object3D[] = []; // stjärnor, golvglöd och nebulosa: bara på bana 1
   private ambient!: THREE.AmbientLight;
   private sun!: THREE.DirectionalLight;
@@ -590,7 +592,7 @@ export class Renderer {
     n = this.writeBlinker(n, m, col, e, game);
     n = this.writeTracers(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
-    n = this.writeShield(n, m, col, e, game);
+    this.placeShield(game);
     this.debris.count = n;
     this.debris.instanceMatrix.needsUpdate = true;
     this.debris.instanceColor!.needsUpdate = true;
@@ -758,20 +760,16 @@ export class Renderer {
     return n;
   }
 
-  /** Skölden efter att du dykt upp: en ring av sken runt skeppet som blinkar de sista två sekunderna. */
-  private writeShield(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
-    const ship = game.ship;
-    if (!ship.alive || ship.shield <= 0 || n + 26 > MAX_PARTICLES) return n;
-    if (ship.shield < 2 && Math.floor(this.time * 8) % 2 === 0) return n;
-    const x = RADIUS * Math.sin(ship.theta), z = RADIUS * Math.cos(ship.theta);
-    const R = 2.3 * TUNING.shipScale;
-    n = this.puff(n, m, col, e, x, ship.y, z, R * 1.7, 0.05, 0.25, 0.4); // mjukt sken över hela skölden
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2 + this.time * 0.8;
-      const cx = Math.cos(a) * R, cy = Math.sin(a) * R;
-      n = this.puff(n, m, col, e, x + e[0] * cx + e[4] * cy, ship.y + e[1] * cx + e[5] * cy, z + e[2] * cx + e[6] * cy, 0.42, 0.3, 1.4, 2.0);
-    }
-    return n;
+  /** Skölden efter att du dykt upp: en bubbla runt skeppet, lite avlång som planet. Blinkar de sista två sekunderna. */
+  private placeShield(game: Game): void {
+    const ship = game.ship, sh = this.shield;
+    sh.visible = ship.alive && ship.shield > 0 && !(ship.shield < 2 && Math.floor(this.time * 8) % 2 === 0);
+    if (!sh.visible) return;
+    const R = 2.2 * TUNING.shipScale;
+    sh.position.set(RADIUS * Math.sin(ship.theta), ship.y, RADIUS * Math.cos(ship.theta));
+    sh.rotation.y = ship.theta;
+    sh.scale.set(R * 1.15, R * 0.7, R * 0.7);
+    sh.material.uniforms.uTime.value = this.time;
   }
 
   /** Laserstrålar: en rad röda glödpuffar bakåt längs färdriktningen, vitrosa i spetsen och allt rödare och mindre bakåt. */
