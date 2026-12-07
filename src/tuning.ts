@@ -112,7 +112,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'camArc', group: 'Kamera', label: 'Synlig båge (halv, grader)', min: 20, max: 60, step: 1, value: 38 },
   { key: 'camLead', group: 'Kamera', label: 'Framförhållning (s)', min: 0, max: 1.2, step: 0.05, value: 0.5 },
   { key: 'camFollow', group: 'Kamera', label: 'Följsamhet', min: 1, max: 15, step: 0.5, value: 5 },
-  { key: 'enemyScale', group: 'Kamera', label: 'Storlek fiender', min: 0.8, max: 2, step: 0.05, value: 1.35 },
+  { key: 'enemyScale', group: 'Kamera', label: 'Storlek fiender', min: 0.8, max: 2, step: 0.05, value: 1.15 },
   { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 0 },
   { key: 'camFollowY', group: 'Kamera', label: 'Följ skeppet i höjd', min: 0, max: 1, step: 0.05, value: 0 },
   { key: 'camFov', group: 'Kamera', label: 'Synfält (grader)', min: 20, max: 90, step: 1, value: 50 },

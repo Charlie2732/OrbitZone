@@ -20,7 +20,7 @@ const Y_MAX = HEIGHT - 1;
 const Y_FLOOR = 0.5; // absolut lägsta höjd (golvet under krashgränsen, så att höjden aldrig blir negativ)
 const crashY = (): number => Math.max(Y_FLOOR + 0.1, TERRAIN_TOP + TUNING.crashMargin); // flyger skeppet så lågt har det nuddat husen och exploderar
 /** Fiendernas träffyta växer med deras storlek, men bara hälften så mycket (så det går att slinka förbi). */
-const enemyHit = (): number => ((1 + TUNING.enemyScale) / 2) * 0.75; // träffytan är mindre än fienden ser ut: man måste sikta
+const enemyHit = (): number => ((1 + TUNING.enemyScale) / 2) * 0.82; // träffytan är mindre än fienden ser ut: man måste sikta
 const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
