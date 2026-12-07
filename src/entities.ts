@@ -270,7 +270,11 @@ export class Game {
       // En rund ring som förut (skotten vidgas lika åt alla håll), men ringens mitt skjuts mot dit du är just nu.
       const sp = TUNING.enemyBulletSpeed;
       const dx = angleDiff(ship.theta, b.theta) * RADIUS, dy = ship.y - b.y, len = Math.hypot(dx, dy) || 1;
-      const bx = (dx / len) * sp * 0.7, by = (dy / len) * sp * 0.7; // ringens mitt färdas mot dig
+      // Ringens mitt färdas mot dig, fortare än ringen vidgas (så ingen kula går bakåt), och får med sig bossens egen fart
+      // framåt, annars flyger bossen förbi sina skott när den jagar dig.
+      const chase = Math.max(0, (b.velT * dx + b.velY * dy) / len);
+      const forward = sp * 0.9 + chase;
+      const bx = (dx / len) * forward, by = (dy / len) * forward;
       const a0 = Math.random() * Math.PI * 2, spread = sp * 0.8; // ringens vidgning, som innan
       const eyeTheta = wrapAngle(b.theta + (dir * sh.eyeDx) / RADIUS), eyeY = b.y + sh.eyeDy;
       // de första platserna lämnas tomma: en lucka att slinka igenom, på en ny plats varje gång

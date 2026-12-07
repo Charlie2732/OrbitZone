@@ -95,6 +95,14 @@ describe('bossens attacker', () => {
     for (let i = 0; i < 120 * 25; i++) { g.update(1 / 120, none, h); expect(g.boss.beam).toBe('off'); }
   });
   const run = (g: Game, h: Hooks, secs: number) => { for (let i = 0; i < secs * 120; i++) g.update(1 / 120, none, h); };
+  it('alla kulor går framåt, och fortare än bossen när den jagar dig', () => {
+    const g = new Game(0, true), h = mk();
+    g.startBoss(h); g.boss.enter = 0; g.boss.ringTimer = 0.001;
+    g.ship.theta = g.boss.theta + 1.5; g.ship.y = g.boss.y; g.boss.velT = 11;
+    g.update(1 / 120, none, h);
+    const ring = g.enemyBullets.filter((b) => b.alive && b.kind === 'boll');
+    expect(Math.min(...ring.map((b) => b.velTheta * RADIUS))).toBeGreaterThan(g.boss.velT * 0.9);
+  });
   it('ringen har en lucka att slinka igenom', () => {
     const g = new Game(0, true), h = mk();
     g.startBoss(h); g.boss.enter = 0; g.boss.ringTimer = 0.001;
@@ -109,7 +117,7 @@ describe('bossens attacker', () => {
     run(g, h, 3.2); // första ringen efter 3 s
     const ring = g.enemyBullets.filter((b) => b.alive && b.kind === 'boll');
     expect(ring.length).toBe(18);
-    expect(new Set(ring.map((b) => Math.round(Math.atan2(b.velY, b.velTheta * RADIUS) * 10))).size).toBeGreaterThan(8); // en ring: spridda riktningar
+    expect(new Set(ring.map((b) => Math.round(Math.atan2(b.velY, b.velTheta * RADIUS) * 10))).size).toBeGreaterThan(6); // en ring: spridda riktningar (alla framåt, så smalare kon)
     expect(ring[0].age).toBeLessThan(0.3);
     run(g, h, 3.8); // de första skotten har flugit i 4 s och är större
     expect(g.enemyBullets.filter((b) => b.alive && b.kind === 'boll' && b.age > 1.5).length).toBeGreaterThan(0); // de som flyger sidledes finns kvar
