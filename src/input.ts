@@ -27,7 +27,21 @@ const GAME_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB',
 ]);
 
+/**
+ * Safari på iPhone bryr sig inte om att sidan förbjuder zoom: snabba tryck och två fingrar zoomar ändå.
+ * Därför stoppar vi webbläsarens egna gester. Riktiga knappar och justeringspanelen får vara som vanligt.
+ */
+function blockZoom(): void {
+  const stop = (e: Event) => {
+    if (!(e.target as Element).closest?.('button, .lil-gui') && e.cancelable) e.preventDefault();
+  };
+  for (const ev of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange', 'dblclick']) {
+    document.addEventListener(ev, stop, { passive: false });
+  }
+}
+
 export function initInput(): void {
+  blockZoom();
   const stick = document.getElementById('stick')!;
   const fireL = document.getElementById('fireL')!;
   const fireR = document.getElementById('fireR')!;
