@@ -28,6 +28,7 @@ export interface Tuning {
   bossHealth: number; // hur mycket skada bossen tål (kroppen tar 1 per skott, ögat 3)
   bossLaserEvery: number; // sekunder mellan bossens laser
   bossRingEvery: number; // sekunder mellan bossens ring av skott
+  bossRingGap: number; // så många kulor saknas i ringen (luckan du kan slinka igenom)
   bossDodge: number; // chans (0–1) att bossen väjer när ett av dina skott är på väg mot den
   crystalLife: number; // sekunder en kristall ligger kvar
   crystalMagnet: number; // inom så här långt drar skeppet kristallen till sig
@@ -100,8 +101,9 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'crashMargin', group: 'Skepp', label: 'Krashhöjd (lägre = dyk djupare)', min: -2.5, max: 1, step: 0.1, value: -1.2 },
   { key: 'enemyDodge', group: 'Fiende', label: 'Väjer för skott (chans)', min: 0, max: 1, step: 0.05, value: 0.7 },
   { key: 'bossHealth', group: 'Boss', label: 'Bossens liv', min: 10, max: 1000, step: 10, value: 150 },
-  { key: 'bossLaserEvery', group: 'Boss', label: 'Laser var (s)', min: 3, max: 30, step: 1, value: 10 },
+  { key: 'bossLaserEvery', group: 'Boss', label: 'Laser var (s, 0 = av)', min: 0, max: 30, step: 1, value: 0 },
   { key: 'bossRingEvery', group: 'Boss', label: 'Skottring var (s)', min: 2, max: 20, step: 1, value: 5 },
+  { key: 'bossRingGap', group: 'Boss', label: 'Lucka i ringen (kulor)', min: 0, max: 8, step: 1, value: 3 },
   { key: 'bossDodge', group: 'Boss', label: 'Bossen väjer (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'crystalLife', group: 'Boss', label: 'Kristallen ligger kvar (s)', min: 2, max: 20, step: 0.5, value: 4 },
   { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 4.5 },

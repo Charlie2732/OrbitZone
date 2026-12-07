@@ -29,7 +29,8 @@ export const BEAM_LENGTH = 30; // kort nog att inte kröka sig långt runt cylin
 export const BEAM_HALF = 0.5;
 export const BEAM_WARN = 1.2; // varning före strålen, så du hinner flytta dig
 export const BEAM_FIRE = 0.8;
-export const RING_COUNT = 18; // kulor i skottringen
+export const RING_COUNT = 18; // kulor i en hel skottring (luckan tas ur dem)
+export const RING_CHARGE = 0.7; // så länge före en ring börjar ögat slutas
 
 /** Bossens mått i världsenheter (ungefär 2,5 UFO:n bred). Träffytan är en ellips som följer kroppen, inte de spretiga piggarna. */
 export function bossShape(): { size: number; rx: number; ry: number; eyeDx: number; eyeDy: number; eyeR: number } {

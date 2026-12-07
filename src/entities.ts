@@ -258,8 +258,8 @@ export class Game {
   }
 
   /**
-   * Bossens attacker. Ögat skjuter en laser var 10:e sekund (med varning först), och var 5:e sekund kommer en ring av
-   * små skott från bossen som växer medan de flyger ut.
+   * Bossens attacker. Var 5:e sekund kommer en ring av små skott från bossen som växer medan de flyger ut.
+   * Ögats laser är avstängd (bossLaserEvery = 0), men går att slå på i ?debug.
    */
   private updateBossAttacks(dt: number, hooks: Hooks): void {
     const b = this.boss, sh = bossShape(), ship = this.ship;
@@ -272,15 +272,17 @@ export class Game {
       const dx = angleDiff(ship.theta, b.theta) * RADIUS, dy = ship.y - b.y, len = Math.hypot(dx, dy) || 1;
       const bx = (dx / len) * sp * 0.7, by = (dy / len) * sp * 0.7; // ringens mitt färdas mot dig
       const a0 = Math.random() * Math.PI * 2, spread = sp * 0.8; // ringens vidgning, som innan
-      for (let i = 0; i < RING_COUNT; i++) {
+      const eyeTheta = wrapAngle(b.theta + (dir * sh.eyeDx) / RADIUS), eyeY = b.y + sh.eyeDy;
+      // de första platserna lämnas tomma: en lucka att slinka igenom, på en ny plats varje gång
+      for (let i = Math.round(TUNING.bossRingGap); i < RING_COUNT; i++) {
         const a = a0 + (i / RING_COUNT) * Math.PI * 2;
-        this.spawnEnemyBullet('boll', b.theta, b.y, bx + Math.cos(a) * spread, by + Math.sin(a) * spread, 6);
+        this.spawnEnemyBullet('boll', eyeTheta, eyeY, bx + Math.cos(a) * spread, by + Math.sin(a) * spread, 6);
       }
       hooks.enemyShot('boll');
     }
     b.laserTimer -= dt; // tickar hela tiden, så lasern kommer exakt var 10:e sekund
     if (b.beam === 'off') {
-      if (b.laserTimer <= 0) { // varningen börjar: strålen går från ögat åt ditt håll, och siktar på din höjd
+      if (TUNING.bossLaserEvery > 0 && b.laserTimer <= 0) { // varningen börjar: strålen går från ögat åt ditt håll, och siktar på din höjd
         b.laserTimer += TUNING.bossLaserEvery * (b.rage ? 0.6 : 1);
         b.beam = 'warn'; b.beamT = 0; b.beamDir = dir;
         b.beamTheta = wrapAngle(b.theta + (b.beamDir * sh.eyeDx) / RADIUS);

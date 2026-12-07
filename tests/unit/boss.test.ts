@@ -87,8 +87,22 @@ describe('bossen', () => {
 });
 
 describe('bossens attacker', () => {
+  beforeEach(() => { TUNING.bossLaserEvery = 10; }); // lasern är av i spelet, men koden testas
+  it('lasern är avstängd som standard', () => {
+    resetTuning();
+    const g = new Game(0, true), h = mk();
+    g.startBoss(h); g.boss.enter = 0;
+    for (let i = 0; i < 120 * 25; i++) { g.update(1 / 120, none, h); expect(g.boss.beam).toBe('off'); }
+  });
   const run = (g: Game, h: Hooks, secs: number) => { for (let i = 0; i < secs * 120; i++) g.update(1 / 120, none, h); };
+  it('ringen har en lucka att slinka igenom', () => {
+    const g = new Game(0, true), h = mk();
+    g.startBoss(h); g.boss.enter = 0; g.boss.ringTimer = 0.001;
+    g.update(1 / 120, none, h);
+    expect(g.enemyBullets.filter((b) => b.alive && b.kind === 'boll').length).toBe(15);
+  });
   it('skjuter en ring av små skott var 5:e sekund som växer', () => {
+    TUNING.bossRingGap = 0;
     const g = new Game(0, true), h = mk();
     g.startBoss(h); g.boss.enter = 0;
     g.ship.theta = 2.5;
@@ -103,6 +117,7 @@ describe('bossens attacker', () => {
     expect(g.enemyBullets.filter((b) => b.alive && b.kind === 'boll' && b.age < 0.5).length).toBe(18);
   });
   it('ringen är rund och skjuts mot dit du är', () => {
+    TUNING.bossRingGap = 0;
     for (const sideTheta of [2.5, -2.5, 0.8]) {
       const g = new Game(0, true), h = mk();
       g.startBoss(h); g.boss.enter = 0;

@@ -10,8 +10,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TUNING } from './tuning';
-import { bossShape, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, type Boss } from './boss';
+import { bossShape, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
 import { makeRift } from './rift';
+import { addEyelids } from './bosseye';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
@@ -82,10 +83,11 @@ export class Renderer {
   /** Bossmodellen. Läget kommer från spelet (game.boss). */
   private bossMesh: THREE.Group | null = null;
   private bossMats: THREE.MeshStandardMaterial[] = [];
+  private eye = { uShut: { value: 0 }, uFlash: { value: 0 } };
   /** Bossens laser: tre sammanhängande band (sken, stråle, vit kärna) som följer cylinderytan. */
   private beamLayers: { mesh: THREE.Mesh; pos: Float32Array; col: Float32Array; w: number; rgb: [number, number, number] }[] = [];
   /** Bossens skottring, ritad som glödande puffar som växer med tiden. */
-  private balls: { theta: number; y: number; age: number }[] = [];
+  private balls: { theta: number; y: number; age: number; velTheta: number; velY: number }[] = [];
 
   constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -282,7 +284,7 @@ export class Renderer {
     new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/boss.glb').then((gltf) => {
       gltf.scene.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (m && m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.5; } // lyser svagt, kärnan syns
+        if (m && m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.5; addEyelids(m, this.eye); } // lyser svagt, kärnan syns
       });
       const g = new THREE.Group();
       g.add(gltf.scene);
@@ -291,6 +293,18 @@ export class Renderer {
       this.bossMesh = g;
       g.traverse((o) => { const mm = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mm && mm.isMeshStandardMaterial) this.bossMats.push(mm); });
     }).catch((e) => console.warn('Bossmodellen gick inte att ladda', e));
+  }
+
+  /** Före varje ring blundar bossen, och slår sedan upp ögat när skotten lossnar. */
+  private blinkEye(boss: Boss): void {
+    let shut = 0, flash = 0;
+    if (boss.enter <= 0) {
+      const since = TUNING.bossRingEvery * (boss.rage ? 0.6 : 1) - boss.ringTimer; // tid sedan förra ringen
+      if (boss.ringTimer < RING_CHARGE) shut = Math.min(1, (RING_CHARGE - boss.ringTimer) / (RING_CHARGE * 0.45));
+      else if (since >= 0 && since < 0.35) { shut = Math.max(0, 1 - since / 0.1); flash = 1 - since / 0.35; }
+    }
+    this.eye.uShut.value = shut * shut * (3 - 2 * shut);
+    this.eye.uFlash.value = flash;
   }
 
   /** Placerar bossen på banan, vänd mot kameran. Storlek ungefär 2,5 UFO:n bred (hälften av först tänkt). */
@@ -322,6 +336,7 @@ export class Renderer {
     const blink = boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0; // blinkar vid träff
     for (const mm of this.bossMats) mm.emissiveIntensity = boss.enter > 0 ? 0.04 + 0.46 * out * out : blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5; // arg boss pulserar
     g.scale.setScalar((size / 1.9) * (0.2 + 0.8 * out));
+    this.blinkEye(boss);
   }
 
   private loadUfo(): void {
@@ -657,14 +672,26 @@ export class Renderer {
     return n;
   }
 
-  /** Bossens skott: ett rött sken med het kärna. De är små i början och växer medan de flyger ut. */
+  /** Bossens skott: energiklot med vit het kärna, flammande rött skal och en glödande svans. De växer medan de flyger. */
   private writeBalls(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
+    const TAIL = 7;
     for (const b of this.balls) {
-      if (n + 2 > MAX_PARTICLES) break;
+      if (n + TAIL + 3 > MAX_PARTICLES) break;
       const g = 0.45 + Math.min(1.6, b.age * 0.5); // växer
+      const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
+      const length = Math.min(g * 2.4, b.age * speed);
+      const phase = b.velY * 7 + b.velTheta * 90; // olika för varje klot, så de inte flimrar i takt
+      for (let i = TAIL; i >= 1; i--) {
+        const f = i / TAIL, k = 1 - f * 0.85, back = f * length;
+        const th = b.theta - ((vt / speed) * back) / RADIUS;
+        const y = b.y - (b.velY / speed) * back + Math.sin(this.time * 22 + phase - i * 1.3) * 0.14 * g * f;
+        n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), g * (0.25 + 0.8 * k), 1.1 * k, 0.1 * k * k, 0.12 * f * k);
+      }
       const x = RADIUS * Math.sin(b.theta), z = RADIUS * Math.cos(b.theta);
-      n = this.puff(n, m, col, e, x, b.y, z, g * 1.5, 1.9, 0.12, 0.08);
-      n = this.puff(n, m, col, e, x, b.y, z, g * 0.65, 3.0, 1.5, 1.1);
+      const flare = 1 + 0.16 * Math.sin(this.time * 31 + phase);
+      n = this.puff(n, m, col, e, x, b.y, z, g * 1.55 * flare, 1.7, 0.08, 0.1);
+      n = this.puff(n, m, col, e, x, b.y, z, g * 0.9 / flare, 2.8, 0.8, 0.2);
+      n = this.puff(n, m, col, e, x, b.y, z, g * 0.45, 3, 2.7, 2.2);
     }
     return n;
   }
