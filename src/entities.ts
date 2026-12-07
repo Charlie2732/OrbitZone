@@ -41,7 +41,7 @@ export class Ship {
   facing: 1 | -1 = 1;
   fireCooldown = 0; alive = true; respawnTimer = 0;
   /** Sekunder kvar av skyddet efter att skeppet dykt upp. Under tiden tar det ingen skada. */
-  shield = SPAWN_SHIELD;
+  shield = 0;
   /** Lutning (radianer): nosen upp och vingarna vridna när skeppet flyger upp, tvärtom när det flyger ner. */
   pitch = 0; roll = 0;
 }
@@ -153,11 +153,11 @@ export class Game {
   }
 
   /** Startläge: skeppet i mitten, fiender utspridda över resten av cylindern. */
-  reset(): void {
+  reset(shield = 0): void { // skölden får man bara när man dykt upp igen efter att ha dött
     const s = this.ship;
     s.theta = this.boss.active ? wrapAngle(this.boss.theta - 0.7) : 0; // under bosskampen dyker du upp en bit från bossen
     s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
-    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = SPAWN_SHIELD;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     const n = this.boss.active || this.level === 2 ? 0 : Math.min(this.targetEnemies, MAX_ENEMIES); // inga vanliga fiender under bosskampen
@@ -360,7 +360,7 @@ export class Game {
       }
     } else if (this.state === 'play') {
       ship.respawnTimer -= dt;
-      if (ship.respawnTimer <= 0) this.reset();
+      if (ship.respawnTimer <= 0) this.reset(SPAWN_SHIELD);
     }
 
     for (const b of this.bullets) {

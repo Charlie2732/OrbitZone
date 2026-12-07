@@ -494,7 +494,8 @@ export class Renderer {
     // skyddet efter att du dykt upp syns som en sköld runt skeppet (se writeShield)
     if (this.shipMesh) this.shipMesh.visible = ship.alive;
     if (ship.alive) {
-      if (this.shipMesh) this.placeShipMesh(ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
+      // När skeppsmodellen har laddats tas reservskeppets lysande kuber bort, annars hänger de kvar på banan.
+      if (this.shipMesh) { this.placeShipMesh(ship.theta, ship.y, ship.facing, ship.pitch, ship.roll); if (this.glow.count) this.setGlow(0); }
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
@@ -583,6 +584,7 @@ export class Renderer {
     n = this.writeBalls(n, m, col, e);
     n = this.writeBeamFlare(n, m, col, e, game);
     this.updateBeam(game);
+    n = this.writeBlinker(n, m, col, e, game);
     n = this.writeTracers(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     n = this.writeShield(n, m, col, e, game);
@@ -600,6 +602,21 @@ export class Renderer {
     m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
     col[n * 3] = r; col[n * 3 + 1] = g; col[n * 3 + 2] = b;
     return n + 1;
+  }
+
+  /** Liten röd varningslampa under buken som tänds mjukt en gång varannan sekund. */
+  private writeBlinker(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const ship = game.ship, t = this.time % 2.2;
+    if (!ship.alive || n + 2 > MAX_PARTICLES || t > 0.4) return n;
+    const glow = Math.sin((Math.PI * t) / 0.4); // tänds och släcks mjukt
+    // bukens undersida på skeppsmodellen, som andel av längden (uppmätt på klinga.glb)
+    const unit = modelUnit(), len = this.shipDef.length * TUNING.shipScale;
+    const along = ship.facing * (this.shipDef.centre + 0.04 * len) * unit, up = -0.128 * len * unit;
+    const s = Math.sin(ship.theta), c = Math.cos(ship.theta);
+    const r = RADIUS + up * Math.sin(ship.roll) + 0.25; // lite framför skrovet, så den inte skyms
+    const x = r * s + along * c, y = ship.y + up * Math.cos(ship.roll), z = r * c - along * s;
+    n = this.puff(n, m, col, e, x, y, z, 0.22 * TUNING.modelScale, 1.2 * glow, 0.05 * glow, 0.03 * glow);
+    return this.puff(n, m, col, e, x, y, z, 0.09 * TUNING.modelScale, 1.6 * glow, 0.3 * glow, 0.2 * glow);
   }
 
   /**
