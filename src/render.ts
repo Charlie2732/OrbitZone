@@ -77,6 +77,8 @@ export class Renderer {
   /** Bossmodellen. Läget kommer från spelet (game.boss). */
   private bossMesh: THREE.Group | null = null;
   private bossMats: THREE.MeshStandardMaterial[] = [];
+  /** Bossens laser: tre sammanhängande band (sken, stråle, vit kärna) som följer cylinderytan. */
+  private beamLayers: { mesh: THREE.Mesh; pos: Float32Array; col: Float32Array; w: number; rgb: [number, number, number] }[] = [];
   /** Bossens skottring, ritad som glödande puffar som växer med tiden. */
   private balls: { theta: number; y: number; age: number }[] = [];
 
@@ -117,6 +119,7 @@ export class Renderer {
     this.loadUfo();
     this.loadTriangle();
     this.loadBoss();
+    this.makeBeam();
 
     // Flerprovtagning (MSAA) i bildkedjan: utan den blir alla kanter och tunna linjer kantiga och prickiga. Färre prov på telefon.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 2 : 4 });
@@ -546,7 +549,8 @@ export class Renderer {
     }
     n = this.writeLasers(n, m, col, e);
     n = this.writeBalls(n, m, col, e);
-    n = this.writeBeam(n, m, col, e, game);
+    n = this.writeBeamFlare(n, m, col, e, game);
+    this.updateBeam(game);
     n = this.writeCrystals(n, m, col, e, game);
     n = this.writeShield(n, m, col, e, game);
     this.debris.count = n;
@@ -577,37 +581,83 @@ export class Renderer {
     return n;
   }
 
-  /** Laserstrålen från ögat: ögat laddar (växande sken) under varningen, sedan en rak stråle som bleknar mot slutet. */
-  private writeBeam(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+  private static readonly BEAM_SEG = 48;
+
+  /** Bygger lasern: tre band med mjuk kant (mörk kant, ljus mitt), additiv blandning så de lyser. */
+  private makeBeam(): void {
+    const S = Renderer.BEAM_SEG;
+    const layers: { w: number; rgb: [number, number, number] }[] = [
+      { w: 1.1, rgb: [0.9, 0.08, 0.04] }, // sken
+      { w: 0.5, rgb: [1.0, 0.3, 0.18] }, // själva strålen
+      { w: 0.16, rgb: [1.0, 0.95, 0.9] }, // vit het kärna
+    ];
+    for (const l of layers) {
+      const geo = new THREE.BufferGeometry();
+      const pos = new Float32Array((S + 1) * 3 * 3), col = new Float32Array((S + 1) * 3 * 3);
+      const idx: number[] = [];
+      for (let i = 0; i < S; i++) {
+        const a = i * 3, b = (i + 1) * 3;
+        idx.push(a, a + 1, b, b, a + 1, b + 1, a + 1, a + 2, b + 1, b + 1, a + 2, b + 2);
+      }
+      geo.setIndex(idx);
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      }));
+      mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 5;
+      this.scene.add(mesh);
+      this.beamLayers.push({ mesh, pos, col, w: l.w, rgb: l.rgb });
+    }
+  }
+
+  /** Lasern från ögat: smal blinkande sikteslinje under varningen, sedan en riktig stråle med het kärna som flimrar och bleknar mot slutet. */
+  private updateBeam(game: Game): void {
     const b = game.boss;
-    if (!b.active || b.beam === 'off') return n;
+    const show = b.active && b.beam !== 'off';
+    for (const l of this.beamLayers) l.mesh.visible = show;
+    if (!show) return;
     const fire = b.beam === 'fire';
-    const step = fire ? 0.5 : 0.7;
-    const count = Math.floor(BEAM_LENGTH / step);
-    if (n + count * (fire ? 2 : 1) + 3 > MAX_PARTICLES) return n;
+    const S = Renderer.BEAM_SEG;
+    const eyeY = b.y + bossShape().eyeDy;
+    const warm = fire ? 1 : Math.min(1, b.beamT / BEAM_WARN);
+    const flick = fire ? 0.88 + 0.12 * Math.sin(this.time * 70) + 0.05 * Math.sin(this.time * 23) : (Math.floor(this.time * 14) % 2 === 0 ? 1 : 0.45);
+    // varning: bara en smal, svagare linje (inget sken); strålen: alla tre lagren
+    const grow = fire ? 1 : 0.2;
+    this.beamLayers.forEach((l, li) => {
+      const on = fire || li > 0;
+      const k = !on ? 0 : fire ? 1 : li === 1 ? 0.45 * (0.4 + 0.6 * warm) : 0.8 * warm;
+      for (let i = 0; i <= S; i++) {
+        const t = i / S, dist = t * BEAM_LENGTH;
+        const y = Math.min(HEIGHT, Math.max(3, eyeY + b.beamSlope * dist));
+        const th = b.beamTheta + (b.beamDir * dist) / RADIUS;
+        const x = RADIUS * Math.sin(th), z = RADIUS * Math.cos(th);
+        const w = l.w * grow * (i === 0 ? 0.6 : 1 - 0.25 * t); // lite smalare mot slutet
+        const f = k * flick * (1 - t * t) * 3; // bleknar mot slutet, ljusare än 1 så glöden (bloom) tar
+        const o = i * 9;
+        l.pos[o] = x; l.pos[o + 1] = y - w; l.pos[o + 2] = z;
+        l.pos[o + 3] = x; l.pos[o + 4] = y; l.pos[o + 5] = z;
+        l.pos[o + 6] = x; l.pos[o + 7] = y + w; l.pos[o + 8] = z;
+        l.col[o] = 0; l.col[o + 1] = 0; l.col[o + 2] = 0; // mörk kant = genomskinlig vid additiv blandning
+        l.col[o + 3] = l.rgb[0] * f; l.col[o + 4] = l.rgb[1] * f; l.col[o + 5] = l.rgb[2] * f;
+        l.col[o + 6] = 0; l.col[o + 7] = 0; l.col[o + 8] = 0;
+      }
+      const geo = l.mesh.geometry;
+      geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
+    });
+  }
+
+  /** Ögats glöd: laddar under varningen och blixtrar när strålen går. */
+  private writeBeamFlare(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const b = game.boss;
+    if (!b.active || b.beam === 'off' || n + 2 > MAX_PARTICLES) return n;
+    const fire = b.beam === 'fire';
     const eyeY = b.y + bossShape().eyeDy;
     const ex = RADIUS * Math.sin(b.beamTheta), ez = RADIUS * Math.cos(b.beamTheta);
     const warm = fire ? 1 : Math.min(1, b.beamT / BEAM_WARN);
-    // ögat: laddningsglöd som växer, och en kraftig blixt när strålen går
     const flick = fire ? 1 : 0.7 + 0.3 * Math.sin(this.time * 40);
-    n = this.puff(n, m, col, e, ex, eyeY, ez, (fire ? 2.4 : 0.8 + 1.4 * warm), 3.0 * flick, 0.5 * flick, 0.3 * flick);
-    n = this.puff(n, m, col, e, ex, eyeY, ez, (fire ? 1.0 : 0.3 + 0.5 * warm), 3.0, 2.2 * warm, 1.8 * warm);
-    const blink = fire ? 1 : (Math.floor(this.time * 12) % 2 === 0 ? 1 : 0.35);
-    const pulse = fire ? 0.85 + 0.15 * Math.sin(this.time * 60) : 1;
-    for (let i = 1; i < count; i++) {
-      const dist = i * step;
-      const y = eyeY + b.beamSlope * dist;
-      if (y < 3 || y > HEIGHT) break; // strålen slutar där banan tar slut
-      const th = b.beamTheta + (b.beamDir * dist) / RADIUS;
-      const x = RADIUS * Math.sin(th), z = RADIUS * Math.cos(th);
-      const f = (1 - dist / BEAM_LENGTH) ** 0.8 * (0.3 + 0.7 * warm) * blink * pulse; // bleknar mot slutet
-      if (fire) {
-        n = this.puff(n, m, col, e, x, y, z, 1.3, 3.0 * f, 0.35 * f, 0.2 * f);
-        n = this.puff(n, m, col, e, x, y, z, 0.55, 3.0 * f, 1.8 * f, 1.4 * f);
-      } else {
-        n = this.puff(n, m, col, e, x, y, z, 0.55, 2.6 * f, 0.15 * f, 0.1 * f);
-      }
-    }
+    n = this.puff(n, m, col, e, ex, eyeY, ez, fire ? 2.2 : 0.7 + 1.3 * warm, 3.0 * flick, 0.5 * flick, 0.3 * flick);
+    n = this.puff(n, m, col, e, ex, eyeY, ez, fire ? 1.0 : 0.3 + 0.5 * warm, 3.0, 2.2 * warm, 1.8 * warm);
     return n;
   }
 

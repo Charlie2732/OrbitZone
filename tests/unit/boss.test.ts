@@ -95,12 +95,28 @@ describe('bossens attacker', () => {
     run(g, h, 3.2); // första ringen efter 3 s
     const ring = g.enemyBullets.filter((b) => b.alive && b.kind === 'boll');
     expect(ring.length).toBe(18);
-    expect(new Set(ring.map((b) => Math.round(Math.atan2(b.velY, b.velTheta * RADIUS) * 10))).size).toBeGreaterThan(12); // åt alla håll
+    expect(new Set(ring.map((b) => Math.round(Math.atan2(b.velY, b.velTheta * RADIUS) * 10))).size).toBeGreaterThan(8); // en ring: spridda riktningar
     expect(ring[0].age).toBeLessThan(0.3);
     run(g, h, 3.8); // de första skotten har flugit i 4 s och är större
     expect(g.enemyBullets.filter((b) => b.alive && b.kind === 'boll' && b.age > 1.5).length).toBeGreaterThan(0); // de som flyger sidledes finns kvar
     run(g, h, 1.1); // nästa ring kom 5 s efter första
     expect(g.enemyBullets.filter((b) => b.alive && b.kind === 'boll' && b.age < 0.5).length).toBe(18);
+  });
+  it('ringen är rund och skjuts mot dit du är', () => {
+    for (const sideTheta of [2.5, -2.5, 0.8]) {
+      const g = new Game(0, true), h = mk();
+      g.startBoss(h);
+      g.ship.theta = sideTheta; g.ship.velTheta = 0; g.ship.y = 8;
+      run(g, h, 3.05);
+      const ring = g.enemyBullets.filter((b) => b.alive && b.kind === 'boll');
+      expect(ring.length).toBe(18);
+      const vx = ring.map((b) => b.velTheta * RADIUS), vy = ring.map((b) => b.velY);
+      const mx = vx.reduce((p, c) => p + c, 0) / 18, my = vy.reduce((p, c) => p + c, 0) / 18; // ringens mitt
+      const toward = Math.sign(angleD(g.ship.theta, g.boss.theta));
+      expect(Math.sign(mx) * toward).toBeGreaterThan(0); // mitten åker mot dig
+      const radii = ring.map((_, i) => Math.hypot(vx[i] - mx, vy[i] - my));
+      expect(Math.max(...radii) - Math.min(...radii)).toBeLessThan(0.01); // runt: lika vidgning åt alla håll
+    }
   });
   it('ögat skjuter en laser var 10:e sekund, med varning först', () => {
     const g = new Game(0, true), h = mk();

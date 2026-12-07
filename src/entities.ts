@@ -231,10 +231,14 @@ export class Game {
     b.ringTimer -= dt;
     if (b.ringTimer <= 0) {
       b.ringTimer += TUNING.bossRingEvery * (b.rage ? 0.6 : 1); // arg boss skjuter oftare
-      const a0 = Math.random() * Math.PI * 2, sp = TUNING.enemyBulletSpeed * 0.8;
+      // En rund ring som förut (skotten vidgas lika åt alla håll), men ringens mitt skjuts mot dit du är just nu.
+      const sp = TUNING.enemyBulletSpeed;
+      const dx = angleDiff(ship.theta, b.theta) * RADIUS, dy = ship.y - b.y, len = Math.hypot(dx, dy) || 1;
+      const bx = (dx / len) * sp * 0.7, by = (dy / len) * sp * 0.7; // ringens mitt färdas mot dig
+      const a0 = Math.random() * Math.PI * 2, spread = sp * 0.8; // ringens vidgning, som innan
       for (let i = 0; i < RING_COUNT; i++) {
         const a = a0 + (i / RING_COUNT) * Math.PI * 2;
-        this.spawnEnemyBullet('boll', b.theta, b.y, Math.cos(a) * sp, Math.sin(a) * sp, 5);
+        this.spawnEnemyBullet('boll', b.theta, b.y, bx + Math.cos(a) * spread, by + Math.sin(a) * spread, 6);
       }
       hooks.enemyShot('boll');
     }
