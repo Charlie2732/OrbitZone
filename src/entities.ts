@@ -24,7 +24,9 @@ const enemyHit = (): number => ((1 + TUNING.enemyScale) / 2) * 0.75; // träffyt
 const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
-export const BOSS_GOAL = 1000; // så många kristallpoäng krävs för att möta bossen
+export const FILL_GOAL = 500; // så många kristallpoäng fyller mätaren en gång
+export const FILLS_TO_BOSS = 2; // 1:a fyllningen: trippelskott. 2:a: bossen kommer
+const SPREAD_VY = 7; // trippelskottets sidoskott: fart uppåt och nedåt
 const CRYSTAL_PICKUP = 1.4;
 export const MAX_CRYSTALS = 80;
 const EYE_DAMAGE = 3; // ögat tar mer skada än kroppen (1)
@@ -67,7 +69,7 @@ export class Crystal {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
 }
 export class Bullet {
-  theta = 0; y = 0; velTheta = 0; life = 0; alive = false;
+  theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
 }
 
 export interface Hooks {
@@ -82,6 +84,8 @@ export interface Hooks {
   bossBeam?(phase: 'warn' | 'fire'): void;
   bossDied?(b: Boss): void;
   gameOver?(): void;
+  /** Mätaren blev full: fills = hur många gånger den fyllts (1 = trippelskott, 2 = bossen). */
+  weapon?(fills: number): void;
 }
 
 /** Närmar sig målvärdet mjukt. k = tröghet; oberoende av bildhastighet. */
@@ -120,6 +124,8 @@ export class Game {
   /** play = spelet pågår, over = alla liv slut, won = bossen besegrad (bana 2 finns inte än). */
   state: 'play' | 'over' | 'won' = 'play';
   crystalPoints = 0;
+  /** Antal fulla mätare. Vapnet behåller du även när du dör. */
+  fills = 0;
   bossDone = false;
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
@@ -292,7 +298,12 @@ export class Game {
         c.alive = false;
         this.crystalPoints += TUNING.crystalValue;
         hooks.crystal?.(c);
-        if (this.crystalPoints >= BOSS_GOAL && !this.boss.active && !this.bossDone) this.startBoss(hooks);
+        if (this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
+          this.fills++;
+          this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
+          hooks.weapon?.(this.fills);
+          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone) { this.startBoss(hooks); return; }
+        }
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
         const pull = (1 - d / TUNING.crystalMagnet) * 16 * dt;
         c.theta = wrapAngle(c.theta + ((dx / d) * pull) / RADIUS);
@@ -344,8 +355,9 @@ export class Game {
     for (const b of this.bullets) {
       if (!b.alive) continue;
       b.theta = wrapAngle(b.theta + b.velTheta * dt);
+      b.y += b.velY * dt;
       b.life -= dt;
-      if (b.life <= 0) b.alive = false;
+      if (b.life <= 0 || b.y < Y_FLOOR || b.y > HEIGHT) b.alive = false;
     }
 
     this.assignGuards();
@@ -549,7 +561,26 @@ export class Game {
     if (--this.lives <= 0) { this.lives = 0; this.state = 'over'; hooks.gameOver?.(); }
   }
 
+  private damageBoss(amount: number, strong: boolean, hooks: Hooks): void {
+    const boss = this.boss;
+    if (!boss.active) return;
+    boss.hp -= amount;
+    boss.flash = 0.12;
+    hooks.bossHit?.(strong, boss);
+    if (boss.hp <= 0) {
+      boss.active = false; this.bossDone = true; this.state = 'won'; boss.beam = 'off';
+      for (const x of this.bullets) x.alive = false;
+        for (const x of this.enemyBullets) x.alive = false;
+      hooks.bossDied?.(boss);
+    }
+  }
+
   private spawnBullet(): void {
+    // efter första fyllningen: tre skott i solfjäder
+    for (const vy of this.fills >= 1 ? [0, SPREAD_VY, -SPREAD_VY] : [0]) this.spawnOneBullet(vy);
+  }
+
+  private spawnOneBullet(vy: number): void {
     const b = this.bullets.find((x) => !x.alive);
     if (!b) return;
     const s = this.ship;
@@ -560,6 +591,7 @@ export class Game {
     const m = this.shipDef.muzzle;
     b.y = s.y + (m.dx * Math.sin(s.pitch) + m.dy * Math.cos(s.pitch)) * modelUnit();
     b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
+    b.velY = vy;
     b.life = TUNING.bulletLife;
   }
 
@@ -574,15 +606,7 @@ export class Game {
       const eye = ex * ex + ey * ey < (sh.eyeR + BULLET_R) ** 2;
       if (!eye && (dx / (sh.rx + BULLET_R)) ** 2 + (dy / (sh.ry + BULLET_R)) ** 2 >= 1) continue;
       b.alive = false;
-      boss.hp -= eye ? EYE_DAMAGE : 1;
-      boss.flash = 0.12;
-      hooks.bossHit?.(eye, boss);
-      if (boss.hp <= 0) {
-        boss.active = false; this.bossDone = true; this.state = 'won'; boss.beam = 'off';
-        for (const x of this.bullets) x.alive = false;
-        for (const x of this.enemyBullets) x.alive = false;
-        hooks.bossDied?.(boss);
-      }
+      this.damageBoss(eye ? EYE_DAMAGE : 1, eye, hooks);
     }
   }
 

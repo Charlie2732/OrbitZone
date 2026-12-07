@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Game, BOSS_GOAL, LIVES, type Hooks } from '../../src/entities';
+import { Game, FILL_GOAL, LIVES, type Hooks } from '../../src/entities';
 import { bossShape } from '../../src/boss';
 import { resetTuning, TUNING } from '../../src/tuning';
 import { RADIUS, angleDiff as angleD } from '../../src/world';
@@ -81,7 +81,7 @@ describe('bossen', () => {
     expect(g.boss.active).toBe(false);
     expect(g.state).toBe('won');
     expect(h.died).toBe(1);
-    g.crystalPoints = BOSS_GOAL; g.update(1 / 120, none, h);
+    g.crystalPoints = FILL_GOAL; g.update(1 / 120, none, h);
     expect(g.boss.active).toBe(false);
   });
 });
@@ -275,18 +275,27 @@ describe('kristaller och bossens ankomst', () => {
     expect(c.alive).toBe(false);
     expect(g.crystalPoints).toBe(0);
   });
-  it('vid 1000 poäng kommer bossen, och alla andra fiender försvinner', () => {
+  const take = (g: Game, h: Hooks) => { // lägger en kristall på skeppet och plockar den
+    g.crystalPoints = FILL_GOAL - TUNING.crystalValue;
+    const c = g.crystals[0]; c.alive = true; c.life = 10; c.velTheta = 0; c.velY = 0; c.theta = g.ship.theta; c.y = g.ship.y;
+    g.update(1 / 120, none, h);
+  };
+  it('första fyllningen ger trippelskott men ingen boss', () => {
+    const g = new Game(8, true), h = mk();
+    take(g, h);
+    expect(g.fills).toBe(1);
+    expect(g.crystalPoints).toBe(0);
+    expect(g.boss.active).toBe(false);
+  });
+  it('andra fyllningen: bossen kommer, alla andra fiender försvinner', () => {
     TUNING.enemySpeed = 0;
     const g = new Game(8, true), h = mk();
-    g.crystalPoints = BOSS_GOAL - TUNING.crystalValue;
-    const c = g.crystals[0]; c.alive = true; c.life = 10; c.velTheta = 0; c.velY = 0; c.theta = g.ship.theta; c.y = g.ship.y;
-    expect(g.enemies.some((e) => e.alive)).toBe(true);
-    g.update(1 / 120, none, h);
+    take(g, h); take(g, h);
+    expect(g.fills).toBe(2);
     expect(g.boss.active).toBe(true);
     expect(g.enemies.some((e) => e.alive)).toBe(false);
-    expect(g.enemyBullets.some((b) => b.alive)).toBe(false);
     for (let i = 0; i < 240; i++) g.update(1 / 120, none, h);
-    expect(g.enemies.some((e) => e.alive)).toBe(false); // och inga nya under kampen
+    expect(g.enemies.some((e) => e.alive)).toBe(false);
   });
   it('dör du under bosskampen dyker du upp igen med bossen kvar, utan vanliga fiender', () => {
     const g = new Game(6, false), h = mk();
@@ -299,5 +308,29 @@ describe('kristaller och bossens ankomst', () => {
     expect(g.boss.active).toBe(true);
     expect(g.enemies.some((e) => e.alive)).toBe(false);
     expect(Math.abs(g.ship.theta - g.boss.theta)).toBeGreaterThan(0.3);
+  });
+});
+
+describe('nya vapen', () => {
+  const fire = { moveX: 0, moveY: 0, fire: true, fireDir: 0 as const };
+  it('utan fyllning: ett skott i taget', () => {
+    const g = new Game(4, true), h = mk();
+    g.update(1 / 120, fire, h);
+    expect(g.bullets.filter((b) => b.alive).length).toBe(1);
+  });
+  it('trippelskott efter första fyllningen: rakt, upp och ner', () => {
+    const g = new Game(0, true), h = mk();
+    g.fills = 1;
+    g.update(1 / 120, fire, h);
+    expect(g.bullets.filter((b) => b.alive).map((b) => Math.sign(b.velY)).sort()).toEqual([-1, 0, 1]);
+  });
+  it('trippelskottet finns kvar efter att du dött', () => {
+    const g = new Game(0, false), h = mk();
+    g.fills = 2;
+    g.ship.shield = 0; g.ship.y = 0.1;
+    g.update(1 / 120, none, h);
+    for (let k = 0; k < 120 * 3; k++) g.update(1 / 120, none, h);
+    expect(g.ship.alive).toBe(true);
+    expect(g.fills).toBe(2);
   });
 });

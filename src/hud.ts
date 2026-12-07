@@ -1,5 +1,5 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
-import { BOSS_GOAL, LIVES, type Game } from './entities';
+import { FILL_GOAL, LIVES, type Game } from './entities';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
 const lives = document.createElement('div');
@@ -17,6 +17,19 @@ css(fill, { height: '100%', width: '100%', transformOrigin: 'left center', backg
 track.appendChild(fill);
 bar.append(label, track);
 css(end, { position: 'fixed', inset: '0', zIndex: '20', display: 'none', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '18px', background: 'rgba(2,4,10,0.72)', color: '#fff', font: 'bold 40px monospace', letterSpacing: '6px', textAlign: 'center', textShadow: '0 0 14px #4de1ff' });
+
+const news = document.createElement('div');
+css(news, { position: 'fixed', top: '58px', left: '0', right: '0', zIndex: '6', pointerEvents: 'none', display: 'none', textAlign: 'center', font: 'bold 20px monospace', letterSpacing: '3px', color: '#fff', textShadow: '0 0 12px #4de1ff' });
+let newsTimer = 0;
+
+/** En kort rubrik under mätaren, till exempel när du får ett nytt vapen. */
+export function announce(text: string): void {
+  if (!news.isConnected) document.body.append(news);
+  news.textContent = text;
+  news.style.display = 'block';
+  window.clearTimeout(newsTimer);
+  newsTimer = window.setTimeout(() => { news.style.display = 'none'; }, 3000);
+}
 
 const memo: Record<string, string | number> = {};
 const set = (k: string, v: string | number, f: () => void) => { if (memo[k] !== v) { memo[k] = v; f(); } };
@@ -43,9 +56,14 @@ export function updateHud(game: Game): void {
   } else if (game.bossDone) {
     set('mode', 'none', () => { bar.style.display = 'none'; });
   } else {
-    set('mode', 'crystal', () => { track.style.borderColor = '#4de1ff'; track.style.boxShadow = '0 0 10px rgba(77,225,255,0.5)'; fill.style.background = 'linear-gradient(90deg,#1aa8ff,#7dfcff)'; label.style.color = '#9fefff'; bar.style.display = 'block'; });
-    const p = Math.min(BOSS_GOAL, Math.round(game.crystalPoints));
-    set('fill', p, () => { fill.style.transform = `scaleX(${p / BOSS_GOAL})`; label.textContent = `KRISTALLER ${p} / ${BOSS_GOAL}`; });
+    // Första fyllningen är blå, den andra grön (efter den kommer bossen).
+    const green = game.fills >= 1;
+    set('mode', green ? 'green' : 'blue', () => {
+      const c = green ? ['#4dff8a', 'rgba(77,255,138,0.5)', 'linear-gradient(90deg,#12b85a,#8dffb0)', '#b6ffcd'] : ['#4de1ff', 'rgba(77,225,255,0.5)', 'linear-gradient(90deg,#1aa8ff,#7dfcff)', '#9fefff'];
+      track.style.borderColor = c[0]; track.style.boxShadow = `0 0 10px ${c[1]}`; fill.style.background = c[2]; label.style.color = c[3]; bar.style.display = 'block';
+    });
+    const p = Math.min(FILL_GOAL, Math.round(game.crystalPoints));
+    set('fill', `${game.fills}:${p}`, () => { fill.style.transform = `scaleX(${p / FILL_GOAL})`; label.textContent = `KRISTALLER ${p} / ${FILL_GOAL}   (${game.fills + 1} av 2)`; });
   }
   if (game.state === 'over') set('end', 'over', () => showEnd('GAME OVER', 'Alla liv är slut.', '#ff4d7a'));
   else if (game.state === 'won') set('end', 'won', () => showEnd('DU VANN!', 'Bossen är besegrad. Bana 2 kommer snart.', '#7dfcff'));
