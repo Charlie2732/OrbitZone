@@ -5,21 +5,23 @@ import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
-import { initAudio, playShot, playExplosion, playEnemyShot } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playPickup } from './audio';
+import { updateHud } from './hud';
+import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
 import { getShip } from './ships';
-import { modelUnit } from './world';
+import { modelUnit, RADIUS, angleDiff } from './world';
 import { TUNING } from './tuning';
 
 const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bildhastighet
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
-game.boss.active = params.boss; // ?boss: visa bossen (den gör inget än, bara svävar och är farlig att flyga in i)
+if (params.boss) game.startBoss(); // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
 
 const particles = new Particles();
@@ -53,6 +55,29 @@ const hooks: Hooks = {
     renderer.addExplosionLight(e.theta, e.y, 8);
     playExplosion();
   },
+  crystal() { playPickup(); },
+  bossSpawned(b) {
+    renderer.addTrauma(0.2);
+    playExplosion(true);
+    renderer.addExplosionLight(b.theta, b.y, 14);
+  },
+  bossHit(eye, b) {
+    const sh = bossShape();
+    if (eye) {
+      const dir = angleDiff(game.ship.theta, b.theta) >= 0 ? 1 : -1;
+      particles.spawnExplosion(ship.model, b.theta + (dir * sh.eyeDx) / RADIUS, b.y + sh.eyeDy, 1, 0, quality.level, 0.2, true); // gnistor från ögat
+    }
+  },
+  bossDied(b) {
+    const sh = bossShape();
+    const t0 = performance.now() / 1000;
+    for (let i = 0; i < 14; i++) { // många explosioner över kroppen, sedan en stor på slutet
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random());
+      blasts.push({ at: t0 + 0.05 + i * 0.12, theta: b.theta + (Math.cos(a) * r * sh.rx) / RADIUS, y: b.y + Math.sin(a) * r * sh.ry, amount: 2.5, trauma: 0.15, light: 14, red: i % 2 === 0 });
+    }
+    blasts.push({ at: t0 + 1.9, theta: b.theta, y: b.y, amount: 8, trauma: 0.6, light: 30 });
+    playExplosion(true);
+  },
   shipKilled(s) {
     hitstop = Math.max(hitstop, (TUNING.hitstop * 3) / 1000);
     // en stor första smäll, sedan fem mindre som följer efter över en halv sekund
@@ -69,7 +94,7 @@ const hooks: Hooks = {
 let last = performance.now();
 let acc = 0;
 let statTimer = 0;
-const blasts: { at: number; theta: number; y: number }[] = []; // fördröjda sekundärexplosioner när du dör
+const blasts: { at: number; theta: number; y: number; amount?: number; trauma?: number; light?: number; red?: boolean }[] = []; // fördröjda explosioner: när du dör och när bossen går under
 let musicTried = false;
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
@@ -84,9 +109,9 @@ function frame(now: number): void {
     const bl = blasts[i];
     if (now / 1000 < bl.at) continue;
     blasts.splice(i, 1);
-    particles.spawnExplosion(ship.model, bl.theta, bl.y, 1, 0, quality.level, 1);
-    renderer.addTrauma(0.2);
-    renderer.addExplosionLight(bl.theta, bl.y, 7);
+    particles.spawnExplosion(ship.model, bl.theta, bl.y, 1, 0, quality.level, bl.amount ?? 1, bl.red ?? false);
+    renderer.addTrauma(bl.trauma ?? 0.2);
+    renderer.addExplosionLight(bl.theta, bl.y, bl.light ?? 7);
     playExplosion();
   }
 
@@ -104,6 +129,7 @@ function frame(now: number): void {
     acc -= STEP;
   }
   renderer.draw(dt, game, particles, quality.level);
+  updateHud(game);
 
   statTimer += dt;
   if (statTimer > 0.25) { statTimer = 0; stats.fps = quality.fps; stats.quality = quality.level; }

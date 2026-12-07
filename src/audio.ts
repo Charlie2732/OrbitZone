@@ -18,6 +18,21 @@ export function initAudio(): void {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
 
+/** Kristall upplockad: en kort, ljus klang. */
+export function playPickup(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(880, t);
+  o.frequency.exponentialRampToValueAtTime(1760, t + 0.08);
+  g.gain.setValueAtTime(0.08, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+  o.connect(g).connect(master);
+  o.start(t); o.stop(t + 0.2);
+}
+
 export function playShot(): void {
   if (!ctx) return;
   const t = ctx.currentTime;

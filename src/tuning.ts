@@ -25,6 +25,8 @@ export interface Tuning {
   bloomRadius: number;
   bloomThreshold: number;
   enemySpeed: number; // enheter/s
+  bossHealth: number; // hur mycket skada bossen tål (kroppen tar 1 per skott, ögat 3)
+  crystalValue: number; // poäng per kristall (1000 behövs för att möta bossen)
   crashMargin: number; // krashhöjd relativt stadens högsta punkt: lägre (mer negativt) = du kan dyka längre ner mellan husen
   enemyDodge: number; // chans (0–1) att en fiende väjer när ett av dina skott är på väg mot den. 0 = väjer aldrig
   enemyBehindMul: number; // fiender bakom skeppet (åt motsatt håll mot dit det tittar) rör sig så här många gånger snabbare
@@ -88,6 +90,8 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'enemySpeed', group: 'Fiende', label: 'Fart (enh/s)', min: 0, max: 60, step: 1, value: 3.5 },
   { key: 'crashMargin', group: 'Skepp', label: 'Krashhöjd (lägre = dyk djupare)', min: -2.5, max: 1, step: 0.1, value: -1.2 },
   { key: 'enemyDodge', group: 'Fiende', label: 'Väjer för skott (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
+  { key: 'bossHealth', group: 'Boss', label: 'Bossens liv', min: 10, max: 1000, step: 10, value: 150 },
+  { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 50 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
   { key: 'camMobile', group: 'Kamera', label: 'Närmare på telefon (x)', min: 0.6, max: 1.2, step: 0.01, value: 0.9 },

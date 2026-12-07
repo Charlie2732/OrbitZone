@@ -76,6 +76,7 @@ export class Renderer {
 
   /** Bossmodellen. Läget kommer från spelet (game.boss). */
   private bossMesh: THREE.Group | null = null;
+  private bossMats: THREE.MeshStandardMaterial[] = [];
 
   constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -267,6 +268,7 @@ export class Renderer {
       g.visible = false;
       this.scene.add(g);
       this.bossMesh = g;
+      g.traverse((o) => { const mm = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mm && mm.isMeshStandardMaterial) this.bossMats.push(mm); });
     }).catch((e) => console.warn('Bossmodellen gick inte att ladda', e));
   }
 
@@ -289,6 +291,8 @@ export class Renderer {
     const want = camA + wrapAngle(tanA - camA) * 0.75;
     this.bossYaw += wrapAngle(want - this.bossYaw) * 0.08; // vrider sig mjukt när du flyger förbi
     g.rotation.y = this.bossYaw;
+    const blink = boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0; // blinkar vid träff
+    for (const mm of this.bossMats) mm.emissiveIntensity = blink ? 2.4 : 0.5;
     g.scale.setScalar(size / 1.9);
   }
 
@@ -448,10 +452,9 @@ export class Renderer {
     // kroppar
     let n = 0;
     const ship = game.ship;
-    // skyddet efter att du dykt upp: skeppet blinkar
-    const blink = ship.shield > 0 && Math.floor(this.time * 12) % 2 === 0;
-    if (this.shipMesh) this.shipMesh.visible = ship.alive && !blink;
-    if (ship.alive && !blink) {
+    // skyddet efter att du dykt upp syns som en sköld runt skeppet (se writeShield)
+    if (this.shipMesh) this.shipMesh.visible = ship.alive;
+    if (ship.alive) {
       if (this.shipMesh) this.placeShipMesh(ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
@@ -480,7 +483,7 @@ export class Renderer {
     this.bodies.instanceMatrix.needsUpdate = true;
     this.bodies.instanceColor!.needsUpdate = true;
 
-    this.writeDebris(particles);
+    this.writeDebris(particles, game);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
     this.placeBoss(game.boss, ship.theta);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
@@ -511,7 +514,7 @@ export class Renderer {
     this.composer.render();
   }
 
-  private writeDebris(p: Particles): void {
+  private writeDebris(p: Particles, game: Game): void {
     const unit = cube() * 5; // en puff är mycket större än en kub: eld är ett moln, inte en klump
     const m = this.debris.instanceMatrix.array as Float32Array;
     const col = this.debris.instanceColor!.array as Float32Array;
@@ -538,9 +541,51 @@ export class Renderer {
       n++;
     }
     n = this.writeLasers(n, m, col, e);
+    n = this.writeCrystals(n, m, col, e, game);
+    n = this.writeShield(n, m, col, e, game);
     this.debris.count = n;
     this.debris.instanceMatrix.needsUpdate = true;
     this.debris.instanceColor!.needsUpdate = true;
+  }
+
+  /** En glödpuff vänd mot kameran. Skriver till instansbuffern och returnerar nästa plats. */
+  private puff(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, x: number, y: number, z: number, k: number, r: number, g: number, b: number): number {
+    const o = n * 16;
+    m[o] = e[0] * k; m[o + 1] = e[1] * k; m[o + 2] = e[2] * k; m[o + 3] = 0;
+    m[o + 4] = e[4] * k; m[o + 5] = e[5] * k; m[o + 6] = e[6] * k; m[o + 7] = 0;
+    m[o + 8] = e[8] * k; m[o + 9] = e[9] * k; m[o + 10] = e[10] * k; m[o + 11] = 0;
+    m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+    col[n * 3] = r; col[n * 3 + 1] = g; col[n * 3 + 2] = b;
+    return n + 1;
+  }
+
+  /** Kristaller: ett kallt, vitblått sken som guppar och blinkar när de snart försvinner. */
+  private writeCrystals(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    for (const c of game.crystals) {
+      if (!c.alive || n + 3 > MAX_PARTICLES) continue;
+      if (c.life < 3 && Math.floor(this.time * 10) % 2 === 0) continue; // blinkar före det är slut
+      const x = RADIUS * Math.sin(c.theta), z = RADIUS * Math.cos(c.theta);
+      const y = c.y + Math.sin(this.time * 3 + c.theta * 20) * 0.15;
+      n = this.puff(n, m, col, e, x, y, z, 1.5, 0.1, 0.9, 1.6);
+      n = this.puff(n, m, col, e, x, y, z, 0.6, 1.8, 2.6, 3.0);
+    }
+    return n;
+  }
+
+  /** Skölden efter att du dykt upp: en ring av sken runt skeppet som blinkar de sista två sekunderna. */
+  private writeShield(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const ship = game.ship;
+    if (!ship.alive || ship.shield <= 0 || n + 26 > MAX_PARTICLES) return n;
+    if (ship.shield < 2 && Math.floor(this.time * 8) % 2 === 0) return n;
+    const x = RADIUS * Math.sin(ship.theta), z = RADIUS * Math.cos(ship.theta);
+    const R = 1.9 * TUNING.shipScale * 0.8;
+    n = this.puff(n, m, col, e, x, ship.y, z, R * 1.7, 0.05, 0.25, 0.4); // mjukt sken över hela skölden
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + this.time * 0.8;
+      const cx = Math.cos(a) * R, cy = Math.sin(a) * R;
+      n = this.puff(n, m, col, e, x + e[0] * cx + e[4] * cy, ship.y + e[1] * cx + e[5] * cy, z + e[2] * cx + e[6] * cy, 0.42, 0.3, 1.4, 2.0);
+    }
+    return n;
   }
 
   /** Laserstrålar: en rad röda glödpuffar bakåt längs färdriktningen, vitrosa i spetsen och allt rödare och mindre bakåt. */

@@ -207,7 +207,7 @@ describe('fiendeskott (spec 002)', () => {
     b.alive = true; b.kind = 'klot'; b.theta = g.ship.theta; b.y = g.ship.y; b.velTheta = 0; b.velY = 0; b.life = 9;
     g.update(1 / 120, none, h);
     expect(h.deaths).toBe(0); // skyddet tog emot
-    for (let i = 0; i < 120 * 3; i++) g.update(1 / 120, none, h); // skyddet tar slut
+    for (let i = 0; i < 120 * 7.2; i++) g.update(1 / 120, none, h); // skyddet tar slut
     expect(g.ship.shield).toBeLessThanOrEqual(0);
     b.alive = true; b.theta = g.ship.theta; b.y = g.ship.y; b.life = 9;
     g.update(1 / 120, none, h);

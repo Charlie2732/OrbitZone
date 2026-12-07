@@ -20,7 +20,14 @@ const Y_MAX = HEIGHT - 1;
 const Y_FLOOR = 0.5; // absolut lägsta höjd (golvet under krashgränsen, så att höjden aldrig blir negativ)
 const crashY = (): number => Math.max(Y_FLOOR + 0.1, TERRAIN_TOP + TUNING.crashMargin); // flyger skeppet så lågt har det nuddat husen och exploderar
 const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
-const SPAWN_SHIELD = 2.5; // sekunder du är oskadbar efter att du dykt upp (skeppet blinkar)
+const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
+export const LIVES = 3;
+export const BOSS_GOAL = 1000; // så många kristallpoäng krävs för att möta bossen
+const CRYSTAL_LIFE = 12; // sekunder en kristall ligger kvar
+const CRYSTAL_MAGNET = 4; // inom så här långt drar skeppet kristallen till sig
+const CRYSTAL_PICKUP = 1.4;
+export const MAX_CRYSTALS = 80;
+const EYE_DAMAGE = 3; // ögat tar mer skada än kroppen (1)
 const BULLET_R = 0.4;
 const DODGE_SPEED = 8; // högsta fart (enheter/s) upp eller ner under en väjning
 const DODGE_TIME = 0.8; // en väjning tar så här lång tid: fart upp, lugn ner, glid ut (en mjuk båge, inte ett ryck)
@@ -52,6 +59,9 @@ export class Enemy {
 export class EnemyBullet {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false; kind: BulletKind = 'klot';
 }
+export class Crystal {
+  theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
+}
 export class Bullet {
   theta = 0; y = 0; velTheta = 0; life = 0; alive = false;
 }
@@ -61,6 +71,12 @@ export interface Hooks {
   enemyShot(kind: BulletKind): void;
   enemyKilled(e: Enemy): void;
   shipKilled(s: Ship): void;
+  /** Valfria: kristall upplockad, bossen dyker upp/träffas/dör, spelet slut. */
+  crystal?(c: Crystal): void;
+  bossSpawned?(b: Boss): void;
+  bossHit?(eye: boolean, b: Boss): void;
+  bossDied?(b: Boss): void;
+  gameOver?(): void;
 }
 
 /** Närmar sig målvärdet mjukt. k = tröghet; oberoende av bildhastighet. */
@@ -94,6 +110,12 @@ export class Game {
   enemyBullets: EnemyBullet[] = [];
   time = 0;
   boss = new Boss();
+  crystals: Crystal[] = [];
+  lives = LIVES;
+  /** play = spelet pågår, over = alla liv slut, won = bossen besegrad (bana 2 finns inte än). */
+  state: 'play' | 'over' | 'won' = 'play';
+  crystalPoints = 0;
+  bossDone = false;
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
     for (let i = 0; i < MAX_ENEMIES; i++) {
@@ -103,17 +125,19 @@ export class Game {
     }
     for (let i = 0; i < MAX_ENEMY_BULLETS; i++) this.enemyBullets.push(new EnemyBullet());
     for (let i = 0; i < MAX_BULLETS; i++) this.bullets.push(new Bullet());
+    for (let i = 0; i < MAX_CRYSTALS; i++) this.crystals.push(new Crystal());
     this.reset();
   }
 
   /** Startläge: skeppet i mitten, fiender utspridda över resten av cylindern. */
   reset(): void {
     const s = this.ship;
-    s.theta = 0; s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
+    s.theta = this.boss.active ? wrapAngle(this.boss.theta - 0.7) : 0; // under bosskampen dyker du upp en bit från bossen
+    s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
     s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = SPAWN_SHIELD;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
-    const n = Math.min(this.targetEnemies, MAX_ENEMIES);
+    const n = this.boss.active ? 0 : Math.min(this.targetEnemies, MAX_ENEMIES); // inga vanliga fiender under bosskampen
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
@@ -137,8 +161,54 @@ export class Game {
   private killEnemy(e: Enemy, hooks: Hooks): void {
     e.alive = false;
     hooks.enemyKilled(e);
+    if (this.boss.active) return; // under bosskampen kommer inga nya fiender
+    this.dropCrystal(e);
     // Håll antalet uppe: en ny fiende dyker upp någonstans en bit från spelaren, på slumpmässig sida.
     this.placeEnemy(e, this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 2.2));
+  }
+
+  /** Varje fiende du skjuter ner släpper en lysande kristall. */
+  private dropCrystal(e: Enemy): void {
+    const c = this.crystals.find((x) => !x.alive);
+    if (!c) return;
+    c.alive = true; c.theta = e.theta; c.y = e.y; c.life = CRYSTAL_LIFE;
+    c.velTheta = ((Math.random() - 0.5) * 3) / RADIUS; c.velY = 1 + Math.random() * 2;
+  }
+
+  private updateCrystals(dt: number, hooks: Hooks): void {
+    const ship = this.ship;
+    for (const c of this.crystals) {
+      if (!c.alive) continue;
+      c.life -= dt;
+      if (c.life <= 0) { c.alive = false; continue; }
+      c.velY *= Math.exp(-1.5 * dt); c.velTheta *= Math.exp(-1.5 * dt); // driver ut och stannar
+      c.theta = wrapAngle(c.theta + c.velTheta * dt);
+      c.y = Math.min(Y_MAX, Math.max(Y_MIN, c.y + c.velY * dt));
+      if (!ship.alive) continue;
+      const dx = angleDiff(ship.theta, c.theta) * RADIUS, dy = ship.y - c.y;
+      const d = Math.hypot(dx, dy);
+      if (d < CRYSTAL_PICKUP) {
+        c.alive = false;
+        this.crystalPoints += TUNING.crystalValue;
+        hooks.crystal?.(c);
+        if (this.crystalPoints >= BOSS_GOAL && !this.boss.active && !this.bossDone) this.startBoss(hooks);
+      } else if (d < CRYSTAL_MAGNET) { // skeppet drar kristallen till sig
+        const pull = (1 - d / CRYSTAL_MAGNET) * 16 * dt;
+        c.theta = wrapAngle(c.theta + ((dx / d) * pull) / RADIUS);
+        c.y += (dy / d) * pull;
+      }
+    }
+  }
+
+  /** Bossen dyker upp: alla andra fiender, deras skott och kristallerna försvinner, och du möter bara bossen. */
+  startBoss(hooks?: Hooks): void {
+    for (const e of this.enemies) e.alive = false;
+    for (const b of this.enemyBullets) b.alive = false;
+    for (const c of this.crystals) c.alive = false;
+    const b = this.boss;
+    b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0;
+    updateBossPosition(b, this.time);
+    hooks?.bossSpawned?.(b);
   }
 
   update(dt: number, input: Input, hooks: Hooks): void {
@@ -163,7 +233,7 @@ export class Game {
       } else if (!input.fire && ship.fireCooldown < 0) {
         ship.fireCooldown = 0;
       }
-    } else {
+    } else if (this.state === 'play') {
       ship.respawnTimer -= dt;
       if (ship.respawnTimer <= 0) this.reset();
     }
@@ -227,7 +297,8 @@ export class Game {
       if (b.life <= 0 || b.y < Y_MIN - 0.5 || b.y > HEIGHT + 1) b.alive = false;
     }
 
-    if (this.boss.active) updateBossPosition(this.boss, this.time);
+    if (this.boss.active) { updateBossPosition(this.boss, this.time); this.boss.flash = Math.max(0, this.boss.flash - dt); }
+    this.updateCrystals(dt, hooks);
     this.collide(hooks);
   }
 
@@ -329,6 +400,7 @@ export class Game {
     ship.alive = false;
     ship.respawnTimer = RESPAWN_DELAY;
     hooks.shipKilled(ship);
+    if (--this.lives <= 0) { this.lives = 0; this.state = 'over'; hooks.gameOver?.(); }
   }
 
   private spawnBullet(): void {
@@ -345,9 +417,32 @@ export class Game {
     b.life = TUNING.bulletLife;
   }
 
+  /** Dina skott mot bossen: träff i ögat tar tre gånger så mycket som träff i kroppen. */
+  private hitBoss(hooks: Hooks): void {
+    const boss = this.boss, sh = bossShape();
+    const dir = angleDiff(this.ship.theta, boss.theta) >= 0 ? 1 : -1; // ögat sitter på sidan mot skeppet
+    for (const b of this.bullets) {
+      if (!b.alive || !boss.active) continue;
+      const dx = angleDiff(b.theta, boss.theta) * RADIUS, dy = b.y - boss.y;
+      const ex = dx - dir * sh.eyeDx, ey = dy - sh.eyeDy;
+      const eye = ex * ex + ey * ey < (sh.eyeR + BULLET_R) ** 2;
+      if (!eye && (dx / (sh.rx + BULLET_R)) ** 2 + (dy / (sh.ry + BULLET_R)) ** 2 >= 1) continue;
+      b.alive = false;
+      boss.hp -= eye ? EYE_DAMAGE : 1;
+      boss.flash = 0.12;
+      hooks.bossHit?.(eye, boss);
+      if (boss.hp <= 0) {
+        boss.active = false; this.bossDone = true; this.state = 'won';
+        for (const x of this.bullets) x.alive = false;
+        hooks.bossDied?.(boss);
+      }
+    }
+  }
+
   private collide(hooks: Hooks): void {
     const ship = this.ship;
     const sc = TUNING.modelScale; // träffytorna följer modellernas storlek
+    if (this.boss.active) this.hitBoss(hooks);
     for (const b of this.bullets) {
       if (!b.alive) continue;
       for (const e of this.enemies) {
