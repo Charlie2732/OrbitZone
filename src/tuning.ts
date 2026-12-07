@@ -103,7 +103,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'bossRingEvery', group: 'Boss', label: 'Skottring var (s)', min: 2, max: 20, step: 1, value: 5 },
   { key: 'bossDodge', group: 'Boss', label: 'Bossen väjer (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'crystalLife', group: 'Boss', label: 'Kristallen ligger kvar (s)', min: 2, max: 20, step: 0.5, value: 4 },
-  { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 2 },
+  { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 4.5 },
   { key: 'tripleTime', group: 'Skott', label: 'Trippelskottet varar (s)', min: 3, max: 60, step: 1, value: 15 },
   { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 50 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },

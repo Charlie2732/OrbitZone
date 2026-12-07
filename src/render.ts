@@ -14,6 +14,7 @@ import { bossShape, BEAM_LENGTH, BEAM_WARN, type Boss } from './boss';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
+import { makeCrystalMesh } from './crystal';
 import { makeDesert, type Desert } from './desert';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
@@ -93,7 +94,7 @@ export class Renderer {
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop];
-    this.scene.add(...this.space, this.shipLight, this.boomLight);
+    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera);
@@ -455,6 +456,8 @@ export class Renderer {
 
   private city!: THREE.Object3D;
   private desert: Desert | null = null;
+  private gems = makeCrystalMesh(80);
+  private gemDummy = new THREE.Object3D();
   private space: THREE.Object3D[] = []; // stjärnor, golvglöd och nebulosa: bara på bana 1
   private ambient!: THREE.AmbientLight;
   private sun!: THREE.DirectionalLight;
@@ -731,16 +734,27 @@ export class Renderer {
     return n;
   }
 
-  /** Kristaller: ett kallt, vitblått sken som guppar och blinkar när de snart försvinner. */
+  /** Kristaller: slipade stenar som snurrar och guppar, med ett svagt sken. De blinkar när de snart försvinner. */
   private writeCrystals(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    let count = 0;
+    const d = this.gemDummy;
     for (const c of game.crystals) {
-      if (!c.alive || n + 3 > MAX_PARTICLES) continue;
+      if (!c.alive || n + 2 > MAX_PARTICLES || count >= this.gems.instanceMatrix.count) continue;
       if (c.life < 1.5 && Math.floor(this.time * 10) % 2 === 0) continue; // blinkar före det är slut
       const x = RADIUS * Math.sin(c.theta), z = RADIUS * Math.cos(c.theta);
-      const y = c.y + Math.sin(this.time * 3 + c.theta * 20) * 0.15;
-      n = this.puff(n, m, col, e, x, y, z, 1.5, 0.1, 0.9, 1.6);
-      n = this.puff(n, m, col, e, x, y, z, 0.6, 1.8, 2.6, 3.0);
+      const phase = c.theta * 20;
+      const y = c.y + Math.sin(this.time * 3 + phase) * 0.12;
+      d.position.set(x, y, z);
+      d.rotation.set(0.25, this.time * 2.2 + phase, 0.18);
+      d.scale.setScalar(0.55);
+      d.updateMatrix();
+      this.gems.setMatrixAt(count++, d.matrix);
+      n = this.puff(n, m, col, e, x, y, z, 0.7, 0.02, 0.2, 0.38); // svagt sken runt stenen
+      const spark = Math.max(0, Math.sin(this.time * 4 + phase * 3)) ** 12; // en glimt då och då i spetsen
+      if (spark > 0.05) n = this.puff(n, m, col, e, x, y + 0.22, z, 0.26 * spark, 2.4, 2.8, 3);
     }
+    this.gems.count = count;
+    this.gems.instanceMatrix.needsUpdate = true;
     return n;
   }
 
