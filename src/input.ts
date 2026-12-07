@@ -3,6 +3,7 @@
 //   flyga:   WASD (↑/↓ går också för höjd), vänster joystick på mobil
 //   skjuta:  ← skjuter åt vänster, → åt höger (Z/X likadant), oavsett hur du flyger
 //            Mellanslag/Enter/J/K/mus skjuter åt det håll skeppet tittar
+//   bomb:    B, egen knapp på mobil
 import type { Input } from './entities';
 
 export const input: Input = { moveX: 0, moveY: 0, fire: false, fireDir: 0 };
@@ -23,13 +24,14 @@ const LEFT_FIRE_KEYS = ['KeyZ'];
 const RIGHT_FIRE_KEYS = ['KeyX'];
 const GAME_KEYS = new Set([
   ...FACING_FIRE_KEYS, ...LEFT_FIRE_KEYS, ...RIGHT_FIRE_KEYS,
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB',
 ]);
 
 export function initInput(): void {
   const stick = document.getElementById('stick')!;
   const fireL = document.getElementById('fireL')!;
   const fireR = document.getElementById('fireR')!;
+  const bomb = document.getElementById('bomb')!;
 
   // Capture-läge: vi hinner före panelens egna reglage. Tryck på en spelknapp släpper panelens fokus,
   // annars skulle piltangenterna ändra ett reglage i stället för att styra skeppet.
@@ -39,11 +41,13 @@ export function initInput(): void {
     if (el instanceof HTMLElement && el !== document.body) el.blur();
     e.preventDefault();
     keys.add(e.code);
+    if (e.code === 'KeyB' && !e.repeat) input.bomb = true; // ett tryck, en bomb (spelet nollar den)
   }, true);
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => keys.clear());
 
   window.addEventListener('pointerdown', (e) => {
+    if (e.target === bomb) { input.bomb = true; return; }
     if (e.target === fireL) { fireButtons.set(e.pointerId, -1); return; }
     if (e.target === fireR) { fireButtons.set(e.pointerId, 1); return; }
     // Mus: håll ner knappen på spelytan för att skjuta (inte i panelen).

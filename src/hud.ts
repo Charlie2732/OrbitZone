@@ -36,6 +36,9 @@ const count = document.createElement('div');
 css(count, { position: 'fixed', top: '50px', left: '0', right: '0', zIndex: '5', pointerEvents: 'none', display: 'none', textAlign: 'center', font: 'bold 16px monospace', letterSpacing: '3px', color: '#ffd27a', textShadow: '0 0 10px #ff8a20' });
 
 const memo: Record<string, string | number> = {};
+const bombs = document.createElement('div');
+css(bombs, { position: 'fixed', top: '42px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '3px', color: '#ffd27a', textShadow: '0 0 8px #ff8a20' });
+
 const set = (k: string, v: string | number, f: () => void) => { if (memo[k] !== v) { memo[k] = v; f(); } };
 
 function button(text: string, onClick: () => void): HTMLButtonElement {
@@ -59,8 +62,9 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(lives, bar, count, end);
+  if (!bar.isConnected) document.body.append(lives, bombs, bar, count, end);
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
+  set('bombs', game.bombs, () => { bombs.textContent = `BOMB ${'●'.repeat(game.bombs)}`; });
   const left = game.state === 'play' && game.triple > 0 ? Math.ceil(game.triple) : 0;
   set('triple', left, () => { count.textContent = `TRIPPELSKOTT ${left}`; count.style.display = left ? 'block' : 'none'; });
   const boss = game.boss;

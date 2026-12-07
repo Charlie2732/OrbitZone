@@ -32,6 +32,7 @@ export interface Tuning {
   crystalLife: number; // sekunder en kristall ligger kvar
   crystalMagnet: number; // inom så här långt drar skeppet kristallen till sig
   tripleTime: number; // så många sekunder trippelskottet varar
+  bombRange: number; // hur långt bombens chockvåg når
   crystalValue: number; // poäng per kristall (1000 behövs för att möta bossen)
   crashMargin: number; // krashhöjd relativt stadens högsta punkt: lägre (mer negativt) = du kan dyka längre ner mellan husen
   enemyDodge: number; // chans (0–1) att en fiende väjer när ett av dina skott är på väg mot den. 0 = väjer aldrig
@@ -105,6 +106,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'crystalLife', group: 'Boss', label: 'Kristallen ligger kvar (s)', min: 2, max: 20, step: 0.5, value: 4 },
   { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 4.5 },
   { key: 'tripleTime', group: 'Skott', label: 'Trippelskottet varar (s)', min: 3, max: 60, step: 1, value: 15 },
+  { key: 'bombRange', group: 'Skott', label: 'Bombens räckvidd', min: 10, max: 60, step: 1, value: 28 },
   { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 50 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },

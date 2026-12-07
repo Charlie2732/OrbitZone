@@ -21,6 +21,7 @@ const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bi
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
+if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
 if (params.boss) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
 
@@ -55,10 +56,15 @@ const hooks: Hooks = {
     particles.emitMuzzle(ship, game.ship.theta, game.ship.y + noseY, game.ship.facing, game.ship.velTheta, quality.level);
   },
   enemyShot(kind) { playEnemyShot(kind); },
-  enemyKilled(e) {
+  bomb(s) {
+    renderer.addTrauma(0.3);
+    renderer.addExplosionLight(s.theta, s.y, 24);
+    playExplosion(true);
+  },
+  enemyKilled(e, byBomb) {
     hitstop = Math.max(hitstop, TUNING.hitstop / 1000);
     particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, 1, true);
-    renderer.addTrauma(0.35);
+    if (!byBomb) renderer.addTrauma(0.35); // bomben skakar en gång, inte en gång per fiende
     renderer.addExplosionLight(e.theta, e.y, 8);
     playExplosion();
   },

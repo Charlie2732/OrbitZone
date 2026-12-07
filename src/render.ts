@@ -16,6 +16,7 @@ import { type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
 import { makeCrystalMesh } from './crystal';
 import { makeShieldMesh } from './shield';
+import { makeShockwave } from './shockwave';
 import { makeDesert, type Desert } from './desert';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
@@ -95,7 +96,7 @@ export class Renderer {
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop];
-    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield);
+    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera);
@@ -460,6 +461,7 @@ export class Renderer {
   private gems = makeCrystalMesh(80);
   private gemDummy = new THREE.Object3D();
   private shield = makeShieldMesh();
+  private shock = makeShockwave(RADIUS + 0.6);
   private space: THREE.Object3D[] = []; // stjärnor, golvglöd och nebulosa: bara på bana 1
   private ambient!: THREE.AmbientLight;
   private sun!: THREE.DirectionalLight;
@@ -593,6 +595,7 @@ export class Renderer {
     n = this.writeTracers(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     this.placeShield(game);
+    this.shock.update(game.wave);
     this.debris.count = n;
     this.debris.instanceMatrix.needsUpdate = true;
     this.debris.instanceColor!.needsUpdate = true;

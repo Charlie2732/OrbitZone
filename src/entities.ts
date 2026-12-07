@@ -8,7 +8,7 @@ import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, type EnemyKind,
 import { Boss, bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
-export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1 }
+export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean }
 
 export const MAX_ENEMIES = 500;
 const MAX_BULLETS = 128;
@@ -24,6 +24,10 @@ const enemyHit = (): number => ((1 + TUNING.enemyScale) / 2) * 0.82; // träffyt
 const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
+export const BOMBS = 2; // så många bomber har du när banan börjar
+const MAX_BOMBS = 3;
+export const BOMB_TIME = 0.6; // så länge tar chockvågen att nå ut
+const BOMB_BOSS = 0.1; // andel av bossens liv som en bomb tar
 export const FILL_GOAL = 500; // så många kristallpoäng fyller mätaren en gång
 export const FILLS_TO_BOSS = 2; // 1:a fyllningen: trippelskott en stund (bana 1). 2:a: bossen kommer
 const SPREAD_VY = 7; // trippelskottets sidoskott: fart uppåt och nedåt
@@ -75,7 +79,8 @@ export class Bullet {
 export interface Hooks {
   shot(): void;
   enemyShot(kind: BulletKind): void;
-  enemyKilled(e: Enemy): void;
+  enemyKilled(e: Enemy, byBomb?: boolean): void;
+  bomb?(s: Ship): void;
   shipKilled(s: Ship): void;
   /** Valfria: kristall upplockad, bossen dyker upp/träffas/dör, spelet slut. */
   crystal?(c: Crystal): void;
@@ -129,6 +134,10 @@ export class Game {
   /** Sekunder kvar av trippelskottet. Tiden står still medan du är död. */
   triple = 0;
   bossDone = false;
+  bombs = BOMBS;
+  endlessBombs = false; // ?bomber: bomberna tar aldrig slut, bara för test
+  /** Bombens chockvåg: var den startade och hur länge den vuxit. */
+  wave = { active: false, t: 0, theta: 0, y: 0, hitBoss: false };
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
     for (let i = 0; i < MAX_ENEMIES; i++) {
@@ -148,7 +157,7 @@ export class Game {
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
     this.level = level;
-    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.triple = 0; this.crystalPoints = 0; this.bossDone = false;
+    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.triple = 0; this.bombs = BOMBS; this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
     for (const c of this.crystals) c.alive = false;
     this.reset();
@@ -162,6 +171,7 @@ export class Game {
     s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
+    this.wave.active = false;
     const n = this.boss.active || this.level === 2 ? 0 : Math.min(this.targetEnemies, MAX_ENEMIES); // inga vanliga fiender under bosskampen
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
@@ -184,11 +194,11 @@ export class Game {
     e.alive = true;
   }
 
-  private killEnemy(e: Enemy, hooks: Hooks): void {
+  private killEnemy(e: Enemy, hooks: Hooks, byBomb = false): void {
     e.alive = false;
-    hooks.enemyKilled(e);
+    hooks.enemyKilled(e, byBomb);
     if (this.boss.active) return; // under bosskampen kommer inga nya fiender
-    this.dropCrystal(e);
+    if (!byBomb) this.dropCrystal(e); // bomben är en räddning, inte ett sätt att fylla mätaren
     // Håll antalet uppe: en ny fiende dyker upp någonstans en bit från spelaren, på slumpmässig sida.
     this.placeEnemy(e, this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 2.2));
   }
@@ -313,6 +323,7 @@ export class Game {
         hooks.crystal?.(c);
         if (this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
           this.fills++;
+          this.bombs = Math.min(MAX_BOMBS, this.bombs + 1);
           if (this.fills === (this.level === 1 ? 1 : 2)) this.triple = TUNING.tripleTime; // bana 2: först efter andra rundan
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
@@ -339,7 +350,33 @@ export class Game {
     hooks?.bossSpawned?.(b);
   }
 
+  /** Bomben: en chockvåg från skeppet. En i taget. */
+  private useBomb(hooks: Hooks): void {
+    const s = this.ship, w = this.wave;
+    if (!s.alive || this.state !== 'play' || this.bombs <= 0 || w.active) return;
+    if (!this.endlessBombs) this.bombs--;
+    w.active = true; w.t = 0; w.theta = s.theta; w.y = s.y; w.hitBoss = false;
+    hooks.bomb?.(s);
+  }
+
+  /** Allt vågen sveper över försvinner: fiender sprängs, deras skott slocknar, bossen tar lite skada. */
+  private updateWave(dt: number, hooks: Hooks): void {
+    const w = this.wave;
+    if (!w.active) return;
+    w.t += dt;
+    const r = TUNING.bombRange * Math.min(1, w.t / BOMB_TIME);
+    const inside = (theta: number, y: number) => Math.hypot(angleDiff(theta, w.theta) * RADIUS, y - w.y) < r;
+    for (const b of this.enemyBullets) if (b.alive && inside(b.theta, b.y)) b.alive = false;
+    for (const e of this.enemies) if (e.alive && inside(e.theta, e.y)) this.killEnemy(e, hooks, true);
+    if (this.boss.active && !w.hitBoss && inside(this.boss.theta, this.boss.y)) {
+      w.hitBoss = true;
+      this.damageBoss(TUNING.bossHealth * BOMB_BOSS, false, hooks);
+    }
+    if (w.t >= BOMB_TIME) w.active = false;
+  }
+
   update(dt: number, input: Input, hooks: Hooks): void {
+    if (input.bomb) { input.bomb = false; this.useBomb(hooks); }
     this.time += dt;
     const ship = this.ship;
     if (ship.alive && ship.shield > 0) ship.shield -= dt;
@@ -451,6 +488,7 @@ export class Game {
       bs.flash = Math.max(0, bs.flash - dt);
       this.updateBossAttacks(dt, hooks);
     }
+    this.updateWave(dt, hooks);
     this.updateCrystals(dt, hooks);
     this.collide(hooks);
   }
