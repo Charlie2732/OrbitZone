@@ -48,6 +48,21 @@ function button(text: string, onClick: () => void): HTMLButtonElement {
   return b;
 }
 
+let endShownAt = 0;
+
+/** Handkontrollen i slutmenyn: upp/ner byter knapp, A trycker. Kort spärr så att man inte råkar trycka mitt i skjutandet. */
+export function padMenu(nav: -1 | 0 | 1, ok: boolean): void {
+  if (end.style.display !== 'flex') return;
+  const buttons = [...end.querySelectorAll('button')];
+  let i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  if (nav || (ok && i < 0)) {
+    i = i < 0 ? 0 : (i + nav + buttons.length) % buttons.length;
+    buttons[i]?.focus({ focusVisible: true } as FocusOptions);
+    if (nav) return;
+  }
+  if (ok && performance.now() - endShownAt > 900) buttons[i]?.click();
+}
+
 function showEnd(title: string, sub: string, color: string, level: number, next?: () => void): void {
   end.innerHTML = '';
   const h = document.createElement('div'); h.textContent = title; h.style.color = color;
@@ -58,6 +73,7 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
   if (next) end.append(button('NÄSTA BANA', () => { end.style.display = 'none'; next(); }));
   end.append(again);
   end.style.display = 'flex';
+  endShownAt = performance.now();
 }
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */

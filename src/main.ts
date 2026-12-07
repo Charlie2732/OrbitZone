@@ -6,7 +6,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam } from './audio';
-import { updateHud, announce } from './hud';
+import { updateHud, announce, padMenu } from './hud';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
@@ -130,7 +130,10 @@ function frame(now: number): void {
     playExplosion();
   }
 
-  pollInput();
+  const pad = pollInput();
+  if (pad.any && !introVisible()) { initAudio(); startMusic(); }
+  if (pad.start && !introVisible()) toggleMusic();
+  padMenu(pad.nav, pad.ok);
   if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt; // hitstop: simuleringen står still, bilden och skakningen går vidare
   while (acc >= STEP) {
     game.update(STEP, input, hooks);

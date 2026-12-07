@@ -1,10 +1,11 @@
-// Indata: tangentbord (dator) och touch (mobil) blir samma fyra värden: moveX, moveY, fire, fireDir.
+// Indata: tangentbord, handkontroll (se gamepad.ts) och touch (mobil) blir samma fyra värden: moveX, moveY, fire, fireDir.
 // Som i Resogun är flygriktning och skjutriktning två olika saker:
 //   flyga:   WASD (↑/↓ går också för höjd), vänster joystick på mobil
 //   skjuta:  ← skjuter åt vänster, → åt höger (Z/X likadant), oavsett hur du flyger
 //            Mellanslag/Enter/J/K/mus skjuter åt det håll skeppet tittar
 //   bomb:    B, egen knapp på mobil
 import type { Input } from './entities';
+import { readPad, type PadState } from './gamepad';
 
 export const input: Input = { moveX: 0, moveY: 0, fire: false, fireDir: 0 };
 
@@ -101,17 +102,28 @@ export function initInput(): void {
 
 const down = (codes: string[]) => codes.some((c) => keys.has(c));
 
-/** Läser av tangenter och touch till `input`. Anropas en gång per bildruta. */
-export function pollInput(): void {
+let prevPad: PadState = readPad();
+
+/** Knapptryck på handkontrollen sedan förra bildrutan (för bomb, musik och menyer). */
+export interface PadPress { any: boolean; start: boolean; ok: boolean; nav: -1 | 0 | 1 }
+
+/** Läser av tangenter, handkontroll och touch till `input`. Anropas en gång per bildruta. */
+export function pollInput(): PadPress {
+  const pad = readPad(), was = prevPad;
+  prevPad = pad;
+  if (pad.bomb && !was.bomb) input.bomb = true;
   const kx = (down(['KeyD', 'ArrowRight']) ? 1 : 0) - (down(['KeyA', 'ArrowLeft']) ? 1 : 0);
   const ky = (down(['KeyW', 'ArrowUp']) ? 1 : 0) - (down(['KeyS', 'ArrowDown']) ? 1 : 0);
-  input.moveX = Math.max(-1, Math.min(1, kx + stickX));
-  input.moveY = Math.max(-1, Math.min(1, ky + stickY));
+  input.moveX = Math.max(-1, Math.min(1, kx + stickX + pad.moveX));
+  input.moveY = Math.max(-1, Math.min(1, ky + stickY + pad.moveY));
 
   // Skjutriktning: -1 vänster, 1 höger, 0 = dit skeppet tittar. Båda åt olika håll samtidigt = dit skeppet tittar.
-  let left = down(LEFT_FIRE_KEYS), right = down(RIGHT_FIRE_KEYS);
+  let left = down(LEFT_FIRE_KEYS) || pad.left, right = down(RIGHT_FIRE_KEYS) || pad.right;
   for (const dir of fireButtons.values()) { if (dir < 0) left = true; else right = true; }
-  const facingFire = down(FACING_FIRE_KEYS) || mouseFire;
+  const facingFire = down(FACING_FIRE_KEYS) || mouseFire || pad.fire;
   input.fire = left || right || facingFire;
   input.fireDir = left && !right ? -1 : right && !left ? 1 : 0;
+
+  const start = pad.start && !was.start, ok = pad.ok && !was.ok;
+  return { any: start || ok || (pad.bomb && !was.bomb) || (pad.fire && !was.fire), start, ok, nav: pad.nav !== was.nav ? pad.nav : 0 };
 }
