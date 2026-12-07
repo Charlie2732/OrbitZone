@@ -26,6 +26,9 @@ export interface Tuning {
   bloomThreshold: number;
   enemySpeed: number; // enheter/s
   bossHealth: number; // hur mycket skada bossen tål (kroppen tar 1 per skott, ögat 3)
+  bossLaserEvery: number; // sekunder mellan bossens laser
+  bossRingEvery: number; // sekunder mellan bossens ring av skott
+  bossDodge: number; // chans (0–1) att bossen väjer när ett av dina skott är på väg mot den
   crystalValue: number; // poäng per kristall (1000 behövs för att möta bossen)
   crashMargin: number; // krashhöjd relativt stadens högsta punkt: lägre (mer negativt) = du kan dyka längre ner mellan husen
   enemyDodge: number; // chans (0–1) att en fiende väjer när ett av dina skott är på väg mot den. 0 = väjer aldrig
@@ -91,6 +94,9 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'crashMargin', group: 'Skepp', label: 'Krashhöjd (lägre = dyk djupare)', min: -2.5, max: 1, step: 0.1, value: -1.2 },
   { key: 'enemyDodge', group: 'Fiende', label: 'Väjer för skott (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'bossHealth', group: 'Boss', label: 'Bossens liv', min: 10, max: 1000, step: 10, value: 150 },
+  { key: 'bossLaserEvery', group: 'Boss', label: 'Laser var (s)', min: 3, max: 30, step: 1, value: 10 },
+  { key: 'bossRingEvery', group: 'Boss', label: 'Skottring var (s)', min: 2, max: 20, step: 1, value: 5 },
+  { key: 'bossDodge', group: 'Boss', label: 'Bossen väjer (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 50 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },

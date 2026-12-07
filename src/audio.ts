@@ -18,6 +18,22 @@ export function initAudio(): void {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
 
+/** Bossens laser: varning (stigande ton) eller själva strålen (djup och lång). */
+export function playBossBeam(fire: boolean): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = fire ? 'sawtooth' : 'square';
+  const [f0, f1, len, vol] = fire ? [110, 70, 0.9, 0.16] : [500, 1200, 1.0, 0.05];
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + len);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(master);
+  o.start(t); o.stop(t + len + 0.01);
+}
+
 /** Kristall upplockad: en kort, ljus klang. */
 export function playPickup(): void {
   if (!ctx) return;
@@ -49,7 +65,7 @@ export function playShot(): void {
 
 let lastEnemyShot = 0;
 /** Fiendeskott: varje vapen har sin egen klang, så man hör vad som kommer. */
-export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop' | 'laser'): void {
+export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop' | 'laser' | 'boll'): void {
   if (!ctx) return;
   const t = ctx.currentTime;
   if (t - lastEnemyShot < 0.05) return;
@@ -62,6 +78,7 @@ export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop' | 'laser')
     lang: ['sawtooth', 1400, 260, 0.14, 0.04],
     drop: ['sine', 420, 160, 0.22, 0.07],
     laser: ['sawtooth', 2200, 240, 0.2, 0.05],
+    boll: ['square', 520, 140, 0.35, 0.07],
   }[kind] as [OscillatorType, number, number, number, number];
   o.type = type;
   o.frequency.setValueAtTime(f0, t);

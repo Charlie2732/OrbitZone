@@ -10,7 +10,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TUNING } from './tuning';
-import { bossShape, type Boss } from './boss';
+import { bossShape, BEAM_LENGTH, BEAM_WARN, type Boss } from './boss';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { BULLET_MODEL, type VoxelModel } from './voxels';
 import { cityBuildings } from './city';
@@ -77,6 +77,8 @@ export class Renderer {
   /** Bossmodellen. Läget kommer från spelet (game.boss). */
   private bossMesh: THREE.Group | null = null;
   private bossMats: THREE.MeshStandardMaterial[] = [];
+  /** Bossens skottring, ritad som glödande puffar som växer med tiden. */
+  private balls: { theta: number; y: number; age: number }[] = [];
 
   constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -292,7 +294,7 @@ export class Renderer {
     this.bossYaw += wrapAngle(want - this.bossYaw) * 0.08; // vrider sig mjukt när du flyger förbi
     g.rotation.y = this.bossYaw;
     const blink = boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0; // blinkar vid träff
-    for (const mm of this.bossMats) mm.emissiveIntensity = blink ? 2.4 : 0.5;
+    for (const mm of this.bossMats) mm.emissiveIntensity = blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5; // arg boss pulserar
     g.scale.setScalar(size / 1.9);
   }
 
@@ -474,8 +476,10 @@ export class Renderer {
     if (this.ufos) { this.ufos.count = u; this.ufos.instanceMatrix.needsUpdate = true; }
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
     this.lasers.length = 0;
+    this.balls.length = 0;
     for (const b of game.enemyBullets) {
       if (b.alive && b.kind === 'laser') { this.lasers.push(b); continue; }
+      if (b.alive && b.kind === 'boll') { this.balls.push(b); continue; }
       const model = getBulletModel(b.kind);
       if (b.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, b.theta, b.y, Math.sign(b.velTheta) || 1);
     }
@@ -541,6 +545,8 @@ export class Renderer {
       n++;
     }
     n = this.writeLasers(n, m, col, e);
+    n = this.writeBalls(n, m, col, e);
+    n = this.writeBeam(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     n = this.writeShield(n, m, col, e, game);
     this.debris.count = n;
@@ -557,6 +563,52 @@ export class Renderer {
     m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
     col[n * 3] = r; col[n * 3 + 1] = g; col[n * 3 + 2] = b;
     return n + 1;
+  }
+
+  /** Bossens skott: ett rött sken med het kärna. De är små i början och växer medan de flyger ut. */
+  private writeBalls(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
+    for (const b of this.balls) {
+      if (n + 2 > MAX_PARTICLES) break;
+      const g = 0.45 + Math.min(1.6, b.age * 0.5); // växer
+      const x = RADIUS * Math.sin(b.theta), z = RADIUS * Math.cos(b.theta);
+      n = this.puff(n, m, col, e, x, b.y, z, g * 1.5, 1.9, 0.12, 0.08);
+      n = this.puff(n, m, col, e, x, b.y, z, g * 0.65, 3.0, 1.5, 1.1);
+    }
+    return n;
+  }
+
+  /** Laserstrålen från ögat: ögat laddar (växande sken) under varningen, sedan en rak stråle som bleknar mot slutet. */
+  private writeBeam(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const b = game.boss;
+    if (!b.active || b.beam === 'off') return n;
+    const fire = b.beam === 'fire';
+    const step = fire ? 0.5 : 0.7;
+    const count = Math.floor(BEAM_LENGTH / step);
+    if (n + count * (fire ? 2 : 1) + 3 > MAX_PARTICLES) return n;
+    const eyeY = b.y + bossShape().eyeDy;
+    const ex = RADIUS * Math.sin(b.beamTheta), ez = RADIUS * Math.cos(b.beamTheta);
+    const warm = fire ? 1 : Math.min(1, b.beamT / BEAM_WARN);
+    // ögat: laddningsglöd som växer, och en kraftig blixt när strålen går
+    const flick = fire ? 1 : 0.7 + 0.3 * Math.sin(this.time * 40);
+    n = this.puff(n, m, col, e, ex, eyeY, ez, (fire ? 2.4 : 0.8 + 1.4 * warm), 3.0 * flick, 0.5 * flick, 0.3 * flick);
+    n = this.puff(n, m, col, e, ex, eyeY, ez, (fire ? 1.0 : 0.3 + 0.5 * warm), 3.0, 2.2 * warm, 1.8 * warm);
+    const blink = fire ? 1 : (Math.floor(this.time * 12) % 2 === 0 ? 1 : 0.35);
+    const pulse = fire ? 0.85 + 0.15 * Math.sin(this.time * 60) : 1;
+    for (let i = 1; i < count; i++) {
+      const dist = i * step;
+      const y = eyeY + b.beamSlope * dist;
+      if (y < 3 || y > HEIGHT) break; // strålen slutar där banan tar slut
+      const th = b.beamTheta + (b.beamDir * dist) / RADIUS;
+      const x = RADIUS * Math.sin(th), z = RADIUS * Math.cos(th);
+      const f = (1 - dist / BEAM_LENGTH) ** 0.8 * (0.3 + 0.7 * warm) * blink * pulse; // bleknar mot slutet
+      if (fire) {
+        n = this.puff(n, m, col, e, x, y, z, 1.3, 3.0 * f, 0.35 * f, 0.2 * f);
+        n = this.puff(n, m, col, e, x, y, z, 0.55, 3.0 * f, 1.8 * f, 1.4 * f);
+      } else {
+        n = this.puff(n, m, col, e, x, y, z, 0.55, 2.6 * f, 0.15 * f, 0.1 * f);
+      }
+    }
+    return n;
   }
 
   /** Kristaller: ett kallt, vitblått sken som guppar och blinkar när de snart försvinner. */

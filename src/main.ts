@@ -5,7 +5,7 @@ import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
-import { initAudio, playShot, playExplosion, playEnemyShot, playPickup } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam } from './audio';
 import { updateHud } from './hud';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic } from './music';
@@ -56,6 +56,7 @@ const hooks: Hooks = {
     playExplosion();
   },
   crystal() { playPickup(); },
+  bossBeam(phase) { playBossBeam(phase === 'fire'); },
   bossSpawned(b) {
     renderer.addTrauma(0.2);
     playExplosion(true);

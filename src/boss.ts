@@ -8,7 +8,24 @@ export class Boss {
   y = HEIGHT * 0.58;
   hp = 1; maxHp = 1;
   flash = 0; // sekunder kvar av träffblinkningen
+  /** Attacker: tid till nästa skottring och nästa laser, och laserns läge. */
+  ringTimer = 3; laserTimer = 6;
+  beam: 'off' | 'warn' | 'fire' = 'off';
+  beamT = 0; beamSlope = 0; beamDir: 1 | -1 = 1; beamTheta = 0;
+  /** Fart (enheter/s) i sidled och höjd. Bossen flyger med fart och tröghet, den hoppar inte. */
+  velT = 0; velY = 0;
+  /** Klocka för det lugna slingrandet, och vila mellan väjningar. */
+  swayT = 0; dodgeRest = 0;
+  /** Under halva livet blir bossen arg: den rör sig och attackerar fortare. */
+  get rage(): boolean { return this.active && this.hp < this.maxHp * 0.5; }
 }
+
+/** Laserstrålens längd, tjocklek (halva) och tider i sekunder. */
+export const BEAM_LENGTH = 30; // kort nog att inte kröka sig långt runt cylindern
+export const BEAM_HALF = 0.5;
+export const BEAM_WARN = 1.2; // varning före strålen, så du hinner flytta dig
+export const BEAM_FIRE = 0.8;
+export const RING_COUNT = 18; // kulor i skottringen
 
 /** Bossens mått i världsenheter (ungefär 2,5 UFO:n bred). Träffytan är en ellips som följer kroppen, inte de spretiga piggarna. */
 export function bossShape(): { size: number; rx: number; ry: number; eyeDx: number; eyeDy: number; eyeR: number } {
@@ -17,8 +34,5 @@ export function bossShape(): { size: number; rx: number; ry: number; eyeDx: numb
   return { size, rx: size * 0.38, ry: size * 0.3, eyeDx: size * 0.18, eyeDy: size * 0.04, eyeR: size * 0.09 };
 }
 
-/** Långsamt fram och tillbaka. */
-export function updateBossPosition(b: Boss, time: number): void {
-  b.theta = 0.12 + 0.1 * Math.sin(time * 0.35);
-  b.y = HEIGHT * 0.58 + Math.sin(time * 0.55);
-}
+/** Bossens mellanläge i höjd: mitt på banan. */
+export const BOSS_BASE_Y = HEIGHT * 0.58;

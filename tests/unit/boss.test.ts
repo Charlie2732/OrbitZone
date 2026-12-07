@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { Game, BOSS_GOAL, LIVES, type Hooks } from '../../src/entities';
 import { bossShape } from '../../src/boss';
 import { resetTuning, TUNING } from '../../src/tuning';
-import { RADIUS } from '../../src/world';
+import { RADIUS, angleDiff as angleD } from '../../src/world';
 
 const none = { moveX: 0, moveY: 0, fire: false, fireDir: 0 as const };
 type H = Hooks & { deaths: number; over: number; hits: number; eyeHits: number; died: number; crystals: number };
@@ -37,14 +37,6 @@ describe('bossen', () => {
     g.update(1 / 120, none, h);
     expect(g.boss.active).toBe(false);
     expect(g.ship.alive).toBe(true);
-  });
-  it('svävar långsamt fram och tillbaka', () => {
-    const g = new Game(0, true), h = mk();
-    g.startBoss();
-    const xs: number[] = [];
-    for (let i = 0; i < 30 * 120; i++) { g.update(1 / 120, none, h); if (i % 120 === 0) xs.push(g.boss.theta); }
-    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.1);
-    for (let i = 1; i < xs.length; i++) expect(Math.abs(xs[i] - xs[i - 1])).toBeLessThan(0.1);
   });
   it('flyger du in i bossen exploderar du, förbi går bra', () => {
     const g = new Game(0, false), h = mk();
@@ -91,6 +83,122 @@ describe('bossen', () => {
     expect(h.died).toBe(1);
     g.crystalPoints = BOSS_GOAL; g.update(1 / 120, none, h);
     expect(g.boss.active).toBe(false);
+  });
+});
+
+describe('bossens attacker', () => {
+  const run = (g: Game, h: Hooks, secs: number) => { for (let i = 0; i < secs * 120; i++) g.update(1 / 120, none, h); };
+  it('skjuter en ring av små skott var 5:e sekund som växer', () => {
+    const g = new Game(0, true), h = mk();
+    g.startBoss(h);
+    g.ship.theta = 2.5;
+    run(g, h, 3.2); // första ringen efter 3 s
+    const ring = g.enemyBullets.filter((b) => b.alive && b.kind === 'boll');
+    expect(ring.length).toBe(18);
+    expect(new Set(ring.map((b) => Math.round(Math.atan2(b.velY, b.velTheta * RADIUS) * 10))).size).toBeGreaterThan(12); // åt alla håll
+    expect(ring[0].age).toBeLessThan(0.3);
+    run(g, h, 3.8); // de första skotten har flugit i 4 s och är större
+    expect(g.enemyBullets.filter((b) => b.alive && b.kind === 'boll' && b.age > 1.5).length).toBeGreaterThan(0); // de som flyger sidledes finns kvar
+    run(g, h, 1.1); // nästa ring kom 5 s efter första
+    expect(g.enemyBullets.filter((b) => b.alive && b.kind === 'boll' && b.age < 0.5).length).toBe(18);
+  });
+  it('ögat skjuter en laser var 10:e sekund, med varning först', () => {
+    const g = new Game(0, true), h = mk();
+    const beams: string[] = [];
+    (h as unknown as { bossBeam: (p: string) => void }).bossBeam = (p) => beams.push(p);
+    g.startBoss(h);
+    g.ship.theta = 2.5;
+    run(g, h, 6.5); // första lasern efter 6 s: varning
+    expect(beams).toEqual(['warn']);
+    expect(g.boss.beam).toBe('warn');
+    run(g, h, 1.6);
+    expect(beams).toEqual(['warn', 'fire']);
+    run(g, h, 1.2);
+    expect(g.boss.beam).toBe('off');
+    run(g, h, 8.5); // nästa varning 10 s efter den första
+    expect(beams.filter((x) => x === 'warn').length).toBe(2);
+  });
+  it('strålen är rak från ögat och skadar bara när den är på, och bara där den går', () => {
+    const g = new Game(0, false), h = mk();
+    g.startBoss(h);
+    g.ship.shield = 0;
+    g.boss.laserTimer = 0.001; g.boss.ringTimer = 99;
+    const stay = () => { g.ship.theta = g.boss.theta + 0.5; g.ship.y = g.boss.y + 0.5; g.ship.velY = 0; g.ship.velTheta = 0; g.boss.dodgeRest = 99; };
+    for (let i = 0; i < 120 * 1; i++) { stay(); g.update(1 / 120, none, h); } // varningen
+    expect(g.boss.beam).toBe('warn');
+    expect(g.ship.alive).toBe(true);
+    for (let i = 0; i < 120 * 1.2 && g.ship.alive; i++) { stay(); g.update(1 / 120, none, h); }
+    expect(g.ship.alive).toBe(false); // strålen siktade på dig och träffade
+  });
+  it('lasern missar om du flyttar dig efter att den låsts', () => {
+    const g = new Game(0, false), h = mk();
+    g.startBoss(h);
+    g.ship.shield = 0;
+    g.boss.laserTimer = 0.001; g.boss.ringTimer = 99;
+    const at = (y: number) => { g.ship.theta = g.boss.theta + 0.5; g.ship.y = y; g.ship.velY = 0; g.ship.velTheta = 0; g.boss.dodgeRest = 99; };
+    for (let i = 0; i < 120 * 0.95; i++) { at(g.boss.y + 0.5); g.update(1 / 120, none, h); } // siktet följer dig under början av varningen
+    for (let i = 0; i < 120 * 2; i++) { at(g.boss.y - 5); g.update(1 / 120, none, h); } // du har flyttat dig ner innan strålen går
+    expect(g.ship.alive).toBe(true);
+  });
+});
+
+describe('smart boss', () => {
+  const run = (g: Game, h: Hooks, secs: number) => { for (let i = 0; i < secs * 120; i++) g.update(1 / 120, none, h); };
+  it('jagar dig: står du långt bort kommer den ikapp, så du kan inte skjuta på långt håll', () => {
+    const g = new Game(0, true), h = mk();
+    g.startBoss(h);
+    g.ship.theta = 2.5; g.ship.velTheta = 0;
+    run(g, h, 15);
+    expect(Math.abs(angleD(g.boss.theta, g.ship.theta))).toBeLessThan(0.8); // inom skotthåll
+  });
+  it('rör sig mjukt med fart: ingen hoppar mellan två bildrutor', () => {
+    const g = new Game(0, true), h = mk();
+    g.startBoss(h); g.ship.theta = 2.5;
+    let prevT = g.boss.theta, prevY = g.boss.y, maxStep = 0;
+    for (let i = 0; i < 120 * 20; i++) {
+      g.update(1 / 120, none, h);
+      maxStep = Math.max(maxStep, Math.abs(angleD(g.boss.theta, prevT)) * RADIUS, Math.abs(g.boss.y - prevY));
+      prevT = g.boss.theta; prevY = g.boss.y;
+    }
+    expect(maxStep).toBeLessThan(0.2); // högst ~24 enheter/s per steg på 1/120 s
+  });
+  it('kastar sig ur vägen för ett skott med en knuff i farten, och glider sedan vidare', () => {
+    TUNING.bossDodge = 1;
+    const g = new Game(0, true), h = mk();
+    g.startBoss(h); g.ship.theta = g.boss.theta - 1; g.boss.y = 10;
+    for (let i = 0; i < 240; i++) g.update(1 / 120, none, h); // lugnar sig
+    const y0 = g.boss.y;
+    const b = g.bullets[0]; b.alive = true; b.theta = g.boss.theta - 8 / RADIUS; b.y = g.boss.y; b.velTheta = TUNING.bulletSpeed / RADIUS; b.life = 1;
+    let moved = 0, jump = 0, prev = g.boss.y;
+    for (let i = 0; i < 120 * 1.2; i++) { g.update(1 / 120, none, h); moved = Math.max(moved, Math.abs(g.boss.y - y0)); jump = Math.max(jump, Math.abs(g.boss.y - prev)); prev = g.boss.y; }
+    expect(moved).toBeGreaterThan(1);
+    expect(jump).toBeLessThan(0.12); // mjukt, inget ryck
+  });
+  it('väjer inte om skottet ändå skulle missa, och inte alls om chansen är noll', () => {
+    TUNING.bossDodge = 1;
+    const g = new Game(0, true), h = mk();
+    g.startBoss(h); g.ship.theta = g.boss.theta - 1; g.boss.y = 10;
+    for (let i = 0; i < 240; i++) g.update(1 / 120, none, h);
+    const v0 = g.boss.velY;
+    const b = g.bullets[0]; b.alive = true; b.theta = g.boss.theta - 8 / RADIUS; b.y = g.boss.y + 8; b.velTheta = TUNING.bulletSpeed / RADIUS; b.life = 1;
+    for (let i = 0; i < 60; i++) g.update(1 / 120, none, h);
+    expect(Math.abs(g.boss.velY - v0)).toBeLessThan(2);
+    TUNING.bossDodge = 0;
+    const g2 = new Game(0, true); g2.startBoss(h); g2.ship.theta = g2.boss.theta - 1; g2.boss.y = 10;
+    for (let i = 0; i < 240; i++) g2.update(1 / 120, none, h);
+    const w0 = g2.boss.velY;
+    const b2 = g2.bullets[0]; b2.alive = true; b2.theta = g2.boss.theta - 8 / RADIUS; b2.y = g2.boss.y; b2.velTheta = TUNING.bulletSpeed / RADIUS; b2.life = 1;
+    for (let i = 0; i < 60; i++) g2.update(1 / 120, none, h);
+    expect(Math.abs(g2.boss.velY - w0)).toBeLessThan(2);
+  });
+  it('under halva livet blir bossen arg och skjuter oftare', () => {
+    const calm = new Game(0, true), angry = new Game(0, true), h = mk();
+    calm.startBoss(h); angry.startBoss(h);
+    angry.boss.hp = Math.floor(angry.boss.maxHp * 0.4);
+    expect(angry.boss.rage).toBe(true);
+    expect(calm.boss.rage).toBe(false);
+    const t = (g: Game) => { g.boss.ringTimer = 0.001; g.update(1 / 120, none, h); return g.boss.ringTimer; };
+    expect(t(angry)).toBeLessThan(t(calm) * 0.7);
   });
 });
 

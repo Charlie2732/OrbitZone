@@ -5,7 +5,7 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, type EnemyKind, type BulletKind } from './enemies';
-import { Boss, bossShape, updateBossPosition } from './boss';
+import { Boss, bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
 export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1 }
@@ -57,7 +57,7 @@ export class Enemy {
 }
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
-  theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false; kind: BulletKind = 'klot';
+  theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false; kind: BulletKind = 'klot'; age = 0;
 }
 export class Crystal {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
@@ -75,6 +75,7 @@ export interface Hooks {
   crystal?(c: Crystal): void;
   bossSpawned?(b: Boss): void;
   bossHit?(eye: boolean, b: Boss): void;
+  bossBeam?(phase: 'warn' | 'fire'): void;
   bossDied?(b: Boss): void;
   gameOver?(): void;
 }
@@ -175,6 +176,96 @@ export class Game {
     c.velTheta = ((Math.random() - 0.5) * 3) / RADIUS; c.velY = 1 + Math.random() * 2;
   }
 
+  /**
+   * Bossen flyger som en smart motståndare: den jagar dig och håller ett lagom avstånd (så du inte kan stå långt bort och
+   * skjuta), slingrar lugnt upp och ner och styr mot din höjd. Allt sker med fart och tröghet (fjäder och dämpning), så
+   * rörelsen blir mjuk. Ser den ett skott komma kastar den sig ur vägen med en knuff i farten och glider sedan vidare.
+   */
+  private moveBoss(dt: number): void {
+    const b = this.boss, ship = this.ship, sh = bossShape();
+    const rage = b.rage;
+    b.swayT += dt * (rage ? 1.6 : 1);
+    // Önskat läge: en bit framför skeppet (det håll det tittar åt, så du kan skjuta på bossen), och en höjd mellan mitten och din.
+    const wantDx = angleDiff(ship.theta + ship.facing * 0.32, b.theta) * RADIUS; // mot önskad plats, i enheter
+    const lo = Y_MIN + sh.ry, hi = Y_MAX - sh.ry;
+    const wantY = Math.min(hi, Math.max(lo, BOSS_BASE_Y + (ship.y - BOSS_BASE_Y) * 0.4 + Math.sin(b.swayT * 0.55) * 2));
+    const k = rage ? 2.2 : 1.4, c = rage ? 2.8 : 2.2; // fjäder och dämpning
+    const maxV = rage ? 15 : 11;
+    b.velT += (k * wantDx - c * b.velT) * dt;
+    b.velY += (k * 1.6 * (wantY - b.y) - c * b.velY) * dt;
+    b.velT = Math.max(-maxV, Math.min(maxV, b.velT));
+    b.velY = Math.max(-maxV * 0.7, Math.min(maxV * 0.7, b.velY));
+    this.dodgeBoss(dt);
+    b.theta = wrapAngle(b.theta + (b.velT * dt) / RADIUS);
+    b.y = Math.min(hi, Math.max(lo, b.y + b.velY * dt));
+  }
+
+  /** Ser bossen ett av dina skott komma kastar den sig upp eller ner, men inte alltid och med vila efteråt. */
+  private dodgeBoss(dt: number): void {
+    const b = this.boss, sh = bossShape();
+    if (b.dodgeRest > 0) b.dodgeRest -= dt;
+    if (TUNING.bossDodge <= 0 || b.dodgeRest > 0) return;
+    for (const bu of this.bullets) {
+      if (!bu.alive) continue;
+      const ahead = angleDiff(b.theta, bu.theta) * RADIUS * Math.sign(bu.velTheta); // positivt = bossen ligger framför skottet
+      const speed = Math.abs(bu.velTheta) * RADIUS;
+      if (ahead < 2 || ahead > speed * DODGE_SEE) continue;
+      const dy = b.y - bu.y;
+      if (Math.abs(dy) > sh.ry + 0.8) continue; // skottet skulle ändå missa
+      b.dodgeRest = b.rage ? 1.0 : 1.6;
+      if (Math.random() >= TUNING.bossDodge) return;
+      let dir = dy >= 0 ? 1 : -1; // bort från skottet
+      if (b.y + dir * sh.ry * 1.5 > Y_MAX - sh.ry) dir = -1; else if (b.y + dir * sh.ry * 1.5 < Y_MIN + sh.ry) dir = 1;
+      b.velY = dir * (b.rage ? 9 : 7); // en knuff: fjädern drar den tillbaka mjukt
+      return;
+    }
+  }
+
+  /**
+   * Bossens attacker. Ögat skjuter en laser var 10:e sekund (med varning först), och var 5:e sekund kommer en ring av
+   * små skott från bossen som växer medan de flyger ut.
+   */
+  private updateBossAttacks(dt: number, hooks: Hooks): void {
+    const b = this.boss, sh = bossShape(), ship = this.ship;
+    const dir = angleDiff(ship.theta, b.theta) >= 0 ? 1 : -1;
+    b.ringTimer -= dt;
+    if (b.ringTimer <= 0) {
+      b.ringTimer += TUNING.bossRingEvery * (b.rage ? 0.6 : 1); // arg boss skjuter oftare
+      const a0 = Math.random() * Math.PI * 2, sp = TUNING.enemyBulletSpeed * 0.8;
+      for (let i = 0; i < RING_COUNT; i++) {
+        const a = a0 + (i / RING_COUNT) * Math.PI * 2;
+        this.spawnEnemyBullet('boll', b.theta, b.y, Math.cos(a) * sp, Math.sin(a) * sp, 5);
+      }
+      hooks.enemyShot('boll');
+    }
+    b.laserTimer -= dt; // tickar hela tiden, så lasern kommer exakt var 10:e sekund
+    if (b.beam === 'off') {
+      if (b.laserTimer <= 0) { // varningen börjar: strålen går från ögat åt ditt håll, och siktar på din höjd
+        b.laserTimer += TUNING.bossLaserEvery * (b.rage ? 0.6 : 1);
+        b.beam = 'warn'; b.beamT = 0; b.beamDir = dir;
+        b.beamTheta = wrapAngle(b.theta + (b.beamDir * sh.eyeDx) / RADIUS);
+        b.beamSlope = this.aimSlope();
+        hooks.bossBeam?.('warn');
+      }
+    } else {
+      b.beamT += dt;
+      b.beamTheta = wrapAngle(b.theta + (b.beamDir * sh.eyeDx) / RADIUS);
+      if (b.beam === 'warn') {
+        if (b.beamT < BEAM_WARN * 0.6 && ship.alive) b.beamSlope += (this.aimSlope() - b.beamSlope) * Math.min(1, dt * 4); // siktar på dig först, låses sedan
+        if (b.beamT >= BEAM_WARN) { b.beam = 'fire'; hooks.bossBeam?.('fire'); }
+      } else if (b.beamT >= BEAM_WARN + BEAM_FIRE) b.beam = 'off';
+    }
+  }
+
+  /** Lutningen (höjd per enhet längs strålen) som gör att en rak stråle från ögat går genom skeppet. */
+  private aimSlope(): number {
+    const b = this.boss, ship = this.ship;
+    const eyeY = b.y + bossShape().eyeDy;
+    const ahead = angleDiff(ship.theta, b.beamTheta) * RADIUS * b.beamDir;
+    if (ahead < 0) return 0; // skeppet är bakom ögat: strålen går rakt ut
+    return Math.max(-0.6, Math.min(0.6, (ship.y - eyeY) / Math.max(8, ahead)));
+  }
+
   private updateCrystals(dt: number, hooks: Hooks): void {
     const ship = this.ship;
     for (const c of this.crystals) {
@@ -207,7 +298,9 @@ export class Game {
     for (const c of this.crystals) c.alive = false;
     const b = this.boss;
     b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0;
-    updateBossPosition(b, this.time);
+    b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
+    b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0;
+    b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
     hooks?.bossSpawned?.(b);
   }
 
@@ -293,11 +386,16 @@ export class Game {
       if (!b.alive) continue;
       b.theta = wrapAngle(b.theta + b.velTheta * dt);
       b.y += b.velY * dt;
-      b.life -= dt;
+      b.life -= dt; b.age += dt;
       if (b.life <= 0 || b.y < Y_MIN - 0.5 || b.y > HEIGHT + 1) b.alive = false;
     }
 
-    if (this.boss.active) { updateBossPosition(this.boss, this.time); this.boss.flash = Math.max(0, this.boss.flash - dt); }
+    if (this.boss.active) {
+      const bs = this.boss;
+      this.moveBoss(dt);
+      bs.flash = Math.max(0, bs.flash - dt);
+      this.updateBossAttacks(dt, hooks);
+    }
     this.updateCrystals(dt, hooks);
     this.collide(hooks);
   }
@@ -335,7 +433,7 @@ export class Game {
     const b = this.enemyBullets.find((x) => !x.alive);
     if (!b) return;
     b.alive = true; b.kind = kind; b.theta = theta; b.y = y;
-    b.velTheta = vx / RADIUS; b.velY = vy; b.life = life;
+    b.velTheta = vx / RADIUS; b.velY = vy; b.life = life; b.age = 0;
   }
 
   /** Varje typ har sitt eget vapen. Står fienden utom räckhåll väntar den med timern på noll. */
@@ -432,8 +530,9 @@ export class Game {
       boss.flash = 0.12;
       hooks.bossHit?.(eye, boss);
       if (boss.hp <= 0) {
-        boss.active = false; this.bossDone = true; this.state = 'won';
+        boss.active = false; this.bossDone = true; this.state = 'won'; boss.beam = 'off';
         for (const x of this.bullets) x.alive = false;
+        for (const x of this.enemyBullets) x.alive = false;
         hooks.bossDied?.(boss);
       }
     }
@@ -474,11 +573,18 @@ export class Game {
         return;
       }
     }
+    const bs = this.boss;
+    if (bs.active && bs.beam === 'fire' && !this.invincible) { // lasern från ögat
+      const ahead = angleDiff(ship.theta, bs.beamTheta) * RADIUS * bs.beamDir; // hur långt ut i strålens riktning du är
+      const beamY = bs.y + bossShape().eyeDy + bs.beamSlope * Math.max(0, ahead); // strålen är rak från ögat
+      if (ahead > -1 && ahead < BEAM_LENGTH && Math.abs(ship.y - beamY) < BEAM_HALF + SHIP_R * 0.7) { this.killShip(hooks); return; }
+    }
     for (const b of this.enemyBullets) {
       if (!b.alive) continue;
       const dx = angleDiff(ship.theta, b.theta) * RADIUS;
       const dy = ship.y - b.y;
-      if (dx * dx + dy * dy >= ((BULLET_RADIUS[b.kind] + SHIP_R) * sc) ** 2) continue;
+      const r = b.kind === 'boll' ? BULLET_RADIUS.boll + Math.min(0.9, b.age * 0.2) : BULLET_RADIUS[b.kind]; // bossens kulor växer medan de flyger
+      if (dx * dx + dy * dy >= ((r + SHIP_R) * sc) ** 2) continue;
       b.alive = false; // oförstörbar spelare tar inte skada, skottet försvinner ändå
       if (!this.invincible) { this.killShip(hooks); return; }
     }
