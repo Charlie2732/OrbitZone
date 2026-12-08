@@ -10,7 +10,7 @@ varying float vT, vFacing, vAngle;
 void main() {
   float t = 0.5 - position.y;                       // 0 vid utblåset, 1 i spetsen
   float angle = atan(position.z, position.x);
-  float profile = (0.82 + 0.35 * sin(min(t * 3.4, 3.14159))) * pow(1.0 - t, 0.75);
+  float profile = (0.82 + 0.35 * sin(min(t * 3.4, 3.14159))) * pow(max(1.0 - t, 0.0001), 0.75);
   float wobble = uSpeed * t * 0.35 * sin(t * 11.0 - uTime * 34.0 + uSeed);
   vec3 radial = vec3(0.0, cos(angle), sin(angle));
   vec3 p = vec3(-t * uLen, 0.0, 0.0) + radial * uRad * profile;
@@ -34,7 +34,7 @@ float noise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 void main() {
-  float t = vT;
+  float t = clamp(vT, 0.0, 1.0);
   float gas = noise(vec2(t * 9.0 - uTime * (14.0 + 12.0 * uSpeed) + uSeed, vAngle * 2.0 + uSeed));
   gas = mix(1.0, 0.45 + 1.1 * gas, smoothstep(0.05, 0.7, t)); // lugn vid hålet, trasig mot spetsen
 
@@ -47,7 +47,7 @@ void main() {
   float diamond = pow(max(0.0, cos((t * 4.2 - 0.12) * 6.28318)), 10.0) * (1.0 - t) * uSpeed * uCore;
   colour += vec3(1.0, 0.85, 0.7) * diamond * 2.4;
 
-  float soft = pow(vFacing, mix(2.2, 1.3, uCore));                  // mjuka kanter, tät mitt
+  float soft = pow(clamp(vFacing, 0.0001, 1.0), mix(2.2, 1.3, uCore));                  // mjuka kanter, tät mitt
   float alpha = soft * (1.0 - smoothstep(0.55, 1.0, t)) * gas;
   gl_FragColor = vec4(colour * (0.7 + 0.35 * uCore) * uPower * alpha, 1.0);
 }
