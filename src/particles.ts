@@ -3,7 +3,7 @@
 import { TUNING } from './tuning';
 import { RADIUS, localToWorld, modelUnit, toWorld } from './world';
 import type { VoxelModel } from './voxels';
-import { nose, type ShipDef } from './ships';
+import { onTrack, type GunTip } from './guns';
 
 export const MAX_PARTICLES = 6000;
 const DRAG = 1.2;
@@ -108,23 +108,23 @@ export class Particles {
   }
 
   /**
-   * Mynningsflamma: en mycket kort, spetsig eldslåga rakt ut ur nosen (vit i roten, orange i spetsen),
-   * som följer med skeppet. Inga gnistor som sprätter åt sidorna.
+   * Mynningsflamma: en mycket kort rosa låga vid varje spjutspets (nästan vit i roten), som följer med skeppet.
    */
-  emitMuzzle(ship: ShipDef, theta: number, y: number, facing: number, velTheta: number, quality: number): void {
+  emitMuzzle(tips: GunTip[], theta: number, y: number, facing: number, velTheta: number, quality: number): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
     const along = velTheta * RADIUS;
-    const vx = Math.cos(theta) * along, vz = -Math.sin(theta) * along;
     const flicker = 0.85 + Math.random() * 0.3;
-    const tip = nose(ship, TUNING.shipScale);
-    for (let i = 0; i < 5; i++) {
-      const f = i / 4; // 0 = vid mynningen, 1 = flammans spets
-      localToWorld(theta, y, facing, tip.dx + i * 0.9 * flicker, tip.dy, 0, this.tmp, 0, modelUnit());
-      this.emit(
-        this.tmp[0], this.tmp[1], this.tmp[2], vx, 0, vz,
-        2.6 - f * 0.8, 2.2 - f * 1.5, 1.4 - f * 1.3,
-        0.055, (0.62 - f * 0.4) * flicker,
-      );
+    for (const tip of tips) {
+      const at = onTrack(tip), r = RADIUS + at.out;
+      for (let i = 0; i < 4; i++) {
+        const f = i / 3; // 0 = vid mynningen, 1 = flammans spets
+        const th = theta + at.angle + (facing * i * 0.7 * flicker * modelUnit()) / RADIUS;
+        this.emit(
+          r * Math.sin(th), y + tip.up, r * Math.cos(th), Math.cos(th) * along, 0, -Math.sin(th) * along,
+          3.2 - f * 0.6, 0.7 - f * 0.6, 2.8 - f * 0.8,
+          0.06, (0.9 - f * 0.5) * flicker,
+        );
+      }
     }
   }
 

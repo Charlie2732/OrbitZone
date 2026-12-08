@@ -1018,15 +1018,19 @@ export class Renderer {
   private writeTracers(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
     const PARTS = 12;
     for (const b of game.bullets) {
-      if (!b.alive || n + PARTS + 1 > MAX_PARTICLES) continue;
+      if (!b.alive || n + 2 * PARTS + 2 > MAX_PARTICLES) continue;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
       const length = Math.min(3.2, (TUNING.bulletLife - b.life) * speed + 0.2);
-      for (let i = PARTS - 1; i >= 0; i--) {
+      for (const gun of b.guns) for (let i = PARTS - 1; i >= 0; i--) {
         const f = i / PARTS, back = f * length;
-        const th = b.theta - ((vt / speed) * back) / RADIUS, y = b.y - (b.velY / speed) * back, k = 1 - f;
-        n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), (0.18 + 0.42 * k) * TUNING.modelScale, 2.4 * k + 0.4, 1.7 * k * k, 0.8 * k * k * k);
+        const th = b.theta + gun.theta - ((vt / speed) * back) / RADIUS, y = b.y + gun.y - (b.velY / speed) * back, k = 1 - f;
+        if (n >= MAX_PARTICLES) break;
+        n = this.puff(n, m, col, e, (RADIUS + gun.out) * Math.sin(th), y, (RADIUS + gun.out) * Math.cos(th), (0.18 + 0.42 * k) * TUNING.modelScale, 2.4 * k + 0.4, 1.7 * k * k, 0.8 * k * k * k);
       }
-      n = this.puff(n, m, col, e, RADIUS * Math.sin(b.theta), b.y, RADIUS * Math.cos(b.theta), 0.36 * TUNING.modelScale, 3, 2.9, 2.4);
+      for (const gun of b.guns) {
+        const th = b.theta + gun.theta;
+        if (n < MAX_PARTICLES) n = this.puff(n, m, col, e, (RADIUS + gun.out) * Math.sin(th), b.y + gun.y, (RADIUS + gun.out) * Math.cos(th), 0.36 * TUNING.modelScale, 3, 2.9, 2.4);
+      }
     }
     return n;
   }

@@ -1,6 +1,7 @@
 // Spelets tillstånd och regler: skepp, fiender, skott, kollisioner.
 // Ingen rendering här. Händelser (skott, död) skickas ut via Hooks så main.ts kan lägga på effekter.
 import { TUNING } from './tuning';
+import { gunTips, onTrack } from './guns';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose } from './ships';
@@ -118,6 +119,8 @@ export class Crystal {
 }
 export class Bullet {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
+  /** Bara utseendet: skottet ritas från båda sidospjuten. Förskjutning i vinkel, höjd och ut mot kameran. */
+  guns = [{ theta: 0, y: 0, out: 0 }, { theta: 0, y: 0, out: 0 }];
 }
 
 export interface Hooks {
@@ -858,6 +861,13 @@ export class Game {
     b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
     b.velY = vy;
     b.life = TUNING.bulletLife;
+    // träffen räknas som förut i mitten (samma skada), men det syns ett skott ur vardera spjutspetsen
+    gunTips(this.shipDef, s.facing, s.pitch, s.roll).forEach((tip, i) => {
+      const at = onTrack(tip);
+      b.guns[i].theta = angleDiff(wrapAngle(s.theta + at.angle), b.theta);
+      b.guns[i].y = s.y + tip.up - b.y;
+      b.guns[i].out = at.out;
+    });
   }
 
   /** Dina skott mot bossen: träff i ögat tar tre gånger så mycket som träff i kroppen. */

@@ -6,6 +6,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
+import { gunTips } from './guns';
 import { updateHud, announce, padMenu } from './hud';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
@@ -14,8 +15,8 @@ import { titleVisible, dismissTitle } from './titlescreen';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
-import { getShip, nose } from './ships';
-import { modelUnit, RADIUS, angleDiff } from './world';
+import { getShip } from './ships';
+import { RADIUS, angleDiff } from './world';
 import { TUNING } from './tuning';
 
 const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bildhastighet
@@ -59,9 +60,8 @@ window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic()
 const hooks: Hooks = {
   shot() {
     playShot();
-    // mynning och motor sitter på det lutande skeppet, så deras höjd följer lutningen
-    const noseY = nose(ship, TUNING.shipScale).dx * modelUnit() * Math.sin(game.ship.pitch);
-    particles.emitMuzzle(ship, game.ship.theta, game.ship.y + noseY, game.ship.facing, game.ship.velTheta, quality.level);
+    const s = game.ship;
+    particles.emitMuzzle(gunTips(ship, s.facing, s.pitch, s.roll), s.theta, s.y, s.facing, s.velTheta, quality.level);
   },
   enemyShot(kind) { playEnemyShot(kind); },
   bomb(s) {
