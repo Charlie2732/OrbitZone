@@ -112,6 +112,8 @@ export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.C
   const mat = new THREE.ShaderMaterial({
     uniforms: { uLines: { value: 1 }, uColor: { value: new THREE.Color().setRGB(0.1, 0.65, 1.0) } }, // streckens styrka (1 = full) och färg
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+    // ritas inte där en modell redan märkt bildpunkten (se hideLines), även om modellen ligger innanför cylindern
+    stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc, stencilRef: 1,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `varying vec2 vUv; uniform float uLines; uniform vec3 uColor;
       void main() {

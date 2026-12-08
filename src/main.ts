@@ -23,7 +23,7 @@ const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
 if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
-if (params.boss) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
+if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
 
 const particles = new Particles();
@@ -35,6 +35,8 @@ function goToLevel(level: number): void {
   if (level === 2) announce('BANA 2: ÖKNEN');
 }
 if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCount = 0; // ?flotta: bara krigsskeppen, för test
+// ?bana=2&boss: visar bana 2:s boss utan andra fiender. Den bara svävar än.
+if (params.boss && params.level === 2) { TUNING.hunterCount = 0; game.targetEnemies = 0; renderer.showBoss2(); }
 if (params.level === 2) goToLevel(2);
 const quality = new Quality();
 // På telefon backar kameran långt ut, så samma fart ser långsammare ut på skärmen: upp/ner får 1,5 gånger så hög fart (reglaget visar värdet).

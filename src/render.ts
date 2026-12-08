@@ -10,7 +10,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TUNING } from './tuning';
-import { bossShape, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
+import { bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
 import { makeRift } from './rift';
 import { addEyelids } from './bosseye';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
@@ -75,6 +75,31 @@ function glowCore(m: THREE.MeshStandardMaterial): void {
       totalEmissiveRadiance = emissiveColor.rgb * 0.5 + cyan * (emissiveColor.g * 7.0 + 0.4) * vec3(0.05, 0.75, 1.0);`);
   };
   m.customProgramCacheKey = () => 'warship';
+}
+
+/** Modellen skymmer cylinderns lodräta streck: den märker sina bildpunkter i stencilbufferten, som strecken hoppar över. */
+function hideLines(object: THREE.Object3D): void {
+  object.traverse((o) => {
+    const material = (o as THREE.Mesh).material;
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+      m.stencilWrite = true; m.stencilRef = 1; m.stencilZPass = THREE.ReplaceStencilOp;
+    }
+  });
+}
+
+/** Hur långt ut modellens mitt får ligga, för 64 vridningar, utan att någon punkt hamnar utanför cylindern. Räknas en gång. */
+function fitTable(geometry: THREE.BufferGeometry, size: number): number[] {
+  const p = geometry.getAttribute('position');
+  const edge = RADIUS - 0.3;
+  return Array.from({ length: 64 }, (_, step) => {
+    const turn = (step / 64) * Math.PI * 2, c = Math.cos(turn), s = Math.sin(turn);
+    let r = edge;
+    for (let i = 0; i < p.count; i++) {
+      const along = (p.getX(i) * c + p.getZ(i) * s) * size, out = (p.getZ(i) * c - p.getX(i) * s) * size;
+      r = Math.min(r, Math.sqrt(edge * edge - along * along) - out);
+    }
+    return r;
+  });
 }
 
 /** Jägarens nos ligger längs -x i filen. */
@@ -196,6 +221,7 @@ export class Renderer {
       map: makePuff(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }), MAX_PARTICLES);
     this.glow = this.makeMesh(geo, new THREE.MeshBasicMaterial(), 1024);
+    for (const m of [this.bodies, this.glow, this.gems]) hideLines(m);
     this.greens = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
       map: (this.debris.material as THREE.MeshBasicMaterial).map, transparent: true, depthWrite: false, fog: false,
     }), MAX_PARTICLES);
@@ -211,7 +237,7 @@ export class Renderer {
     this.makeBeam();
 
     // Flerprovtagning (MSAA) i bildkedjan: utan den blir alla kanter och tunna linjer kantiga och prickiga. Färre prov på telefon.
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 2 : 4 });
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 2 : 4, stencilBuffer: true });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), TUNING.bloomStrength, TUNING.bloomRadius, TUNING.bloomThreshold);
@@ -356,6 +382,7 @@ export class Renderer {
     const length = this.shipDef.length * this.shipMeshUnit; // samma längd som voxelskeppet
     loadShipModel(import.meta.env.BASE_URL + 'models/klinga.glb', length).then((g) => {
       g.matrixAutoUpdate = false;
+      hideLines(g); // före motorlågorna, som är genomskinliga
       this.shipMesh = g;
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit);
       g.add(this.jets.group);
@@ -371,6 +398,7 @@ export class Renderer {
       });
       const g = new THREE.Group();
       g.add(gltf.scene);
+      hideLines(g);
       g.visible = false;
       this.scene.add(g);
       this.bossMesh = g;
@@ -422,6 +450,45 @@ export class Renderer {
     this.blinkEye(boss);
   }
 
+  private boss2: THREE.Mesh | null = null;
+
+  /** Bana 2:s boss: lika stor som bana 1:s, svävar på sin plats. Laddas bara när den ska visas. */
+  showBoss2(): void {
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/boss2.glb').then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.5; } // lyser svagt, som bana 1:s boss
+      this.boss2 = new THREE.Mesh(geometry, material);
+      hideLines(this.boss2);
+      this.scene.add(this.boss2);
+    }).catch((e) => console.warn('Bana 2:s boss gick inte att ladda', e));
+  }
+
+  /** Svävar på sin plats och vrider sig mot dig, på samma sätt som bana 1:s boss. */
+  private placeBoss2(level: number, shipTheta: number, dt: number): void {
+    const mesh = this.boss2;
+    if (!mesh) return;
+    mesh.visible = level === 2;
+    const theta = 16 / RADIUS; // en bit framför startplatsen
+    const size = bossShape().size * 1.25;
+    this.boss2Fit ??= fitTable(mesh.geometry, size);
+    const y = BOSS_BASE_Y + Math.sin(this.time * 0.8) * 0.25;
+    const cam = this.camera.position;
+    const camA = Math.atan2(cam.x - mesh.position.x, cam.z - mesh.position.z); // rakt mot kameran
+    const dir = angleDiff(shipTheta, theta) >= 0 ? 1 : -1; // vilket håll skeppet är åt
+    const tanA = Math.atan2(dir * Math.cos(theta), -dir * Math.sin(theta)); // längs banan, mot skeppet
+    this.boss2Yaw += wrapAngle(camA + wrapAngle(tanA - camA) * 0.75 - this.boss2Yaw) * (1 - Math.exp(-dt * 5));
+    // så långt ut som möjligt med varje punkt innanför cylindern, för just den här vridningen
+    const at = (wrapAngle(this.boss2Yaw - theta) / (Math.PI * 2) + 1) * this.boss2Fit.length;
+    const i = Math.floor(at), n = this.boss2Fit.length;
+    const r = this.boss2Fit[i % n] + (this.boss2Fit[(i + 1) % n] - this.boss2Fit[i % n]) * (at - i);
+    mesh.position.set(r * Math.sin(theta), y, r * Math.cos(theta));
+    mesh.rotation.y = this.boss2Yaw;
+    mesh.scale.setScalar(size);
+  }
+
+  private boss2Yaw = 0;
+  private boss2Fit: number[] | null = null;
+
   private loadUfo(): void {
     loadInstancedModel(import.meta.env.BASE_URL + 'models/ufo.glb').then(({ geometry, material }) => {
       const ufos = new Map<string, THREE.InstancedMesh>();
@@ -432,6 +499,7 @@ export class Renderer {
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         mesh.frustumCulled = false;
         mesh.count = 0;
+        hideLines(mesh);
         this.scene.add(mesh);
         ufos.set(kind, mesh);
       }
@@ -447,6 +515,7 @@ export class Renderer {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;
+      hideLines(mesh);
       this.scene.add(mesh);
       this.tris = mesh;
     }).catch((e) => console.warn('Triangelmodellen gick inte att ladda, använder voxelfienderna', e));
@@ -460,6 +529,7 @@ export class Renderer {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;
+      hideLines(mesh);
       this.scene.add(mesh);
       this.warships = mesh;
     }).catch((e) => console.warn('Krigsskeppet gick inte att ladda, använder voxelfienden', e));
@@ -492,6 +562,7 @@ export class Renderer {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;
+      hideLines(mesh);
       this.scene.add(mesh);
       this.hunters = mesh;
     }).catch((e) => console.warn('Jägarmodellen gick inte att ladda, använder voxelfienden', e));
@@ -804,6 +875,7 @@ export class Renderer {
     this.writeDebris(particles, game);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
     this.placeBoss(game.boss, ship.theta);
+    this.placeBoss2(game.level, ship.theta, dt);
     this.rift.update(game.boss, this.camera, this.time);
     if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);
     this.updateStorm(dt, game);
