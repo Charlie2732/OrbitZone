@@ -54,6 +54,7 @@ export interface Tuning {
   hunterFlee: number; // farten när den flyr efter skottet
   hunterEvery: number; // sekunder mellan en jägares spjutskott
   hunterBeamSpeed: number; // spjutskottets fart (enheter/s)
+  desertLines: number; // styrkan på cylinderns streck i öknen (1 = som i staden)
   musicVolume: number; // 0 = ingen musik
   camMobile: number; // telefon liggande: kamerans avstånd gånger det här (lägre = närmare, cylindern och allt i den blir större, men du ser mindre åt sidorna)
   camArc: number; // hur stor del av banan som syns: halva bågen i grader (45 = en fjärdedel av omkretsen). Lägre = närmare
@@ -131,6 +132,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'hunterFlee', group: 'Jägare (bana 2)', label: 'Fart när den flyr', min: 8, max: 40, step: 1, value: 19 },
   { key: 'hunterEvery', group: 'Jägare (bana 2)', label: 'Tid mellan skott (s)', min: 1, max: 15, step: 0.5, value: 3.5 },
   { key: 'hunterBeamSpeed', group: 'Jägare (bana 2)', label: 'Strålens fart (enh/s)', min: 30, max: 150, step: 5, value: 75 },
+  { key: 'desertLines', group: 'Grafik', label: 'Strecken i öknen', min: 0.1, max: 1, step: 0.05, value: 0.45 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
   { key: 'camMobile', group: 'Kamera', label: 'Närmare på telefon (x)', min: 0.6, max: 1.2, step: 0.01, value: 1 },
   { key: 'camArc', group: 'Kamera', label: 'Synlig båge (halv, grader)', min: 20, max: 60, step: 1, value: 38 },

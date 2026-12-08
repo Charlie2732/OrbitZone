@@ -108,11 +108,12 @@ export function makeCityMesh(buildings: Building[]): THREE.InstancedMesh {
 export const CYL_LINES = 144;
 export const CYL_MAJOR_EVERY = 6;
 
-export function makeCylinder(radius: number, height: number): THREE.Mesh {
+export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
+    uniforms: { uLines: { value: 1 }, uColor: { value: new THREE.Color().setRGB(0.1, 0.65, 1.0) } }, // streckens styrka (1 = full) och färg
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec2 vUv;
+    fragmentShader: `varying vec2 vUv; uniform float uLines; uniform vec3 uColor;
       void main() {
         float x = vUv.x * ${CYL_LINES.toFixed(1)};
         float d = abs(fract(x - 0.5) - 0.5);           // avstånd till närmaste linje, i linjeavstånd
@@ -122,7 +123,7 @@ export function makeCylinder(radius: number, height: number): THREE.Mesh {
         float aa = fwidth(x) * 1.2;                    // kantutjämning: mjuk kant ungefär en bildpunkt bred
         float line = 1.0 - smoothstep(w, w + aa, d);
         float strength = major ? 0.3 : 0.1;            // svaga som förut: ramen ska skönjas, inte dominera
-        gl_FragColor = vec4(vec3(0.1, 0.65, 1.0) * (line * strength + 0.012), 1.0);
+        gl_FragColor = vec4(uColor * (line * strength * uLines + 0.012), 1.0);
       }`,
   });
   const m = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.4, radius - 0.4, height, 288, 1, true), mat);
@@ -132,7 +133,7 @@ export function makeCylinder(radius: number, height: number): THREE.Mesh {
 }
 
 /** Tunn, slät ljusring runt cylindern (övre och nedre kanten). */
-export function makeRing(radius: number, y: number, tube: number): THREE.Mesh {
+export function makeRing(radius: number, y: number, tube: number): THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial> {
   const geo = new THREE.TorusGeometry(radius, tube, 6, 256);
   geo.rotateX(Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.15, 0.7, 1.0) });

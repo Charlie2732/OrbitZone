@@ -633,6 +633,8 @@ export class Renderer {
   }
 
   private city!: THREE.Object3D;
+  private cylinder!: ReturnType<typeof makeCylinder>;
+  private rings: ReturnType<typeof makeRing>[] = [];
   private desert: Desert | null = null;
   private gems = makeCrystalMesh(80);
   private gemDummy = new THREE.Object3D();
@@ -648,6 +650,9 @@ export class Renderer {
     const desert = level === 2;
     if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
     this.city.visible = !desert;
+    // cylindern följer banans ljus: blå i staden, guld och koppar i öknen
+    (this.cylinder.material.uniforms.uColor.value as THREE.Color).setRGB(desert ? 1.0 : 0.1, desert ? 0.52 : 0.65, desert ? 0.16 : 1.0);
+    for (const r of this.rings) r.material.color.setRGB(desert ? 1.0 : 0.15, desert ? 0.55 : 0.7, desert ? 0.18 : 1.0);
     for (const o of this.space) o.visible = !desert;
     if (this.desert) this.desert.group.visible = desert;
     (this.scene.fog as THREE.Fog).color.set(desert ? 0x5a2414 : 0x061018);
@@ -662,8 +667,10 @@ export class Renderer {
   private writeTrack(): void {
     this.city = makeCityMesh(cityBuildings(RADIUS));
     this.scene.add(this.city);
-    this.scene.add(makeRing(RADIUS, HEIGHT, 0.11), makeRing(RADIUS, -0.55, 0.11));
-    this.scene.add(makeCylinder(RADIUS, HEIGHT));
+    this.rings = [makeRing(RADIUS, HEIGHT, 0.11), makeRing(RADIUS, -0.55, 0.11)];
+    this.scene.add(...this.rings);
+    this.cylinder = makeCylinder(RADIUS, HEIGHT);
+    this.scene.add(this.cylinder);
   }
 
   // --- en bildruta ------------------------------------------------------------------------
@@ -737,6 +744,7 @@ export class Renderer {
     this.bloomFade += (bloomTarget - this.bloomFade) * (1 - Math.exp(-1.5 * dt));
     this.bloomAllowed = this.bloomFade > 0.02;
     this.updateLook();
+    this.cylinder.material.uniforms.uLines.value = game.level === 2 ? TUNING.desertLines : 1;
     this.bloom.enabled = this.bloomAllowed && TUNING.bloomStrength > 0;
     this.bloom.strength = TUNING.bloomStrength * this.bloomFade * (IS_MOBILE ? 0.6 : 1); // på telefon blir glöden större i förhållande till bilden, så den dras ner
     this.bloom.radius = TUNING.bloomRadius;
