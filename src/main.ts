@@ -37,10 +37,12 @@ if (params.level === 2) goToLevel(2);
 const quality = new Quality();
 // På telefon backar kameran långt ut, så samma fart ser långsammare ut på skärmen: upp/ner får 1,5 gånger så hög fart (reglaget visar värdet).
 if (IS_MOBILE) TUNING.shipSpeedVertical = Math.min(20, TUNING.shipSpeedVertical * 1.5);
+// Fingerstyrning: kameran närmare (allt större) och halv träffyta, eftersom elden och styrningen är enklare att hantera då.
+if (IS_MOBILE) { TUNING.camMobile = 0.8; TUNING.shipHit /= 2; }
 if (IS_MOBILE) quality.level = 0.7; // telefoner börjar lägre i stället för att behöva ramla ner först
 const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
-initInput();
+initInput(IS_MOBILE);
 createPanel(params.debug, stats);
 preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan starta direkt när spelet börjar
 startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
@@ -136,6 +138,7 @@ function frame(now: number): void {
   }
 
   const pad = pollInput();
+  if (holding) input.bomb = false; // tryck på start- eller vridsidan ska inte följa med in i spelet
   if (pad.any && !introVisible()) { initAudio(); startMusic(); }
   if (pad.start && !introVisible() && !title) toggleMusic();
   padMenu(pad.nav, pad.ok);

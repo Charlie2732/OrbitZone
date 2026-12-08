@@ -21,7 +21,6 @@ const Y_FLOOR = 0.5; // absolut lägsta höjd (golvet under krashgränsen, så a
 const crashY = (): number => Math.max(Y_FLOOR + 0.1, TERRAIN_TOP + TUNING.crashMargin); // flyger skeppet så lågt har det nuddat husen och exploderar
 /** Fiendernas träffyta växer med deras storlek, men bara hälften så mycket (så det går att slinka förbi). */
 const enemyHit = (): number => ((1 + TUNING.enemyScale) / 2) * 0.82; // träffytan är mindre än fienden ser ut: man måste sikta
-const SHIP_R = 0.6; // träffytan på ditt skepp: mindre än skeppet ser ut, så att det går att slinka förbi
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
 export const BOMBS = 2; // så många bomber har du när banan börjar
@@ -703,13 +702,13 @@ export class Game {
     if (this.boss.active && !this.invincible) { // flyger du in i bossen exploderar du
       const sh = bossShape();
       const bx = angleDiff(ship.theta, this.boss.theta) * RADIUS, by = ship.y - this.boss.y;
-      if ((bx / (sh.rx + SHIP_R)) ** 2 + (by / (sh.ry + SHIP_R)) ** 2 < 1) { this.killShip(hooks); return; }
+      if ((bx / (sh.rx + TUNING.shipHit)) ** 2 + (by / (sh.ry + TUNING.shipHit)) ** 2 < 1) { this.killShip(hooks); return; }
     }
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const dx = angleDiff(ship.theta, e.theta) * RADIUS;
       const dy = ship.y - e.y;
-      if (dx * dx + dy * dy >= ((ENEMY_DEFS[e.kind].radius * enemyHit() + SHIP_R) * sc) ** 2) continue;
+      if (dx * dx + dy * dy >= ((ENEMY_DEFS[e.kind].radius * enemyHit() + TUNING.shipHit) * sc) ** 2) continue;
       if (this.invincible) {
         this.killEnemy(e, hooks);
       } else {
@@ -721,14 +720,14 @@ export class Game {
     if (bs.active && bs.beam === 'fire' && !this.invincible) { // lasern från ögat
       const ahead = angleDiff(ship.theta, bs.beamTheta) * RADIUS * bs.beamDir; // hur långt ut i strålens riktning du är
       const beamY = bs.y + bossShape().eyeDy + bs.beamSlope * Math.max(0, ahead); // strålen är rak från ögat
-      if (ahead > -1 && ahead < BEAM_LENGTH && Math.abs(ship.y - beamY) < BEAM_HALF + SHIP_R * 0.7) { this.killShip(hooks); return; }
+      if (ahead > -1 && ahead < BEAM_LENGTH && Math.abs(ship.y - beamY) < BEAM_HALF + TUNING.shipHit * 0.7) { this.killShip(hooks); return; }
     }
     for (const b of this.enemyBullets) {
       if (!b.alive) continue;
       const dx = angleDiff(ship.theta, b.theta) * RADIUS;
       const dy = ship.y - b.y;
       const r = b.kind === 'boll' ? BULLET_RADIUS.boll + Math.min(0.9, b.age * 0.2) : BULLET_RADIUS[b.kind]; // bossens kulor växer medan de flyger
-      if (dx * dx + dy * dy >= ((r + SHIP_R) * sc) ** 2) continue;
+      if (dx * dx + dy * dy >= ((r + TUNING.shipHit) * sc) ** 2) continue;
       b.alive = false; // oförstörbar spelare tar inte skada, skottet försvinner ändå
       if (!this.invincible) { this.killShip(hooks); return; }
     }

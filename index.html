@@ -9,22 +9,10 @@
       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
     button { touch-action: manipulation; }
     canvas { display: block; width: 100%; height: 100%; }
-    .fire { position: fixed; bottom: 8vmin; width: 18vmin; height: 18vmin; max-width: 110px; max-height: 110px;
-      border-radius: 50%; border: 3px solid #5ff; background: rgba(80,255,255,.12); display: none; user-select: none;
-      color: #5ff; font: 700 5vmin sans-serif; line-height: 18vmin; text-align: center; }
-    #fireL { right: calc(5vmin + 22vmin); } #fireR { right: 5vmin; }
-    #bomb { right: 5vmin; bottom: calc(8vmin + min(18vmin, 110px) + 4vmin); width: 14vmin; height: 14vmin; max-width: 84px; max-height: 84px; font-size: min(3.2vmin, 15px); }
-    #stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%;
-      border: 2px solid rgba(95,255,255,.5); display: none; pointer-events: none; }
-    @media (pointer: coarse) { .fire { display: block; } }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
-  <div id="stick"></div>
-  <div id="fireL" class="fire">◀</div>
-  <div id="fireR" class="fire">▶</div>
-  <div id="bomb" class="fire">BOMB</div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
