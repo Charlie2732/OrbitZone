@@ -2,6 +2,7 @@
 // sedan gul och orange mot spetsen, ringar ("diamanter") och böljande gas i fart. Sitter som barn till
 // skeppsmodellen, så de följer med hur planet än vänder och kränger.
 import * as THREE from 'three';
+import { TUNING } from './tuning';
 
 const VERT = /* glsl */ `
 uniform float uLen, uRad, uTime, uSpeed, uSeed;
@@ -23,7 +24,8 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
-uniform float uTime, uSpeed, uSeed, uCore;
+uniform float uTime, uSpeed, uSeed, uCore, uPower;
+uniform vec3 uTail;
 varying float vT, vFacing, vAngle;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -36,10 +38,10 @@ void main() {
   float gas = noise(vec2(t * 9.0 - uTime * (14.0 + 12.0 * uSpeed) + uSeed, vAngle * 2.0 + uSeed));
   gas = mix(1.0, 0.45 + 1.1 * gas, smoothstep(0.05, 0.7, t)); // lugn vid hålet, trasig mot spetsen
 
-  vec3 colour = mix(vec3(1.0, 0.55, 0.12), vec3(0.85, 0.16, 0.02), smoothstep(0.35, 0.95, t));
-  colour = mix(vec3(1.0, 0.82, 0.45), colour, smoothstep(0.05, 0.38, t));
-  colour = mix(colour, mix(vec3(0.3, 0.5, 1.0), vec3(1.0, 0.96, 0.9), 1.0 - smoothstep(0.0, 0.1, t)),
-               uCore * (1.0 - smoothstep(0.08, 0.5, t)));
+  // vitgul vid hålet, sedan orange, sedan skeppets lila/magenta längst bak
+  vec3 colour = mix(vec3(1.0, 0.42, 0.04), uTail, smoothstep(0.3, 0.62, t));
+  colour = mix(vec3(1.0, 0.86, 0.45), colour, smoothstep(0.04, 0.3, t));
+  colour = mix(colour, vec3(1.0, 0.96, 0.8), uCore * (1.0 - smoothstep(0.05, 0.4, t)));
 
   // ringarna bakom en efterbrännare: syns i fart och bleknar bakåt
   float diamond = pow(max(0.0, cos((t * 4.2 - 0.12) * 6.28318)), 10.0) * (1.0 - t) * uSpeed * uCore;
@@ -47,17 +49,17 @@ void main() {
 
   float soft = pow(vFacing, mix(2.2, 1.3, uCore));                  // mjuka kanter, tät mitt
   float alpha = soft * (1.0 - smoothstep(0.55, 1.0, t)) * gas;
-  gl_FragColor = vec4(colour * (0.55 + 0.3 * uCore) * alpha, 1.0);
+  gl_FragColor = vec4(colour * (0.7 + 0.35 * uCore) * uPower * alpha, 1.0);
 }
 `;
 
 const GLOW_FRAG = /* glsl */ `
-uniform float uSpeed, uTime;
+uniform float uSpeed, uTime, uPower;
 varying vec2 vUv;
 void main() {
   float d = length(vUv - 0.5) * 2.0;
   float a = pow(max(0.0, 1.0 - d), 1.6) * (0.9 + 0.5 * uSpeed + 0.08 * sin(uTime * 53.0));
-  gl_FragColor = vec4(vec3(1.0, 0.62, 0.28) * a * 0.8, 1.0);
+  gl_FragColor = vec4(vec3(1.0, 0.62, 0.28) * a * 0.8 * uPower, 1.0);
 }
 `;
 
@@ -68,6 +70,7 @@ export class JetFlames {
   private flames: { mat: THREE.ShaderMaterial; len: number; rad: number }[] = [];
   private glows: THREE.ShaderMaterial[] = [];
   private speed = 0;
+  private tail = new THREE.Color();
 
   /** `length` = planets längd i modellens egna mått. Utblåsen är uppmätta på klinga.glb. */
   constructor(private length: number) {
@@ -75,10 +78,10 @@ export class JetFlames {
     const disc = new THREE.PlaneGeometry(1, 1);
     for (const side of [1, -1]) {
       // yttre mjuk låga + inre het kärna
-      for (const [core, len, rad] of [[0, 1, 1], [1, 0.62, 0.55]]) {
+      for (const [core, len, rad] of [[0, 1, 1], [1, 0.5, 0.55]]) {
         const mat = new THREE.ShaderMaterial({
           vertexShader: VERT, fragmentShader: FRAG, ...additive,
-          uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core } },
+          uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core }, uPower: { value: 1 }, uTail: { value: this.tail } },
         });
         this.add(new THREE.Mesh(tube, mat), -0.498, side);
         this.flames.push({ mat, len, rad });
@@ -86,7 +89,7 @@ export class JetFlames {
       // glöden inne i utblåset
       const glow = new THREE.ShaderMaterial({
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: GLOW_FRAG, ...additive, uniforms: { uSpeed: { value: 0 }, uTime: { value: 0 } },
+        fragmentShader: GLOW_FRAG, ...additive, uniforms: { uSpeed: { value: 0 }, uTime: { value: 0 }, uPower: { value: 1 } },
       });
       const mesh = new THREE.Mesh(disc, glow);
       mesh.rotation.y = -Math.PI / 2;
@@ -106,13 +109,17 @@ export class JetFlames {
   update(time: number, dt: number, thrust: number): void {
     this.speed += (thrust - this.speed) * Math.min(1, dt * 10); // gasen svarar snabbt men hoppar inte
     const s = this.speed;
+    const kick = Math.max(0, thrust - s); // extra långt just när gasen slås på
+    this.tail.setHSL(TUNING.flameHue / 360, 1, 0.5);
+    const power = TUNING.flamePower * (1 + 0.35 * s + 0.5 * kick);
     const flicker = 1 + 0.05 * Math.sin(time * 47) + 0.04 * Math.sin(time * 83) + s * 0.07 * Math.sin(time * 29);
     for (const f of this.flames) {
       f.mat.uniforms.uTime.value = time;
       f.mat.uniforms.uSpeed.value = s;
-      f.mat.uniforms.uLen.value = (0.17 + 0.22 * s) * f.len * flicker * this.length;
-      f.mat.uniforms.uRad.value = 0.052 * (1 - 0.28 * s) * f.rad * this.length;
+      f.mat.uniforms.uPower.value = power;
+      f.mat.uniforms.uLen.value = (0.24 + 0.12 * s + 0.08 * kick) * TUNING.flameLength * f.len * flicker * this.length;
+      f.mat.uniforms.uRad.value = 0.052 * (1 - 0.2 * s) * f.rad * this.length;
     }
-    for (const g of this.glows) { g.uniforms.uTime.value = time; g.uniforms.uSpeed.value = s; }
+    for (const g of this.glows) { g.uniforms.uTime.value = time; g.uniforms.uSpeed.value = s; g.uniforms.uPower.value = power; }
   }
 }
