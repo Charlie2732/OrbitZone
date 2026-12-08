@@ -5,7 +5,6 @@ import { makeTitlePlane } from './titleplane';
 
 let el: HTMLDivElement | null = null;
 let done = false;
-let plane: ReturnType<typeof makeTitlePlane> | null = null;
 
 function line(value: string, widest: number, maxSize: number, colour: string, glow: string): HTMLCanvasElement {
   const size = Math.max(2, Math.min(maxSize, Math.floor((window.innerWidth * widest) / pixelWidth(value))));
@@ -37,16 +36,15 @@ function build(): HTMLDivElement {
   });
   const prompt = line('PRESS START TO PLAY', 0.5, 4, '#ffffff', '#9b3dff');
   const w = Math.round(Math.min(window.innerWidth * 0.7, window.innerHeight * 1.2, 760));
-  plane = makeTitlePlane(w, Math.round(w * 0.4));
-  Object.assign(plane.canvas.style, { width: `${w}px`, height: `${Math.round(w * 0.4)}px` }); // sidans regel för spelytan får inte tänja den
+  const plane = makeTitlePlane(w);
   const name = line('PHANTOM STRIKE', 0.8, 11, '#e9d4ff', '#9b3dff');
-  d.append(stars(), plane.canvas, name, prompt);
+  d.append(stars(), plane.el, name, prompt);
   // Plan och namn kommer fram samtidigt, när planet är färdigladdat. Uppmaningen en stund senare, sedan blinkar den.
-  const parts = [plane.canvas, name, prompt];
+  const parts = [plane.el, name, prompt];
   for (const p of parts) p.style.opacity = '0';
   const builtAt = performance.now();
   void plane.ready.then(() => {
-    for (const p of [plane!.canvas, name]) { p.style.transition = 'opacity 0.4s'; p.style.opacity = '1'; }
+    for (const p of [plane.el, name]) { p.style.transition = 'opacity 0.4s'; p.style.opacity = '1'; }
     const introLeft = Math.max(0, (INTRO.splash + INTRO.fade) * 1000 - (performance.now() - builtAt));
     prompt.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: introLeft + 800, fill: 'forwards' })
       .finished.then(() => prompt.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], { duration: 1500, iterations: Infinity }));
@@ -67,5 +65,4 @@ export function dismissTitle(): void {
   if (!el || done) return;
   done = true;
   el.remove();
-  plane?.stop();
 }
