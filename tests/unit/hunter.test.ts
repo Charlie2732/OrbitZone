@@ -68,7 +68,8 @@ describe('jägaren', () => {
     let max = 0;
     for (let i = 0; i < 30 * 120; i++) {
       g.update(1 / 120, none, hooks);
-      const busy = g.enemies.filter((e) => e.alive && !e.waiting);
+      g.fills = 0; // krigsskeppen ger kristaller; här gäller det första rundan
+      const busy = g.enemies.filter((e) => e.alive && e.kind === 'jagare' && !e.waiting);
       max = Math.max(max, busy.length);
       for (const e of busy) seen.add(g.enemies.indexOf(e));
       for (const e of g.enemies) if (e.alive && e.waiting && i > 0) expect(Math.acos(Math.cos(e.theta - g.ship.theta)) * RADIUS).toBeGreaterThan(40);

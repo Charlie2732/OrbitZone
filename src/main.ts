@@ -34,6 +34,7 @@ function goToLevel(level: number): void {
   setMusicLevel(level);
   if (level === 2) announce('BANA 2: ÖKNEN');
 }
+if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCount = 0; // ?flotta: bara krigsskeppen, för test
 if (params.level === 2) goToLevel(2);
 const quality = new Quality();
 // På telefon backar kameran långt ut, så samma fart ser långsammare ut på skärmen: upp/ner får 1,5 gånger så hög fart (reglaget visar värdet).
@@ -69,7 +70,8 @@ const hooks: Hooks = {
   enemyKilled(e, byBomb) {
     hitstop = Math.max(hitstop, TUNING.hitstop / 1000);
     const green = e.kind === 'jagare';
-    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, 1, green ? 'green' : true);
+    // krigsskeppet är tungt: större eldexplosion
+    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, e.kind === 'krigsskepp' ? 1.6 : 1, green ? 'green' : e.kind !== 'krigsskepp');
     if (!byBomb) renderer.addTrauma(0.35); // bomben skakar en gång, inte en gång per fiende
     renderer.addExplosionLight(e.theta, e.y, 8, green ? 0x50ff40 : undefined);
     playExplosion();

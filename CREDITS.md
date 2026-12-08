@@ -8,3 +8,4 @@
 - Klippmodell: Meshy AI, CC BY 4.0 (`public/models/klippa.glb`)
 - Musik bana 2: "The Final Frontier" (ökenremix), efter x-cool41205, Pixabay (`public/musik/The Final Frontier - Oken remix v3.mp3`)
 - Fiendemodell jägare: Meshy AI, CC BY 4.0 (`public/models/jagare.glb`)
+- Fiendemodell krigsskepp: Meshy AI (`public/models/krigsskepp.glb`)

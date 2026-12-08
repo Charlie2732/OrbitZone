@@ -44,6 +44,17 @@ const HUNTER_ENTER = 45; // så långt framför dig (utom bild) kommer jägaren 
 const HUNTER_RANGE = 34; // inom så här långt kan den skjuta (ungefär synfältet)
 const HUNTER_GONE = 44; // så långt bort har den stuckit, och väntar på nästa tur
 const HUNTER_PAUSE = 1.5; // paus innan nästa kommer in
+export const FLEET_SIZE = 5;
+const FLEET_SPAWN = 55; // så långt framför dig (väl utom bild) formationen dyker upp
+const FLEET_SPACING = 3.4; // avståndet mellan skeppen i ledet
+const FLEET_TRAVEL = 130; // så långt flyger varje skepp innan det är borta
+const FLEET_DROP = 5.5; // så mycket över eller under dig ledet kommer in
+const FLEET_TURN_FROM = 20, FLEET_TURN_TO = 48; // flugen sträcka där den enda svängen börjar och slutar
+/** Ledets höjd efter en viss flugen sträcka: rakt, en lång mjuk S-båge, rakt igen. */
+const fleetHeight = (from: number, to: number, travel: number): number => {
+  const t = Math.min(1, Math.max(0, (travel - FLEET_TURN_FROM) / (FLEET_TURN_TO - FLEET_TURN_FROM)));
+  return from + (to - from) * t * t * (3 - 2 * t);
+};
 
 export class Ship {
   theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
@@ -88,6 +99,8 @@ export class Enemy {
   flee = 0;
   /** Jägaren: väntar utom bild på sin tur, respektive har skjutit under det här besöket. */
   waiting = false; fired = false;
+  /** Krigsskeppet: flugen sträcka, höjden det kommer in på och höjden det svänger till. */
+  travel = 0; fromY = 0; toY = 0;
 }
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
@@ -200,6 +213,7 @@ export class Game {
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
     this.hunterPause = 2;
+    this.fleetPause = 8;
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
     const n = this.boss.active ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : MAX_ENEMIES);
     this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
@@ -230,6 +244,7 @@ export class Game {
   private killEnemy(e: Enemy, hooks: Hooks, byBomb = false): void {
     e.alive = false;
     hooks.enemyKilled(e, byBomb);
+    if (e.kind === 'krigsskepp') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa formation
     if (this.boss.active) return; // under bosskampen kommer inga nya fiender
     if (!byBomb) this.dropCrystal(e); // bomben är en räddning, inte ett sätt att fylla mätaren
     // Håll antalet uppe: en ny fiende dyker upp någonstans en bit från spelaren, på slumpmässig sida.
@@ -455,10 +470,11 @@ export class Game {
     }
 
     this.assignGuards();
-    if (this.level === 2 && ship.alive) this.sendHunter(dt);
+    if (this.level === 2 && ship.alive) { this.sendHunter(dt); this.sendFleet(dt); }
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (e.kind === 'jagare') { this.updateHunter(e, dt, hooks); continue; }
+      if (e.kind === 'krigsskepp') { this.updateWarship(e, dt); continue; }
       let wantTheta: number;
       let wantY: number;
       // Fiender som kommer bakifrån (bakom skeppet, sett från dit det tittar) rör sig snabbare än de som kommer framifrån.
@@ -554,7 +570,7 @@ export class Game {
   private sendHunter(dt: number): void {
     this.hunterPause -= dt;
     if (this.hunterPause > 0) return;
-    const busy = this.enemies.filter((e) => e.alive && !e.waiting).length;
+    const busy = this.enemies.filter((e) => e.alive && e.kind === 'jagare' && !e.waiting).length;
     const slots = this.fills >= 1 ? 2 : 1;
     const waiting = this.enemies.filter((e) => e.alive && e.waiting);
     if (busy >= slots || !waiting.length) return;
@@ -627,6 +643,44 @@ export class Game {
     e.facing = e.dir;
   }
 
+  private fleetPause = 0;
+
+  /** Krigsskeppen: fem i tätt led som dyker upp långt framför dig, svänger en gång mot din höjd och flyger rakt förbi. Skjuter inte. */
+  private sendFleet(dt: number): void {
+    if (this.targetEnemies <= 0 || this.enemies.some((e) => e.alive && e.kind === 'krigsskepp')) return;
+    this.fleetPause -= dt;
+    if (this.fleetPause > 0) return;
+    this.fleetPause = TUNING.fleetEvery;
+    const ship = this.ship;
+    const dir: 1 | -1 = ship.facing === 1 ? -1 : 1; // mot dig
+    const toY = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y)); // din höjd när de dyker upp: byt höjd och de går förbi
+    const fromY = toY + FLEET_DROP < Y_MAX - 0.5 ? toY + FLEET_DROP : toY - FLEET_DROP;
+    let i = 0;
+    for (const e of this.enemies) {
+      if (e.alive) continue;
+      e.kind = 'krigsskepp';
+      e.alive = true; e.waiting = false; e.charge = 0; e.guard = null; e.dodgeTime = 0;
+      e.dir = e.facing = dir;
+      e.fromY = fromY; e.toY = toY;
+      e.travel = -i * FLEET_SPACING; // de följer efter varandra längs exakt samma bana
+      e.theta = wrapAngle(ship.theta + (ship.facing * (FLEET_SPAWN + i * FLEET_SPACING)) / RADIUS);
+      e.y = fromY;
+      e.velTheta = (dir * TUNING.fleetSpeed) / RADIUS; e.velY = 0;
+      if (++i >= FLEET_SIZE) break;
+    }
+  }
+
+  private updateWarship(e: Enemy, dt: number): void {
+    const step = TUNING.fleetSpeed * dt;
+    e.travel += step;
+    e.velTheta = (e.dir * TUNING.fleetSpeed) / RADIUS;
+    e.theta = wrapAngle(e.theta + (e.dir * step) / RADIUS);
+    const y = fleetHeight(e.fromY, e.toY, e.travel);
+    e.velY = (y - e.y) / dt;
+    e.y = y;
+    if (e.travel > FLEET_TRAVEL) e.alive = false;
+  }
+
   /** Varje kristall får en vakt: den närmaste lediga fienden inom synhåll (högst tre vakter samtidigt). */
   private assignGuards(): void {
     for (const e of this.enemies) e.guard = null;
@@ -635,7 +689,7 @@ export class Game {
       if (!c.alive || guards >= 3) continue;
       let best: Enemy | null = null, bestD = 25;
       for (const e of this.enemies) {
-        if (!e.alive || e.guard || e.kind === 'jagare' || TRIANGLE_KINDS.includes(e.kind)) continue;
+        if (!e.alive || e.guard || e.kind === 'jagare' || e.kind === 'krigsskepp' || TRIANGLE_KINDS.includes(e.kind)) continue;
         const d = Math.hypot(angleDiff(c.theta, e.theta) * RADIUS, c.y - e.y);
         if (d < bestD) { best = e; bestD = d; }
       }

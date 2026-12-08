@@ -23,7 +23,7 @@ import { makeDesert, type Desert } from './desert';
 import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
-import { MAX_ENEMIES, HUNTER_CHARGE, arriveOffset, shipThrust, type Game } from './entities';
+import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, arriveOffset, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
@@ -61,6 +61,21 @@ export const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(point
 const MOBILE_ENEMY_SCALE = IS_MOBILE ? 1.35 : 1;
 
 const cube = () => modelUnit() * 0.92;
+
+/** Krigsskeppets nos ligger längs +z i filen. */
+const WARSHIP_ROT: [number, number, number] = [0, Math.PI / 2, 0];
+const WARSHIP_TILT = 0.6; // snett från sidan: smalare än rakt uppifrån
+
+/** Allt cyanblått i texturen glöder; den stora kärnan, som är ljusast, mest. */
+function glowCore(m: THREE.MeshStandardMaterial): void {
+  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1; m.metalness = Math.min(m.metalness, 0.35);
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float cyan = smoothstep(0.03, 0.25, min(emissiveColor.g, emissiveColor.b) - emissiveColor.r);
+      totalEmissiveRadiance = emissiveColor.rgb * 0.5 + cyan * (emissiveColor.g * 7.0 + 0.4) * vec3(0.05, 0.75, 1.0);`);
+  };
+  m.customProgramCacheKey = () => 'warship';
+}
 
 /** Jägarens nos ligger längs -x i filen. */
 const HUNTER_ROT: [number, number, number] = [0, Math.PI, 0];
@@ -107,6 +122,7 @@ export class Renderer {
   private greenCount = 0;
   /** Jägarmodellen (bana 2). Riktning, lutning och rullning delar fälten ovan: slagen blandas aldrig på en bana. */
   private hunters: THREE.InstancedMesh | null = null;
+  private warships: THREE.InstancedMesh | null = null;
   /** Fasvändningen: tid kvar, och åt vilket håll jägaren ritas just nu. */
   private warp = new Float32Array(MAX_ENEMIES);
   private shownDir = new Int8Array(MAX_ENEMIES);
@@ -190,6 +206,7 @@ export class Renderer {
     this.loadUfo();
     this.loadTriangle();
     this.loadHunter();
+    this.loadWarship();
     this.loadBoss();
     this.makeBeam();
 
@@ -433,6 +450,38 @@ export class Renderer {
       this.scene.add(mesh);
       this.tris = mesh;
     }).catch((e) => console.warn('Triangelmodellen gick inte att ladda, använder voxelfienderna', e));
+  }
+
+  private loadWarship(): void {
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/krigsskepp.glb', WARSHIP_ROT).then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) glowCore(m);
+      const mesh = new THREE.InstancedMesh(geometry, material, FLEET_SIZE);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.scene.add(mesh);
+      this.warships = mesh;
+    }).catch((e) => console.warn('Krigsskeppet gick inte att ladda, använder voxelfienden', e));
+  }
+
+  /** Ett krigsskepp: nosen följer banan. Ingen rullning, så ledet ser lugnt och samlat ut. */
+  private writeWarship(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }): void {
+    const m = this.warships!.instanceMatrix.array as Float32Array;
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.39 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // mindre än UFO:t, så ledet känns lätt
+    const s = Math.sin(en.theta), c = Math.cos(en.theta), side = en.dir;
+    const pitch = Math.atan2(en.velY, Math.abs(en.velTheta) * RADIUS);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const X = [c * side * cp, sp, -s * side * cp], Y = [-c * side * sp, cp, s * side * sp], Z = [s * side, 0, c * side];
+    const roll = WARSHIP_TILT * side, cb = Math.cos(roll), sb = Math.sin(roll);
+    const o = i * 16;
+    for (let j = 0; j < 3; j++) {
+      m[o + j] = X[j] * k;
+      m[o + 4 + j] = (Y[j] * cb + Z[j] * sb) * k;
+      m[o + 8 + j] = (Z[j] * cb - Y[j] * sb) * k;
+    }
+    m[o + 3] = m[o + 7] = m[o + 11] = 0;
+    m[o + 12] = RADIUS * s; m[o + 13] = en.y; m[o + 14] = RADIUS * c; m[o + 15] = 1;
   }
 
   private loadHunter(): void {
@@ -723,11 +772,12 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
-    let t = 0, h = 0;
+    let t = 0, h = 0, w = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
+      if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       const saucer = this.ufos?.get(en.kind);
@@ -737,6 +787,7 @@ export class Renderer {
     }
     for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
+    if (this.warships) { this.warships.count = w; this.warships.instanceMatrix.needsUpdate = true; }
     if (this.hunters) { this.hunters.count = h; this.hunters.instanceMatrix.needsUpdate = true; }
     this.lasers.length = 0;
     this.balls.length = 0;
