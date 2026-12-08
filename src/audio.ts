@@ -108,6 +108,27 @@ export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop' | 'laser' 
   o.start(t); o.stop(t + len + 0.01);
 }
 
+/** Sandstormen drar in: ett vinande brus som stiger, ligger kvar och dör ut. */
+export function playWind(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = noise; src.loop = true;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass'; f.Q.value = 1.2;
+  f.frequency.setValueAtTime(250, t);
+  f.frequency.linearRampToValueAtTime(800, t + 4);
+  f.frequency.linearRampToValueAtTime(450, t + 9);
+  f.frequency.linearRampToValueAtTime(200, t + 13);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.exponentialRampToValueAtTime(0.3, t + 3);
+  g.gain.setValueAtTime(0.3, t + 10);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 13);
+  src.connect(f).connect(g).connect(master);
+  src.start(t); src.stop(t + 13.1);
+}
+
 export function playExplosion(big = false): void {
   if (!ctx) return;
   const t = ctx.currentTime;

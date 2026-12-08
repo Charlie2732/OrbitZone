@@ -20,6 +20,7 @@ import { makeCrystalMesh } from './crystal';
 import { makeShieldMesh } from './shield';
 import { makeShockwave } from './shockwave';
 import { makeDesert, type Desert } from './desert';
+import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, HUNTER_CHARGE, arriveOffset, shipThrust, type Game } from './entities';
@@ -159,7 +160,7 @@ export class Renderer {
     this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
-    this.scene.add(this.camera);
+    this.scene.add(this.camera, this.sandstorm);
     this.ambient = new THREE.AmbientLight(0xffffff, 0.6);
     this.scene.add(this.ambient);
     const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -636,6 +637,12 @@ export class Renderer {
   private cylinder!: ReturnType<typeof makeCylinder>;
   private rings: ReturnType<typeof makeRing>[] = [];
   private desert: Desert | null = null;
+  private sandstorm = makeStorm(IS_MOBILE ? 3 : 4);
+  private stormTime = 0;
+  private stormClock = 0;
+  private forceStorm = new URLSearchParams(location.search).has('storm'); // ?storm: stormen ligger på hela tiden, för test
+  /** 0–1: stormens styrka just nu. */
+  storm = 0;
   private gems = makeCrystalMesh(80);
   private gemDummy = new THREE.Object3D();
   private shield = makeShieldMesh();
@@ -661,6 +668,20 @@ export class Renderer {
     this.sun.color.set(desert ? 0xffa050 : 0xffffff);
     this.sun.intensity = desert ? 3 : 1.2;
     if (desert) this.sun.position.set(-10, 1.5, -7); else this.sun.position.set(-3, 5, 2);
+  }
+
+  /** Stormen räknar bara tid medan bana 2 spelas, så den står still på startsidan. */
+  private updateStorm(dt: number, game: Game): void {
+    const played = Math.max(0, game.time - this.stormClock);
+    this.stormClock = game.time;
+    this.stormTime = game.level === 2 ? this.stormTime + played : 0;
+    this.storm = game.level !== 2 ? 0 : this.forceStorm ? 1 : stormAmount(this.stormTime, TUNING.stormEvery);
+    const u = this.sandstorm.material.uniforms;
+    this.sandstorm.visible = this.storm > 0.001 && TUNING.stormStrength > 0;
+    u.uTime.value += dt;
+    u.uAmount.value = this.storm * TUNING.stormStrength;
+    u.uPan.value = this.camTheta * 6;
+    u.uAspect.value = this.camera.aspect;
   }
 
   /** Staden (en instanserad mesh med fönster i shadern) och två tunna ljusringar uppe och nere. Byggs en gång. */
@@ -729,6 +750,7 @@ export class Renderer {
     this.placeBoss(game.boss, ship.theta);
     this.rift.update(game.boss, this.camera, this.time);
     if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);
+    this.updateStorm(dt, game);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till

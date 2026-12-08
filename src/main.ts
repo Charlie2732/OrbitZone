@@ -5,7 +5,7 @@ import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
-import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift, playWind } from './audio';
 import { updateHud, announce, padMenu } from './hud';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
@@ -119,6 +119,7 @@ const hooks: Hooks = {
 };
 
 let last = performance.now();
+let stormOn = false;
 let acc = 0;
 let statTimer = 0;
 const blasts: { at: number; theta: number; y: number; amount?: number; trauma?: number; light?: number; red?: boolean }[] = []; // fördröjda explosioner: när du dör och när bossen går under
@@ -163,6 +164,7 @@ function frame(now: number): void {
   }
   renderer.draw(dt, game, particles, quality.level);
   updateHud(game, () => goToLevel(2));
+  if (renderer.storm > 0 !== stormOn) { stormOn = renderer.storm > 0; if (stormOn) { announce('SANDSTORM'); playWind(); } }
 
   statTimer += dt;
   if (statTimer > 0.25) { statTimer = 0; stats.fps = quality.fps; stats.quality = quality.level; }
