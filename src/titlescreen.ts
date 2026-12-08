@@ -36,14 +36,21 @@ function build(): HTMLDivElement {
     gap: '5vh', background: 'radial-gradient(ellipse at 50% 42%, #10204a 0%, #070b1e 45%, #02030a 100%)', pointerEvents: 'none',
   });
   const prompt = line('PRESS START TO PLAY', 0.5, 4, '#ffffff', '#9b3dff');
-  // namnet först (när studiobilden tonat bort), uppmaningen en stund senare och sedan blinkar den
-  const first = (INTRO.splash + INTRO.fade + 0.8) * 1000;
-  prompt.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: first, fill: 'both' })
-    .finished.then(() => prompt.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], { duration: 1500, iterations: Infinity }));
   const w = Math.round(Math.min(window.innerWidth * 0.7, window.innerHeight * 1.2, 760));
   plane = makeTitlePlane(w, Math.round(w * 0.4));
   Object.assign(plane.canvas.style, { width: `${w}px`, height: `${Math.round(w * 0.4)}px` }); // sidans regel för spelytan får inte tänja den
-  d.append(stars(), plane.canvas, line('PHANTOM STRIKE', 0.8, 11, '#e9d4ff', '#9b3dff'), prompt);
+  const name = line('PHANTOM STRIKE', 0.8, 11, '#e9d4ff', '#9b3dff');
+  d.append(stars(), plane.canvas, name, prompt);
+  // Plan och namn kommer fram samtidigt, när planet är färdigladdat. Uppmaningen en stund senare, sedan blinkar den.
+  const parts = [plane.canvas, name, prompt];
+  for (const p of parts) p.style.opacity = '0';
+  const builtAt = performance.now();
+  void plane.ready.then(() => {
+    for (const p of [plane!.canvas, name]) { p.style.transition = 'opacity 0.4s'; p.style.opacity = '1'; }
+    const introLeft = Math.max(0, (INTRO.splash + INTRO.fade) * 1000 - (performance.now() - builtAt));
+    prompt.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: introLeft + 800, fill: 'forwards' })
+      .finished.then(() => prompt.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], { duration: 1500, iterations: Infinity }));
+  });
   document.body.appendChild(d);
   return d;
 }

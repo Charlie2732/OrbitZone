@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { loadShipModel } from './shipmodel';
 
 /** Planet i en egen liten genomskinlig ritruta. stop() slutar rita och städar bort den. */
-export function makeTitlePlane(width: number, height: number): { canvas: HTMLCanvasElement; stop(): void } {
+export function makeTitlePlane(width: number, height: number): { canvas: HTMLCanvasElement; ready: Promise<void>; stop(): void } {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height);
@@ -31,12 +31,14 @@ export function makeTitlePlane(width: number, height: number): { canvas: HTMLCan
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(glow), blending: THREE.AdditiveBlending, depthWrite: false }));
 
-  loadShipModel(import.meta.env.BASE_URL + 'models/klinga.glb', 6).then((model) => {
+  // klart när planet verkligen är ritat (eller om det inte gick att ladda, så att sidan inte blir tom)
+  const ready = loadShipModel(import.meta.env.BASE_URL + 'models/klinga.glb', 6).then((model) => {
     model.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (m && m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.55; m.metalness = Math.min(m.metalness, 0.35); }
     });
     ship.add(model, flame);
+    renderer.render(scene, camera); // första ritningen tar längst tid: gör den innan något visas
   }).catch((e) => console.warn('Planet gick inte att ladda på startsidan', e));
 
   let frame = 0;
@@ -54,6 +56,7 @@ export function makeTitlePlane(width: number, height: number): { canvas: HTMLCan
 
   return {
     canvas,
+    ready,
     stop() { cancelAnimationFrame(frame); renderer.dispose(); renderer.forceContextLoss(); },
   };
 }
