@@ -1,6 +1,13 @@
 // Ljud, helt egna: syntetiseras med WebAudio, inga ljudfiler.
 let ctx: AudioContext | null = null;
 let master: GainNode;
+let muffler: BiquadFilterNode | undefined;
+const OPEN = 20000;
+
+/** Dovar ljudet i slow motion: 0 = som vanligt, 1 = helt dovt. */
+export function muffle(amount: number): void {
+  if (muffler) muffler.frequency.value = OPEN * Math.pow(900 / OPEN, amount);
+}
 let noise: AudioBuffer;
 let lastExplosion = 0;
 
@@ -12,7 +19,10 @@ export function initAudio(): void {
   ctx = new AC();
   master = ctx.createGain();
   master.gain.value = 0.5;
-  master.connect(ctx.destination);
+  muffler = ctx.createBiquadFilter();
+  muffler.type = 'lowpass';
+  muffler.frequency.value = OPEN;
+  master.connect(muffler).connect(ctx.destination);
   noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;

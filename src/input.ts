@@ -4,6 +4,7 @@
 //   skjuta:  ← skjuter åt vänster, → åt höger (Z/X likadant), oavsett hur du flyger
 //            Mellanslag/Enter/J/K/mus skjuter åt det håll skeppet tittar
 //   bomb:    B, dubbeltryck på mobil (där går elden dessutom av sig själv)
+//   väja:    Shift (bara dator), upp/ner väljer håll
 import type { Input } from './entities';
 import { readPad, type PadState } from './gamepad';
 
@@ -29,7 +30,7 @@ const LEFT_FIRE_KEYS = ['KeyZ'];
 const RIGHT_FIRE_KEYS = ['KeyX'];
 const GAME_KEYS = new Set([
   ...FACING_FIRE_KEYS, ...LEFT_FIRE_KEYS, ...RIGHT_FIRE_KEYS,
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB', 'ShiftLeft', 'ShiftRight',
 ]);
 
 /**
@@ -58,6 +59,7 @@ export function initInput(touch = false): void {
     e.preventDefault();
     keys.add(e.code);
     if (e.code === 'KeyB' && !e.repeat) input.bomb = true; // ett tryck, en bomb (spelet nollar den)
+    if (e.code.startsWith('Shift') && !e.repeat) input.dodge = true;
   }, true);
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => keys.clear());

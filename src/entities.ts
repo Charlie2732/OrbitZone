@@ -8,7 +8,7 @@ import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, typ
 import { Boss, bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
-export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean }
+export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean; dodge?: boolean }
 
 export const MAX_ENEMIES = 500;
 const MAX_BULLETS = 128;
@@ -64,6 +64,10 @@ export class Ship {
   shield = 0;
   /** Lutning (radianer): nosen upp och vingarna vridna när skeppet flyger upp, tvärtom när det flyger ner. */
   pitch = 0; roll = 0;
+  /** Väjningen: sekunder kvar (då går planet inte att träffa), hemhöjden, längsta utslaget och vilan till nästa. */
+  dodgeLeft = 0; dodgeFrom = 0; dodgePeak = 0; dodgeRest = 0;
+  /** Antal riktiga räddningar (något var nära när du väjde), och om den här väjningen redan räknats. */
+  saves = 0; saved = false;
   /** Sekunder kvar av entrén när banan börjar. Under tiden varken skjuter eller skadas planet. */
   arrive = 0;
   /** Sekunder kvar tills nosen kommit runt efter en vändning. Så länge skjuter planet inte. */
@@ -71,6 +75,9 @@ export class Ship {
 }
 const TURN_FIRE_HOLD = 0.32; // elden väntar medan planet svänger runt
 export const ARRIVE_TIME = 1.2;
+export const SWERVE_TIME = 0.7;
+const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
+const SWERVE_DISTANCE = 6; // så långt ur skottlinjen planet går
 const ARRIVE_FROM = 24; // så långt bakifrån (enheter) planet kommer
 /** Hur långt (i vinkel) planet ritas från sin riktiga plats under entrén: swishar in bakifrån och bromsar in. */
 export const arriveOffset = (s: Ship): number => (-s.facing * ARRIVE_FROM * (Math.max(0, s.arrive) / ARRIVE_TIME) ** 3) / RADIUS;
@@ -149,7 +156,20 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
   ship.pitch = approach(ship.pitch, input.moveY * (TUNING.shipPitch * Math.PI) / 180, k, dt);
   ship.roll = approach(ship.roll, input.moveY * (TUNING.shipBank * Math.PI) / 180, k, dt);
   ship.theta = wrapAngle(ship.theta + ship.velTheta * dt);
-  ship.y += ship.velY * dt;
+  if (ship.dodgeRest > 0) ship.dodgeRest -= dt;
+  if (input.dodge && ship.dodgeRest <= 0 && ship.dodgeLeft <= 0) {
+    // dit du styr, annars dit det finns mest plats; aldrig ovanför taket eller ner i husen
+    const dir = input.moveY > 0 ? 1 : input.moveY < 0 ? -1 : ship.y <= (Y_MIN + Y_MAX) / 2 ? 1 : -1;
+    ship.dodgeLeft = SWERVE_TIME; ship.dodgeRest = SWERVE_REST;
+    ship.dodgeFrom = ship.y;
+    ship.saved = false;
+    ship.dodgePeak = dir > 0 ? Math.min(Y_MAX, ship.y + SWERVE_DISTANCE) : Math.max(Math.min(ship.y, Y_MIN), ship.y - SWERVE_DISTANCE);
+  }
+  input.dodge = false;
+  if (ship.dodgeLeft > 0) { // en båge ur skottlinjen och tillbaka till samma höjd
+    ship.dodgeLeft = Math.max(0, ship.dodgeLeft - dt);
+    ship.y = ship.dodgeFrom + (ship.dodgePeak - ship.dodgeFrom) * Math.sin(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME));
+  } else ship.y += ship.velY * dt;
   if (ship.y < Y_FLOOR) { ship.y = Y_FLOOR; ship.velY = 0; }
   if (ship.y > Y_MAX) { ship.y = Y_MAX; ship.velY = 0; }
   // Skeppet vänder sig dit det skjuter (som i Resogun), annars dit det flyger.
@@ -208,7 +228,7 @@ export class Game {
     const s = this.ship;
     s.theta = this.boss.active ? wrapAngle(this.boss.theta - 0.7) : 0; // under bosskampen dyker du upp en bit från bossen
     s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
-    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.arrive = 0; s.turning = 0;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.arrive = 0; s.turning = 0; s.dodgeLeft = 0; s.dodgeRest = 0;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
@@ -852,6 +872,13 @@ export class Game {
     }
   }
 
+  /** Är något på väg att träffa platsen du väjde från? */
+  private threatened(): boolean {
+    const s = this.ship;
+    const near = (o: { theta: number; y: number }, along: number) => Math.abs(angleDiff(s.theta, o.theta)) * RADIUS < along && Math.abs(o.y - s.dodgeFrom) < 2.5;
+    return this.enemyBullets.some((b) => b.alive && near(b, 10)) || this.enemies.some((e) => e.alive && !e.waiting && near(e, 4));
+  }
+
   private collide(hooks: Hooks): void {
     const ship = this.ship;
     const sc = TUNING.modelScale; // träffytorna följer modellernas storlek
@@ -872,6 +899,10 @@ export class Game {
     if (!ship.alive || ship.shield > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
     if (ship.arrive > 0) return; // inte heller under entrén
     if (this.boss.enter > 0) return; // under entrén skadar ingenting
+    if (ship.dodgeLeft > 0) { // väjningen: allt går förbi
+      if (!ship.saved && this.threatened()) { ship.saved = true; ship.saves++; }
+      return;
+    }
     if (this.boss.active && !this.invincible) { // flyger du in i bossen exploderar du
       const sh = bossShape();
       const bx = angleDiff(ship.theta, this.boss.theta) * RADIUS, by = ship.y - this.boss.y;

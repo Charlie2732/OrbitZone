@@ -23,7 +23,7 @@ import { makeDesert, type Desert } from './desert';
 import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
-import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, arriveOffset, shipThrust, type Game } from './entities';
+import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
@@ -101,6 +101,8 @@ function fitTable(geometry: THREE.BufferGeometry, size: number): number[] {
     return r;
   });
 }
+
+const SWERVE_NOSE = 0.3; // så mycket nosen följer bågen (radianer)
 
 /** Jägarens nos ligger längs -x i filen. */
 const HUNTER_ROT: [number, number, number] = [0, Math.PI, 0];
@@ -767,6 +769,8 @@ export class Renderer {
   private gemDummy = new THREE.Object3D();
   private shield = makeShieldMesh();
   private shock = makeShockwave(RADIUS + 0.6);
+  /** 0–1: hur djupt i slow motion bilden är. */
+  slow = 0;
   private rift = makeRift();
   private space: THREE.Object3D[] = []; // stjärnor, golvglöd och nebulosa: bara på bana 1
   private ambient!: THREE.AmbientLight;
@@ -838,7 +842,11 @@ export class Renderer {
         const bob = gust * (Math.sin(this.time * 7.3) * 0.07 + Math.sin(this.time * 13.7 + 1) * 0.04);
         const sway = gust * (Math.sin(this.time * 3.1) * 0.22 + Math.sin(this.time * 8.9 + 2) * 0.08);
         const nod = gust * (Math.sin(this.time * 4.7 + 1) * 0.045 + Math.sin(this.time * 11.3) * 0.02);
-        this.placeShipMesh(ship.theta + arriveOffset(ship), ship.y + bob, ship.facing, ship.pitch + nod, ship.roll + sway);
+        // väjningen: ett helt varv runt längdaxeln medan planet går en båge ur skottlinjen och tillbaka
+        const done = ship.dodgeLeft > 0 ? 1 - ship.dodgeLeft / SWERVE_TIME : 0;
+        const way = Math.sign(ship.dodgePeak - ship.dodgeFrom) || 1;
+        const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * SWERVE_NOSE : 0; // pekar ut på vägen dit och in på vägen hem
+        this.placeShipMesh(ship.theta + arriveOffset(ship), ship.y + bob, ship.facing, ship.pitch + nose + nod, ship.roll + sway + Math.PI * 2 * smooth(0, 1, done));
         this.jets!.update(this.time, dt, shipThrust(ship)); if (this.glow.count) this.setGlow(0); }
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
@@ -901,11 +909,30 @@ export class Renderer {
     this.bloom.threshold = TUNING.bloomThreshold;
     // Vinjetten är en CSS-overlay (kostar inget). Färgsplittringen är ett helskärmssteg som bara körs vid stora
     // explosioner, aldrig på mobil, och aldrig när kvaliteten sjunkit.
-    const ca = this.trauma * this.trauma * TUNING.chroma * 0.03;
+    this.focusOn(game.ship.theta, game.ship.y);
+    const ca = this.trauma * this.trauma * TUNING.chroma * 0.03 + this.slow * 0.006;
     this.finish.enabled = !IS_MOBILE && quality >= 0.5 && ca > 0.0004;
     this.finish.uniforms.uCA.value = ca;
-    this.vignetteEl.style.opacity = String(TUNING.vignette);
+    this.vignetteEl.style.opacity = String(Math.min(1, TUNING.vignette + this.slow * 0.6));
     this.composer.render();
+  }
+
+  private zoomed = false;
+
+  /** Slow motion: bilden zoomar in på planet och drar det in mot mitten, så att det syns helt. */
+  private focusOn(theta: number, y: number): void {
+    if (this.zoomed) { this.camera.clearViewOffset(); this.zoomed = false; }
+    if (this.slow <= 0) return;
+    this.camera.updateMatrixWorld();
+    const p = new THREE.Vector3(RADIUS * Math.sin(theta), y, RADIUS * Math.cos(theta)).project(this.camera);
+    const zoom = 1 + 0.6 * this.slow, w = window.innerWidth, h = window.innerHeight;
+    const px = ((p.x + 1) / 2) * w, py = ((1 - p.y) / 2) * h; // planets plats utan zoom
+    const at = (from: number, size: number) => { // var utsnittet börjar för att planet ska hamna en bit närmare mitten
+      const on = from + (size / 2 - from) * 0.7 * this.slow;
+      return Math.min(size * (1 - 1 / zoom), Math.max(0, from - on / zoom));
+    };
+    this.camera.setViewOffset(w, h, at(px, w), at(py, h), w / zoom, h / zoom);
+    this.zoomed = true;
   }
 
   private writeDebris(p: Particles, game: Game): void {

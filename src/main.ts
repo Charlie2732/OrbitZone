@@ -5,7 +5,7 @@ import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
-import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift, playWind } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
 import { updateHud, announce, padMenu } from './hud';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
@@ -131,6 +131,8 @@ let musicTried = false;
 let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
+const SLOW_TIME = 2.8;
+let slowLeft = 0, saves = 0;
 function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
   last = now;
@@ -152,21 +154,30 @@ function frame(now: number): void {
   }
 
   const pad = pollInput();
+  if (holding) input.dodge = false;
   if (holding) input.bomb = false; // tryck på start- eller vridsidan ska inte följa med in i spelet
   if (pad.any && !introVisible()) { initAudio(); startMusic(); }
   if (pad.start && !introVisible() && !title) toggleMusic();
   padMenu(pad.nav, pad.ok);
   if (title && !introVisible() && (pad.start || pad.ok)) { dismissTitle(); input.bomb = false; }
-  if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt; // hitstop: simuleringen står still, bilden och skakningen går vidare
-  while (acc >= STEP) {
-    game.update(STEP, input, hooks);
+  // slow motion vid en riktig räddning: nästan stillastående, glider mjukt in och ännu mjukare ut
+  if (game.ship.saves !== saves) { saves = game.ship.saves; slowLeft = SLOW_TIME; }
+  slowLeft = Math.max(0, slowLeft - dt);
+  const ramp = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+  const slow = ramp((SLOW_TIME - slowLeft) / 0.18) * ramp(slowLeft / 0.8);
+  const scale = 1 - 0.88 * slow, step = STEP * scale; // kortare steg, så att rörelsen förblir mjuk
+  renderer.slow = slow;
+  muffle(slow);
+  if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare
+  while (acc >= step) {
+    game.update(step, input, hooks);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
       for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
     }
-    particles.update(STEP);
-    acc -= STEP;
+    particles.update(step);
+    acc -= step;
   }
-  renderer.draw(dt, game, particles, quality.level);
+  renderer.draw(dt * scale, game, particles, quality.level);
   updateHud(game, () => goToLevel(2));
   if (renderer.storm > 0 !== stormOn) { stormOn = renderer.storm > 0; if (stormOn) { announce('SANDSTORM'); playWind(); } }
 
