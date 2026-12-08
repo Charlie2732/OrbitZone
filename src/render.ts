@@ -23,10 +23,30 @@ import { makeDesert, type Desert } from './desert';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, type Game } from './entities';
-import { getEnemyModel, getBulletModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT } from './enemies';
+import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
+
+/** Tefatens färger följer skotten: rött = laser, lila = sidostrålar, grönt = droppar. */
+const UFO_TINTS: Record<string, [number, number, number]> = { skold: [1.0, 0.1, 0.06], tvilling: [0.6, 0.16, 1.0], fat: [0.12, 1.0, 0.22] };
+
+/** Byter färg på tefatets färgade delar (kupol och lampor) och ger plåten en svag ton av samma färg. */
+function tintSaucer(m: THREE.MeshStandardMaterial, kind: string, tint: [number, number, number]): void {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTint = { value: new THREE.Vector3(...tint) };
+    shader.fragmentShader = `uniform vec3 uTint;
+      vec3 recolor(vec3 c) {
+        float hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b));
+        float coloured = smoothstep(0.2, 0.55, (hi - lo) / max(hi, 0.001));
+        return mix(c * mix(vec3(1.0), uTint * 1.6, 0.4), uTint * hi * 1.15, coloured);
+      }
+` + shader.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = recolor(diffuseColor.rgb);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = recolor(totalEmissiveRadiance);');
+  };
+  m.customProgramCacheKey = () => 'saucer-' + kind;
+}
 /** Kubens kantlängd: lite mindre än avståndet mellan kuberna, så springorna visar att de är kuber. */
 /** Telefon eller surfplatta (tryckskärm): får lägre upplösning och färre effekter från början. */
 export const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || new URLSearchParams(location.search).has('mobil'); // ?mobil tvingar mobilläge (för test på dator)
@@ -52,7 +72,8 @@ export class Renderer {
   /** Mörka hörn som en CSS-overlay över spelytan. */
   private vignetteEl = document.createElement('div');
   /** UFO-modellen (glb), ritad som en InstancedMesh: laddas en gång och återanvänds för alla fiender. */
-  private ufos: THREE.InstancedMesh | null = null;
+  /** Ett nät per slags tefat: samma modell, men färgad som skottet det skjuter. */
+  private ufos: Map<string, THREE.InstancedMesh> | null = null;
   /** Triangelmodellen: flyger med nosen i färdriktningen och lutar sig i svängar. Samma storlek som UFO:t. */
   private tris: THREE.InstancedMesh | null = null;
   // utjämnad riktning (0 = framåt, π = bakåt), lutning av nosen och rullning, per fiende, bara för utseendet
@@ -61,6 +82,8 @@ export class Renderer {
   private triBank = new Float32Array(MAX_ENEMIES);
   /** Laserskott i bilden just nu, ritas som glödande strålar. */
   private lasers: { theta: number; y: number; velTheta: number; velY: number }[] = [];
+  /** Övriga fiendeskott i bilden: minor, långa skott och droppar. */
+  private shots: { theta: number; y: number; velTheta: number; velY: number; age: number; kind: string }[] = [];
   /** Kamerans fart i sidled (rad/s) och höjdled, utjämnad. Det ögat ser är fiendens fart minus kamerans. */
   private camVelTheta = 0; private camVelY = 0;
   private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
@@ -341,14 +364,18 @@ export class Renderer {
 
   private loadUfo(): void {
     loadInstancedModel(import.meta.env.BASE_URL + 'models/ufo.glb').then(({ geometry, material }) => {
-      const m = material as THREE.MeshStandardMaterial;
-      if (m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.9; m.metalness = Math.min(m.metalness, 0.35); }
-      const mesh = new THREE.InstancedMesh(geometry, material, MAX_ENEMIES);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      this.scene.add(mesh);
-      this.ufos = mesh;
+      const ufos = new Map<string, THREE.InstancedMesh>();
+      for (const [kind, tint] of Object.entries(UFO_TINTS)) {
+        const m = (material as THREE.MeshStandardMaterial).clone();
+        if (m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.9; m.metalness = Math.min(m.metalness, 0.35); tintSaucer(m, kind, tint); }
+        const mesh = new THREE.InstancedMesh(geometry, m, MAX_ENEMIES);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        this.scene.add(mesh);
+        ufos.set(kind, mesh);
+      }
+      this.ufos = ufos;
     }).catch((e) => console.warn('UFO-modellen gick inte att ladda, använder voxelfienderna', e));
   }
 
@@ -402,8 +429,8 @@ export class Renderer {
   }
 
   /** En UFO: upprätt på sin plats på cylindern, snurrar långsamt runt sin egen lodräta axel (olika fas per fiende). */
-  private writeUfo(i: number, theta: number, y: number, id: number): void {
-    const m = this.ufos!.instanceMatrix.array as Float32Array;
+  private writeUfo(mesh: THREE.InstancedMesh, i: number, theta: number, y: number, id: number): void {
+    const m = mesh.instanceMatrix.array as Float32Array;
     const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // diametern, ungefär som voxelfatet
     const a = this.time * 0.6 + id * 1.9;
     const ca = Math.cos(a) * k, sa = Math.sin(a) * k;
@@ -530,24 +557,26 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
-    let u = 0, t = 0;
+    let t = 0;
+    for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
-      if (this.ufos && !TRIANGLE_KINDS.includes(en.kind)) { this.writeUfo(u++, en.theta, en.y, e); continue; }
+      const saucer = this.ufos?.get(en.kind);
+      if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
       const model = getEnemyModel(en.kind);
       if (n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, en.theta, en.y, en.facing, 1, ENEMY_SIZE * TUNING.enemyScale);
     }
-    if (this.ufos) { this.ufos.count = u; this.ufos.instanceMatrix.needsUpdate = true; }
+    for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
     this.lasers.length = 0;
     this.balls.length = 0;
+    this.shots.length = 0;
     for (const b of game.enemyBullets) {
       if (b.alive && b.kind === 'laser') { this.lasers.push(b); continue; }
       if (b.alive && b.kind === 'boll') { this.balls.push(b); continue; }
-      const model = getBulletModel(b.kind);
-      if (b.alive && n + model.length <= BODY_CAPACITY) n = this.writeModel(n, model, b.theta, b.y, Math.sign(b.velTheta) || 1);
+      if (b.alive) this.shots.push(b);
     }
     this.bodies.count = n;
     this.bodies.instanceMatrix.needsUpdate = true;
@@ -614,6 +643,7 @@ export class Renderer {
     }
     n = this.writeLasers(n, m, col, e);
     n = this.writeBalls(n, m, col, e);
+    n = this.writeShots(n, m, col, e);
     n = this.writeBeamFlare(n, m, col, e, game);
     this.updateBeam(game);
     n = this.writeBlinker(n, m, col, e, game);
@@ -692,6 +722,45 @@ export class Renderer {
       n = this.puff(n, m, col, e, x, b.y, z, g * 1.55 * flare, 1.7, 0.08, 0.1);
       n = this.puff(n, m, col, e, x, b.y, z, g * 0.9 / flare, 2.8, 0.8, 0.2);
       n = this.puff(n, m, col, e, x, b.y, z, g * 0.45, 3, 2.7, 2.2);
+    }
+    return n;
+  }
+
+  /**
+   * Fiendeskott som glödande ljus, var sort med egen form och färg:
+   * minor = pulserande röda klot, långa skott = smala lila strålar, droppar = gröna droppar med kort svans.
+   */
+  private writeShots(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
+    const MS = TUNING.modelScale;
+    for (const b of this.shots) {
+      if (n + 16 > MAX_PARTICLES) break;
+      const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
+      /** en puff så här långt bakom skottet */
+      const tail = (back: number, size: number, r: number, g: number, bl: number) => {
+        const th = b.theta - ((vt / speed) * back) / RADIUS;
+        n = this.puff(n, m, col, e, RADIUS * Math.sin(th), b.y - (b.velY / speed) * back, RADIUS * Math.cos(th), size * MS, r, g, bl);
+      };
+      if (b.kind === 'mina') {
+        const pulse = 1 + 0.22 * Math.sin(this.time * 12 + b.velY * 3);
+        tail(0, 1.15 * pulse, 1.8, 0.22, 0.04);
+        tail(0, 0.62, 3, 1.0, 0.15);
+        tail(0, 0.3 / pulse, 3, 2.7, 1.8);
+      } else if (b.kind === 'lang') {
+        const length = Math.min(2.8, b.age * speed + 0.2);
+        for (let i = 11; i >= 1; i--) {
+          const f = i / 12, k = 1 - f;
+          tail(f * length, 0.2 + 0.4 * k, 1.3 * k + 0.25, 0.2 * k, 2.2 * k + 0.4);
+        }
+        tail(0, 0.4, 2.8, 2.2, 3);
+      } else { // droppe (och klot): rund framtill, smalnar av bakåt
+        const blue = b.kind === 'klot';
+        for (let i = 6; i >= 1; i--) {
+          const k = 1 - i / 7;
+          tail(i * 0.22, 0.2 + 0.7 * k, blue ? 0.3 * k : 0.2 * k, blue ? 0.45 * k : 1.7 * k, blue ? 2 * k : 0.25 * k);
+        }
+        tail(0, 1.0, blue ? 0.5 : 0.4, blue ? 0.7 : 2.0, blue ? 2.4 : 0.35);
+        tail(0, 0.4, 2.4, 3, 2.2);
+      }
     }
     return n;
   }

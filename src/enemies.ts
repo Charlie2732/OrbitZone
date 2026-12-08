@@ -93,30 +93,9 @@ function fat(): VoxelModel {
   return out.map((v) => ({ ...v, glow: v.r > 1.5 || v.g > 1.5 || v.b > 1.5 }));
 }
 
-const BULLET_MODELS: Record<BulletKind, () => VoxelModel> = {
-  // boll: bossens ring av skott ritas som glödande puffar som växer (se render.ts); modellen här är bara en reserv
-  boll: () => [voxel(0, 0, 0, 0xff3a2a, 3.0, 1.4)],
-  // laser: ritas inte som kuber utan som en glödande röd stråle (se render.ts); modellen här är bara en reserv
-  laser: () => [voxel(0, 0, 0, 0xff4a3a, 3.0, 0.8)],
-  // klot: ljusblå kula
-  klot: () => [voxel(0, 0, 0, 0xcfd8ff, 3.4, 1.2), ...([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => voxel(x, y, 0, 0x6f7bff, 2.2, 0.8))],
-  // mina: röd, en liten kub med fyra spetsar
-  mina: () => [voxel(0, 0, 0, 0xff5a2a, 3.2, 1.3), ...([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => voxel(x, y, 0, 0xff2a1a, 2.0, 0.6))],
-  // lång: lila stråle som bleknar bakåt
-  lang: () => Array.from({ length: 8 }, (_, i) => voxel(-i, 0, 0, i < 2 ? 0xf0d8ff : 0xb04bff, 3.6 - i * 0.4, 0.9 - i * 0.07)),
-  // drop: grön droppe som faller, svansen uppåt
-  drop: () => Array.from({ length: 5 }, (_, i) => voxel(0, i, 0, i === 0 ? 0xe8ffd0 : 0x6bff4a, 3.4 - i * 0.5, 0.95 - i * 0.1)),
-};
-
 const enemyCache = new Map<EnemyKind, VoxelModel>();
-const bulletCache = new Map<BulletKind, VoxelModel>();
 export function getEnemyModel(kind: EnemyKind): VoxelModel {
   let m = enemyCache.get(kind);
   if (!m) { m = kind === 'fat' ? fat() : fromBlueprint(BLUEPRINTS[kind]); enemyCache.set(kind, m); }
-  return m;
-}
-export function getBulletModel(kind: BulletKind): VoxelModel {
-  let m = bulletCache.get(kind);
-  if (!m) { m = BULLET_MODELS[kind](); bulletCache.set(kind, m); }
   return m;
 }
