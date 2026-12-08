@@ -235,7 +235,7 @@ export class Game {
     e.fireTimer = Math.random() * TUNING.enemyFireInterval;
     e.burst = 0;
     e.guard = null;
-    e.charge = 0; e.flee = 0; e.dodgeTime = 0; e.fired = false;
+    e.charge = 0; e.flee = 0; e.fired = false;
     e.waiting = e.kind === 'jagare';
     if (e.waiting) this.hunterPause = Math.max(this.hunterPause, HUNTER_PAUSE);
     e.alive = true;
