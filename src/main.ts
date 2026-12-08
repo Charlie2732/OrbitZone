@@ -167,6 +167,7 @@ function frame(now: number): void {
   const slow = ramp((SLOW_TIME - slowLeft) / 0.18) * ramp(slowLeft / 0.8);
   const scale = 1 - 0.88 * slow, step = STEP * scale; // kortare steg, så att rörelsen förblir mjuk
   renderer.slow = slow;
+  game.timeScale = scale;
   muffle(slow);
   if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare
   while (acc >= step) {

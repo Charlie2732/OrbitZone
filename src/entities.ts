@@ -214,6 +214,8 @@ export class Game {
   }
 
   level = 1;
+  /** 1 = vanlig fart. Mindre i slow motion: då går allt segt utom din eld, som håller full fart. */
+  timeScale = 1;
 
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
@@ -468,7 +470,7 @@ export class Game {
     }
     if (ship.arrive > 0) ship.arrive -= dt;
     if (ship.alive && ship.arrive <= 0) {
-      ship.fireCooldown -= dt;
+      ship.fireCooldown -= dt / this.timeScale;
       if (input.fire && ship.fireCooldown <= 0 && ship.turning <= 0) {
         this.spawnBullet();
         hooks.shot();
@@ -482,11 +484,12 @@ export class Game {
       if (ship.respawnTimer <= 0) this.reset(SPAWN_SHIELD);
     }
 
+    const gun = dt / this.timeScale; // dina skott går i full fart även i slow motion
     for (const b of this.bullets) {
       if (!b.alive) continue;
-      b.theta = wrapAngle(b.theta + b.velTheta * dt);
-      b.y += b.velY * dt;
-      b.life -= dt;
+      b.theta = wrapAngle(b.theta + b.velTheta * gun);
+      b.y += b.velY * gun;
+      b.life -= gun;
       if (b.life <= 0 || b.y < Y_FLOOR || b.y > HEIGHT) b.alive = false;
     }
 

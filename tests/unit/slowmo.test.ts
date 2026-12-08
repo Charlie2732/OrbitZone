@@ -30,4 +30,14 @@ describe('slow motion vid väjning', () => {
     dodge(g, 10);
     expect(g.ship.saves).toBe(2);
   });
+
+  it('dina skott går i full fart när allt annat är segt', () => {
+    const g = new Game(0, false);
+    g.timeScale = 0.1;
+    g.update(0.1 / 120, { ...still(), fire: true }, hooks);
+    const b = g.bullets.find((x) => x.alive)!;
+    const before = b.theta;
+    g.update(0.1 / 120, still(), hooks);
+    expect(b.theta - before).toBeCloseTo(b.velTheta / 120, 6);
+  });
 });
