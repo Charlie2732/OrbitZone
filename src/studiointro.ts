@@ -5,15 +5,18 @@
 const INK = '#0d0b1a', AMBER = '#ffb030', MIST = '#c9c2e8'; // studions färger
 export const INTRO = { splash: 3, fade: 1, fadeSteps: 8 };
 
-/** Studions egen 5×7-pixelfont (från DropZone). Bara de bokstäver som studiotexten behöver. */
+/** Studions egen 5×7-pixelfont (från DropZone). Bara de bokstäver som studiotexten och startbilden behöver. */
 const GLYPHS: Record<string, string> = {
   A: '.###. #...# #...# ##### #...# #...# #...#',
+  B: '####. #...# #...# ####. #...# #...# ####.',
   C: '.###. #...# #.... #.... #.... #...# .###.',
   D: '###.. #..#. #...# #...# #...# #..#. ###..',
   E: '##### #.... #.... ####. #.... #.... #####',
   G: '.###. #...# #.... #.### #...# #...# .####',
   H: '#...# #...# #...# ##### #...# #...# #...#',
   I: '.###. ..#.. ..#.. ..#.. ..#.. ..#.. .###.',
+  K: '#...# #..#. #.#.. ##... #.#.. #..#. #...#',
+  L: '#.... #.... #.... #.... #.... #.... #####',
   M: '#...# ##.## #.#.# #.#.# #...# #...# #...#',
   N: '#...# #...# ##..# #.#.# #..## #...# #...#',
   O: '.###. #...# #...# #...# #...# #...# .###.',
@@ -22,14 +25,16 @@ const GLYPHS: Record<string, string> = {
   S: '.#### #.... #.... .###. ....# ....# ####.',
   T: '##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..',
   U: '#...# #...# #...# #...# #...# #...# .###.',
+  Y: '#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..',
+  Z: '##### ....# ...#. ..#.. .#... #.... #####',
   ' ': '..... ..... ..... ..... ..... ..... .....',
 };
 
-const textWidth = (value: string): number => (value.length ? value.length * 6 - 1 : 0);
+export const pixelWidth = (value: string): number => (value.length ? value.length * 6 - 1 : 0);
 
 /** En centrerad rad i pixelfonten. `size` är bredden på en fontpixel. */
-function text(g: CanvasRenderingContext2D, value: string, cx: number, y: number, size: number, colour: string): void {
-  const left = Math.round(cx - (textWidth(value) * size) / 2);
+export function pixelText(g: CanvasRenderingContext2D, value: string, cx: number, y: number, size: number, colour: string): void {
+  const left = Math.round(cx - (pixelWidth(value) * size) / 2);
   g.fillStyle = colour;
   [...value.toUpperCase()].forEach((letter, i) => {
     const glyph = GLYPHS[letter];
@@ -55,12 +60,12 @@ export function startIntro(): void {
   const g = canvas.getContext('2d')!;
   g.fillStyle = INK; g.fillRect(0, 0, w, h);
   // Pixelstorleken följer skärmens bredd, så texten ryms även på en smal telefon.
-  const big = Math.max(2, Math.min(6, Math.floor(w / (textWidth('DUTCH GAME') + 6))));
+  const big = Math.max(2, Math.min(6, Math.floor(w / (pixelWidth('DUTCH GAME') + 6))));
   const small = Math.max(1, Math.floor(big / 2));
   const y = Math.round(h / 2);
-  text(g, 'DUTCH GAME', w / 2, y - 14 * big, big, AMBER);
-  text(g, 'STUDIOS', w / 2, y - 3 * big, big, AMBER);
-  text(g, 'presents', w / 2, y + 10 * big, small, MIST);
+  pixelText(g, 'DUTCH GAME', w / 2, y - 14 * big, big, AMBER);
+  pixelText(g, 'STUDIOS', w / 2, y - 3 * big, big, AMBER);
+  pixelText(g, 'presents', w / 2, y + 10 * big, small, MIST);
 }
 
 /** Anropas varje bildruta med bildtiden. Returnerar true så länge spelet ska stå still. */

@@ -1,4 +1,4 @@
-# OrbitZone
+# Phantom Strike
 
 Ett arkadskjutspel i webbläsaren: flyg ett voxelskepp med tröghet runt en cylinderbana, skjut fiender och se dem
 spricka i glödande kuber. Allt (modeller, fiende, namn, ljud) är egna. Stilen är inspirerad av Resogun.

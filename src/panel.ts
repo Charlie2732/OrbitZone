@@ -5,7 +5,7 @@ import { TUNING, TUNING_DEFS, resetTuning } from './tuning';
 export interface Stats { fps: number; quality: number; enemies: number }
 
 export function createPanel(visible: boolean, stats: Stats): GUI {
-  const gui = new GUI({ title: 'OrbitZone – känsla (P döljer)' });
+  const gui = new GUI({ title: 'Phantom Strike – känsla (P döljer)' });
   const folders = new Map<string, GUI>();
   for (const d of TUNING_DEFS) {
     let f = folders.get(d.group);

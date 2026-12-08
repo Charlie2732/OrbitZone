@@ -21,7 +21,7 @@ function build(): HTMLElement {
       <path d="M18 78c10 10 30 12 46 4M64 82l-8-1M64 82l1-8"/>
     </svg>
     <div style="color:#ffb030">VRID TELEFONEN</div>
-    <div style="font-size:14px;font-weight:normal">OrbitZone spelas liggande</div>`;
+    <div style="font-size:14px;font-weight:normal">Phantom Strike spelas liggande</div>`;
   document.body.appendChild(el);
   return el;
 }

@@ -10,6 +10,7 @@ import { updateHud, announce, padMenu } from './hud';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
+import { titleVisible, dismissTitle } from './titlescreen';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
@@ -44,6 +45,7 @@ createPanel(params.debug, stats);
 preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan starta direkt när spelet börjar
 startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
 for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { if (introVisible()) return; initAudio(); startMusic(); });
+for (const ev of ['keydown', 'pointerup'] as const) window.addEventListener(ev, () => { if (!introVisible()) dismissTitle(); }); // startbilden: tangent, klick eller tryck
 window.addEventListener('pointerup', () => { if (!introVisible()) tryLandscape(); }); // helskärm godkänns bara när fingret släpps, inte när det trycks ner
 addFullscreenButton();
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
@@ -118,7 +120,9 @@ function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
   last = now;
   quality.update(dt);
-  const holding = updateIntro(dt) || needsRotate(); // spelet står still medan studiobilden visas, och när telefonen är stående
+  const intro = updateIntro(dt);
+  const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
+  const holding = intro || title || needsRotate(); // spelet står still under studiobilden och startbilden, och när telefonen är stående
   if (!musicTried && !introVisible()) { musicTried = true; startMusic(); } // direkt när spelet börjar; blockerar webbläsaren det startar den vid första trycket
 
   for (let i = blasts.length - 1; i >= 0; i--) {
@@ -133,8 +137,9 @@ function frame(now: number): void {
 
   const pad = pollInput();
   if (pad.any && !introVisible()) { initAudio(); startMusic(); }
-  if (pad.start && !introVisible()) toggleMusic();
+  if (pad.start && !introVisible() && !title) toggleMusic();
   padMenu(pad.nav, pad.ok);
+  if (title && !introVisible() && (pad.start || pad.ok)) { dismissTitle(); input.bomb = false; }
   if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt; // hitstop: simuleringen står still, bilden och skakningen går vidare
   while (acc >= STEP) {
     game.update(STEP, input, hooks);
