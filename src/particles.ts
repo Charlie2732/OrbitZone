@@ -90,22 +90,6 @@ export class Particles {
     }
   }
 
-  /** Motorflamma bakom skeppet. Anropas en gång per simuleringssteg. */
-  emitTrail(ship: ShipDef, theta: number, y: number, facing: number, velTheta: number, quality: number): void {
-    this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    for (const side of [-1, 1]) { // en flamma bakom varje motor
-      localToWorld(theta, y, facing, ship.engine.dx, (Math.random() - 0.5) * 0.6, side * ship.engine.dz, this.tmp, 0, modelUnit());
-      const back = -facing * (2 + Math.random() * 2) + velTheta * RADIUS * 0.3;
-      const hot = Math.random();
-      this.emit(
-        this.tmp[0], this.tmp[1], this.tmp[2],
-        Math.cos(theta) * back, (Math.random() - 0.5) * 0.6, -Math.sin(theta) * back,
-        ship.engine.r * (0.3 + hot * 0.2), ship.engine.g * (0.3 + hot * 0.2), ship.engine.b * (0.3 + hot * 0.2),
-        0.2 + Math.random() * 0.15, 0.22 + Math.random() * 0.2,
-      );
-    }
-  }
-
   /** Svans efter ett skott. Anropas en gång per simuleringssteg och skott. */
   emitBulletTrail(theta: number, y: number, facing: number, quality: number): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));

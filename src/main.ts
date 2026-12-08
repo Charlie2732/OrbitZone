@@ -1,5 +1,5 @@
 // Startpunkt: kopplar ihop allt och kör spelloopen.
-import { Game, type Hooks } from './entities';
+import { Game, ARRIVE_TIME, type Hooks } from './entities';
 import { Renderer, IS_MOBILE } from './render';
 import { Particles } from './particles';
 import { Quality } from './quality';
@@ -29,6 +29,7 @@ const renderer = new Renderer(document.getElementById('game') as HTMLCanvasEleme
 const particles = new Particles();
 function goToLevel(level: number): void {
   game.startLevel(level);
+  game.ship.arrive = ARRIVE_TIME;
   renderer.setLevel(level);
   setMusicLevel(level);
   if (level === 2) announce('BANA 2: ÖKNEN');
@@ -116,6 +117,7 @@ let acc = 0;
 let statTimer = 0;
 const blasts: { at: number; theta: number; y: number; amount?: number; trauma?: number; light?: number; red?: boolean }[] = []; // fördröjda explosioner: när du dör och när bossen går under
 let musicTried = false;
+let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
 function frame(now: number): void {
@@ -124,6 +126,7 @@ function frame(now: number): void {
   quality.update(dt);
   const intro = updateIntro(dt);
   const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
+  if (!title && !entered) { entered = true; game.ship.arrive = ARRIVE_TIME; }
   const holding = intro || title || needsRotate(); // spelet står still under studiobilden och startbilden, och när telefonen är stående
   if (!musicTried && !introVisible()) { musicTried = true; startMusic(); } // direkt när spelet börjar; blockerar webbläsaren det startar den vid första trycket
 
@@ -148,9 +151,6 @@ function frame(now: number): void {
     game.update(STEP, input, hooks);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
       for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
-    }
-    if (game.ship.alive) { // motorflamman är skeppets glow: den stängs aldrig av, bara tunnas ut av kvalitetsnivån
-      particles.emitTrail(ship, game.ship.theta, game.ship.y + ship.engine.dx * modelUnit() * Math.sin(game.ship.pitch), game.ship.facing, game.ship.velTheta, quality.level);
     }
     particles.update(STEP);
     acc -= STEP;

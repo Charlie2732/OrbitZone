@@ -232,3 +232,29 @@ describe('fiendeskott (spec 002)', () => {
     expect(hf.enemyShots).toBeGreaterThan(hs.enemyShots + 3);
   });
 });
+
+describe('entrén', () => {
+  it('planet varken skjuter eller skadas medan det swishar in, sedan som vanligt', () => {
+    const g = new Game(0, false), h = hooks();
+    g.ship.arrive = 1.2;
+    const b = g.enemyBullets[0];
+    b.alive = true; b.theta = g.ship.theta; b.y = g.ship.y; b.velTheta = 0; b.velY = 0; b.life = 9;
+    g.update(1 / 120, { moveX: 0, moveY: 0, fire: true }, h);
+    expect(h.shots).toBe(0);
+    expect(g.ship.alive).toBe(true);
+    b.alive = false;
+    for (let i = 0; i < 180; i++) g.update(1 / 120, { moveX: 0, moveY: 0, fire: true }, h);
+    expect(h.shots).toBeGreaterThan(0);
+  });
+});
+
+describe('vändningen', () => {
+  it('elden väntar tills nosen kommit runt', () => {
+    const g = new Game(0, true), h = hooks();
+    const left = { moveX: -1, moveY: 0, fire: true };
+    for (let i = 0; i < 30; i++) g.update(1 / 120, left, h);
+    expect(h.shots).toBe(0);
+    for (let i = 0; i < 60; i++) g.update(1 / 120, left, h);
+    expect(h.shots).toBeGreaterThan(0);
+  });
+});

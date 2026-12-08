@@ -22,11 +22,16 @@ import { makeShockwave } from './shockwave';
 import { makeDesert, type Desert } from './desert';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
-import { MAX_ENEMIES, type Game } from './entities';
+import { MAX_ENEMIES, arriveOffset, shipThrust, type Game } from './entities';
+import { JetFlames } from './jetflame';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
+const TURN_TIME = 0.55; // så länge tar den branta svängen
+const TURN_BANK = 1.3;  // så brant kränger planet (radianer, nästan på högkant)
+const TURN_ARC = 2.4;   // så långt ut mot kameran svänger det (bara i bilden)
+const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Tefatens färger följer skotten: rött = laser, lila = sidostrålar, grönt = droppar. */
 const UFO_TINTS: Record<string, [number, number, number]> = { skold: [1.0, 0.1, 0.06], tvilling: [0.6, 0.16, 1.0], fat: [0.12, 1.0, 0.22] };
@@ -86,6 +91,11 @@ export class Renderer {
   private shots: { theta: number; y: number; velTheta: number; velY: number; age: number; kind: string }[] = [];
   /** Kamerans fart i sidled (rad/s) och höjdled, utjämnad. Det ögat ser är fiendens fart minus kamerans. */
   private camVelTheta = 0; private camVelY = 0;
+  /** Vändningen: 0 = nosen åt höger, 1 = åt vänster. Glider mellan lägena i stället för att hoppa. */
+  private shipTurn = 0;
+  /** Krängningen in i svängen (radianer), med tecken efter vilket håll det vänder. */
+  private turnBank = 0;
+  private jets: JetFlames | null = null;
   private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
@@ -299,6 +309,8 @@ export class Renderer {
     loadShipModel(import.meta.env.BASE_URL + 'models/klinga.glb', length).then((g) => {
       g.matrixAutoUpdate = false;
       this.shipMesh = g;
+      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit);
+      g.add(this.jets.group);
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
   }
@@ -459,15 +471,25 @@ export class Renderer {
   private placeShipMesh(theta: number, y: number, facing: number, pitch: number, roll: number): void {
     const g = this.shipMesh!;
     const s = Math.sin(theta), c = Math.cos(theta);
+    // vändningen är en sväng runt höjdaxeln (mot kameran, så att man ser ovansidan), med mjuk början och slut
+    const p = this.shipTurn, yaw = Math.PI * smooth(0.15, 0.85, p);
+    const out = Math.sin(Math.PI * p) * TURN_ARC; // bågen ut mot kameran
+    const ya = Math.cos(yaw), yb = Math.sin(yaw);
     const cp = Math.cos(facing * pitch), sp = Math.sin(facing * pitch), cr = Math.cos(roll), sr = Math.sin(roll);
     const w = (v: number[]) => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
     const wx = w([cp, sp, 0]), wy = w([-sp * cr, cp * cr, sr]), wz = w([sp * sr, -cp * sr, cr]);
     // facing = -1 vänder skeppet 180° runt höjdaxeln: nos och sida byter håll
-    const off = facing * this.shipDef.centre * modelUnit(); // glb-skeppets mitt = voxelskeppets mitt, så skott och flamma stämmer
+    const off = ya * this.shipDef.centre * modelUnit(); // glb-skeppets mitt = voxelskeppets mitt, så skott och flamma stämmer
+    const nose = [0, 1, 2].map((i) => ya * wx[i] + yb * wz[i]);
+    const side = [0, 1, 2].map((i) => -yb * wx[i] + ya * wz[i]);
+    // krängningen läggs runt planets egen nosaxel, så att nosen hålls plan
+    const bc = Math.cos(this.turnBank), bs = Math.sin(this.turnBank);
+    const up = [0, 1, 2].map((i) => bc * wy[i] + bs * side[i]);
+    const wing = [0, 1, 2].map((i) => -bs * wy[i] + bc * side[i]);
     g.matrix.set(
-      facing * wx[0], wy[0], facing * wz[0], RADIUS * s + wx[0] * off,
-      facing * wx[1], wy[1], facing * wz[1], y + wx[1] * off,
-      facing * wx[2], wy[2], facing * wz[2], RADIUS * c + wx[2] * off,
+      nose[0], up[0], wing[0], (RADIUS + out) * s + wx[0] * off,
+      nose[1], up[1], wing[1], y + wx[1] * off,
+      nose[2], up[2], wing[2], (RADIUS + out) * c + wx[2] * off,
       0, 0, 0, 1,
     );
     // större än fienderna, och något större när kameran backat ut på en smal skärm (men bara roten ur, annars blir det för stort)
@@ -553,7 +575,14 @@ export class Renderer {
     if (this.shipMesh) this.shipMesh.visible = ship.alive;
     if (ship.alive) {
       // När skeppsmodellen har laddats tas reservskeppets lysande kuber bort, annars hänger de kvar på banan.
-      if (this.shipMesh) { this.placeShipMesh(ship.theta, ship.y, ship.facing, ship.pitch, ship.roll); if (this.glow.count) this.setGlow(0); }
+      if (this.shipMesh) { const turnTo = ship.facing > 0 ? 0 : 1;
+        const step = Math.max(-dt / TURN_TIME, Math.min(dt / TURN_TIME, turnTo - this.shipTurn));
+        this.shipTurn += step;
+        // brant sväng: först rullar planet upp på vingen, sedan svänger nosen runt, sist rätar det upp sig
+        const lean = Math.sign(step) * TURN_BANK * smooth(0, 0.28, this.shipTurn) * (1 - smooth(0.72, 1, this.shipTurn));
+        this.turnBank += (lean - this.turnBank) * Math.min(1, dt * 18);
+        this.placeShipMesh(ship.theta + arriveOffset(ship), ship.y, ship.facing, ship.pitch, ship.roll);
+        this.jets!.update(this.time, dt, shipThrust(ship)); if (this.glow.count) this.setGlow(0); }
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
@@ -646,7 +675,7 @@ export class Renderer {
     n = this.writeShots(n, m, col, e);
     n = this.writeBeamFlare(n, m, col, e, game);
     this.updateBeam(game);
-    n = this.writeBlinker(n, m, col, e, game);
+    if (game.ship.arrive <= 0) n = this.writeBlinker(n, m, col, e, game);
     n = this.writeTracers(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     this.placeShield(game);

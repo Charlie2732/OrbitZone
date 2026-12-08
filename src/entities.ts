@@ -47,7 +47,20 @@ export class Ship {
   shield = 0;
   /** Lutning (radianer): nosen upp och vingarna vridna när skeppet flyger upp, tvärtom när det flyger ner. */
   pitch = 0; roll = 0;
+  /** Sekunder kvar av entrén när banan börjar. Under tiden varken skjuter eller skadas planet. */
+  arrive = 0;
+  /** Sekunder kvar tills nosen kommit runt efter en vändning. Så länge skjuter planet inte. */
+  turning = 0;
 }
+const TURN_FIRE_HOLD = 0.32; // elden väntar medan planet svänger runt
+export const ARRIVE_TIME = 1.2;
+const ARRIVE_FROM = 24; // så långt bakifrån (enheter) planet kommer
+/** Hur långt (i vinkel) planet ritas från sin riktiga plats under entrén: swishar in bakifrån och bromsar in. */
+export const arriveOffset = (s: Ship): number => (-s.facing * ARRIVE_FROM * (Math.max(0, s.arrive) / ARRIVE_TIME) ** 3) / RADIUS;
+/** 0–1: hur fort planet flyger (för motorlågan). 0 = står still, 1 = full fart eller entrén. */
+export const shipThrust = (s: Ship): number =>
+  s.arrive > 0 ? 1 : Math.min(1, Math.hypot((s.velTheta * RADIUS) / TUNING.shipSpeedAngular, s.velY / TUNING.shipSpeedVertical));
+
 export class Enemy {
   theta = 0; y = 0; velTheta = 0; velY = 0; phase = 0; speedMul = 1; alive = false;
   /** Eget beteende: vilken sida och hur långt från spelaren fienden helst håller sig, och hur fort den ändrar sig. */
@@ -168,7 +181,7 @@ export class Game {
     const s = this.ship;
     s.theta = this.boss.active ? wrapAngle(this.boss.theta - 0.7) : 0; // under bosskampen dyker du upp en bit från bossen
     s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
-    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.arrive = 0; s.turning = 0;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
@@ -388,15 +401,19 @@ export class Game {
     if (ship.alive && this.triple > 0) this.triple -= dt;
 
     if (ship.alive) {
+      const faced = ship.facing;
       stepShip(ship, input, dt);
+      if (ship.turning > 0) ship.turning -= dt;
+      if (ship.facing !== faced) ship.turning = TURN_FIRE_HOLD;
       if (ship.y <= crashY()) {
         if (this.invincible) { ship.y = Y_MIN; ship.velY = 0; } // ?ododlig: studsar upp i stället för att explodera
         else this.killShip(hooks); // krock med husen: skyddet hjälper inte
       }
     }
-    if (ship.alive) {
+    if (ship.arrive > 0) ship.arrive -= dt;
+    if (ship.alive && ship.arrive <= 0) {
       ship.fireCooldown -= dt;
-      if (input.fire && ship.fireCooldown <= 0) {
+      if (input.fire && ship.fireCooldown <= 0 && ship.turning <= 0) {
         this.spawnBullet();
         hooks.shot();
         ship.fireCooldown += 1 / TUNING.fireRate;
@@ -404,7 +421,7 @@ export class Game {
       } else if (!input.fire && ship.fireCooldown < 0) {
         ship.fireCooldown = 0;
       }
-    } else if (this.state === 'play') {
+    } else if (!ship.alive && this.state === 'play') {
       ship.respawnTimer -= dt;
       if (ship.respawnTimer <= 0) this.reset(SPAWN_SHIELD);
     }
@@ -698,6 +715,7 @@ export class Game {
       }
     }
     if (!ship.alive || ship.shield > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
+    if (ship.arrive > 0) return; // inte heller under entrén
     if (this.boss.enter > 0) return; // under entrén skadar ingenting
     if (this.boss.active && !this.invincible) { // flyger du in i bossen exploderar du
       const sh = bossShape();

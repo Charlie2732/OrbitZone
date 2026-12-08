@@ -1,0 +1,118 @@
+// Motorlågorna: en sammanhängande gasstråle ur vart och ett av planets två utblås. Blåvit kärna vid hålet,
+// sedan gul och orange mot spetsen, ringar ("diamanter") och böljande gas i fart. Sitter som barn till
+// skeppsmodellen, så de följer med hur planet än vänder och kränger.
+import * as THREE from 'three';
+
+const VERT = /* glsl */ `
+uniform float uLen, uRad, uTime, uSpeed, uSeed;
+varying float vT, vFacing, vAngle;
+void main() {
+  float t = 0.5 - position.y;                       // 0 vid utblåset, 1 i spetsen
+  float angle = atan(position.z, position.x);
+  float profile = (0.82 + 0.35 * sin(min(t * 3.4, 3.14159))) * pow(1.0 - t, 0.75);
+  float wobble = uSpeed * t * 0.35 * sin(t * 11.0 - uTime * 34.0 + uSeed);
+  vec3 radial = vec3(0.0, cos(angle), sin(angle));
+  vec3 p = vec3(-t * uLen, 0.0, 0.0) + radial * uRad * profile;
+  p.y += wobble * uRad;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vFacing = abs(dot(normalize(normalMatrix * radial), normalize(-mv.xyz)));
+  vT = t;
+  vAngle = angle;
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const FRAG = /* glsl */ `
+uniform float uTime, uSpeed, uSeed, uCore;
+varying float vT, vFacing, vAngle;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+void main() {
+  float t = vT;
+  float gas = noise(vec2(t * 9.0 - uTime * (14.0 + 12.0 * uSpeed) + uSeed, vAngle * 2.0 + uSeed));
+  gas = mix(1.0, 0.45 + 1.1 * gas, smoothstep(0.05, 0.7, t)); // lugn vid hålet, trasig mot spetsen
+
+  vec3 colour = mix(vec3(1.0, 0.55, 0.12), vec3(0.85, 0.16, 0.02), smoothstep(0.35, 0.95, t));
+  colour = mix(vec3(1.0, 0.82, 0.45), colour, smoothstep(0.05, 0.38, t));
+  colour = mix(colour, mix(vec3(0.3, 0.5, 1.0), vec3(1.0, 0.96, 0.9), 1.0 - smoothstep(0.0, 0.1, t)),
+               uCore * (1.0 - smoothstep(0.08, 0.5, t)));
+
+  // ringarna bakom en efterbrännare: syns i fart och bleknar bakåt
+  float diamond = pow(max(0.0, cos((t * 4.2 - 0.12) * 6.28318)), 10.0) * (1.0 - t) * uSpeed * uCore;
+  colour += vec3(1.0, 0.85, 0.7) * diamond * 2.4;
+
+  float soft = pow(vFacing, mix(2.2, 1.3, uCore));                  // mjuka kanter, tät mitt
+  float alpha = soft * (1.0 - smoothstep(0.55, 1.0, t)) * gas;
+  gl_FragColor = vec4(colour * (0.55 + 0.3 * uCore) * alpha, 1.0);
+}
+`;
+
+const GLOW_FRAG = /* glsl */ `
+uniform float uSpeed, uTime;
+varying vec2 vUv;
+void main() {
+  float d = length(vUv - 0.5) * 2.0;
+  float a = pow(max(0.0, 1.0 - d), 1.6) * (0.9 + 0.5 * uSpeed + 0.08 * sin(uTime * 53.0));
+  gl_FragColor = vec4(vec3(1.0, 0.62, 0.28) * a * 0.8, 1.0);
+}
+`;
+
+const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide };
+
+export class JetFlames {
+  readonly group = new THREE.Group();
+  private flames: { mat: THREE.ShaderMaterial; len: number; rad: number }[] = [];
+  private glows: THREE.ShaderMaterial[] = [];
+  private speed = 0;
+
+  /** `length` = planets längd i modellens egna mått. Utblåsen är uppmätta på klinga.glb. */
+  constructor(private length: number) {
+    const tube = new THREE.CylinderGeometry(1, 1, 1, 24, 48, true);
+    const disc = new THREE.PlaneGeometry(1, 1);
+    for (const side of [1, -1]) {
+      // yttre mjuk låga + inre het kärna
+      for (const [core, len, rad] of [[0, 1, 1], [1, 0.62, 0.55]]) {
+        const mat = new THREE.ShaderMaterial({
+          vertexShader: VERT, fragmentShader: FRAG, ...additive,
+          uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core } },
+        });
+        this.add(new THREE.Mesh(tube, mat), -0.498, side);
+        this.flames.push({ mat, len, rad });
+      }
+      // glöden inne i utblåset
+      const glow = new THREE.ShaderMaterial({
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: GLOW_FRAG, ...additive, uniforms: { uSpeed: { value: 0 }, uTime: { value: 0 } },
+      });
+      const mesh = new THREE.Mesh(disc, glow);
+      mesh.rotation.y = -Math.PI / 2;
+      mesh.scale.setScalar(0.105 * length);
+      this.add(mesh, -0.503, side);
+      this.glows.push(glow);
+    }
+  }
+
+  private add(mesh: THREE.Mesh, x: number, side: number): void {
+    mesh.position.set(x * this.length, 0, side * 0.147 * this.length);
+    mesh.frustumCulled = false; // formen byggs i shadern
+    this.group.add(mesh);
+  }
+
+  /** `thrust` 0–1 = hur fort planet flyger. */
+  update(time: number, dt: number, thrust: number): void {
+    this.speed += (thrust - this.speed) * Math.min(1, dt * 10); // gasen svarar snabbt men hoppar inte
+    const s = this.speed;
+    const flicker = 1 + 0.05 * Math.sin(time * 47) + 0.04 * Math.sin(time * 83) + s * 0.07 * Math.sin(time * 29);
+    for (const f of this.flames) {
+      f.mat.uniforms.uTime.value = time;
+      f.mat.uniforms.uSpeed.value = s;
+      f.mat.uniforms.uLen.value = (0.17 + 0.22 * s) * f.len * flicker * this.length;
+      f.mat.uniforms.uRad.value = 0.052 * (1 - 0.28 * s) * f.rad * this.length;
+    }
+    for (const g of this.glows) { g.uniforms.uTime.value = time; g.uniforms.uSpeed.value = s; }
+  }
+}
