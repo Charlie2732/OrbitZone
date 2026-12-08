@@ -777,9 +777,9 @@ export class Renderer {
     const desert = level === 2;
     if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
     this.city.visible = !desert;
-    // cylindern följer banans ljus: blå i staden, guld och koppar i öknen
-    (this.cylinder.material.uniforms.uColor.value as THREE.Color).setRGB(desert ? 1.0 : 0.1, desert ? 0.52 : 0.65, desert ? 0.16 : 1.0);
-    for (const r of this.rings) r.material.color.setRGB(desert ? 1.0 : 0.15, desert ? 0.55 : 0.7, desert ? 0.18 : 1.0);
+    // cylindern följer banans ljus: lila i staden, guld och koppar i öknen
+    (this.cylinder.material.uniforms.uColor.value as THREE.Color).setRGB(desert ? 1.0 : 0.5, desert ? 0.52 : 0.2, desert ? 0.16 : 1.0);
+    for (const r of this.rings) r.material.color.setRGB(desert ? 1.0 : 0.55, desert ? 0.55 : 0.26, desert ? 0.18 : 1.0);
     for (const o of this.space) o.visible = !desert;
     if (this.desert) this.desert.group.visible = desert;
     (this.scene.fog as THREE.Fog).color.set(desert ? 0x5a2414 : 0x061018);

@@ -110,7 +110,7 @@ export const CYL_MAJOR_EVERY = 6;
 
 export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uLines: { value: 1 }, uColor: { value: new THREE.Color().setRGB(0.1, 0.65, 1.0) } }, // streckens styrka (1 = full) och färg
+    uniforms: { uLines: { value: 1 }, uColor: { value: new THREE.Color().setRGB(0.5, 0.2, 1.0) } }, // streckens styrka (1 = full) och färg
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
     // ritas inte där en modell redan märkt bildpunkten (se hideLines), även om modellen ligger innanför cylindern
     stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc, stencilRef: 1,
@@ -138,7 +138,7 @@ export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.C
 export function makeRing(radius: number, y: number, tube: number): THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial> {
   const geo = new THREE.TorusGeometry(radius, tube, 6, 256);
   geo.rotateX(Math.PI / 2);
-  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.15, 0.7, 1.0) });
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.55, 0.26, 1.0) });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = y;
   mesh.frustumCulled = false;
