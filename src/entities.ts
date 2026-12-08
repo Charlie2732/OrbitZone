@@ -66,8 +66,8 @@ export class Ship {
   pitch = 0; roll = 0;
   /** Väjningen: sekunder kvar (då går planet inte att träffa), hemhöjden, längsta utslaget och vilan till nästa. */
   dodgeLeft = 0; dodgeFrom = 0; dodgePeak = 0; dodgeRest = 0;
-  /** Antal riktiga räddningar (något var nära när du väjde), och om den här väjningen redan räknats. */
-  saves = 0; saved = false;
+  /** Räddningar i sista ögonblicket (ger slow motion), om den här väjningen redan bedömts, och vilan tills nästa kan räknas. */
+  saves = 0; judged = false; slowRest = 0;
   /** Sekunder kvar av entrén när banan börjar. Under tiden varken skjuter eller skadas planet. */
   arrive = 0;
   /** Sekunder kvar tills nosen kommit runt efter en vändning. Så länge skjuter planet inte. */
@@ -157,12 +157,13 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
   ship.roll = approach(ship.roll, input.moveY * (TUNING.shipBank * Math.PI) / 180, k, dt);
   ship.theta = wrapAngle(ship.theta + ship.velTheta * dt);
   if (ship.dodgeRest > 0) ship.dodgeRest -= dt;
+  if (ship.slowRest > 0) ship.slowRest -= dt;
   if (input.dodge && ship.dodgeRest <= 0 && ship.dodgeLeft <= 0) {
     // dit du styr, annars dit det finns mest plats; aldrig ovanför taket eller ner i husen
     const dir = input.moveY > 0 ? 1 : input.moveY < 0 ? -1 : ship.y <= (Y_MIN + Y_MAX) / 2 ? 1 : -1;
     ship.dodgeLeft = SWERVE_TIME; ship.dodgeRest = SWERVE_REST;
     ship.dodgeFrom = ship.y;
-    ship.saved = false;
+    ship.judged = false;
     ship.dodgePeak = dir > 0 ? Math.min(Y_MAX, ship.y + SWERVE_DISTANCE) : Math.max(Math.min(ship.y, Y_MIN), ship.y - SWERVE_DISTANCE);
   }
   input.dodge = false;
@@ -228,7 +229,7 @@ export class Game {
     const s = this.ship;
     s.theta = this.boss.active ? wrapAngle(this.boss.theta - 0.7) : 0; // under bosskampen dyker du upp en bit från bossen
     s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
-    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.arrive = 0; s.turning = 0; s.dodgeLeft = 0; s.dodgeRest = 0;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.arrive = 0; s.turning = 0; s.dodgeLeft = 0; s.dodgeRest = 0; s.slowRest = 0;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
@@ -872,11 +873,17 @@ export class Game {
     }
   }
 
-  /** Är något på väg att träffa platsen du väjde från? */
-  private threatened(): boolean {
+  /** Var något nästan framme: på väg in mot platsen du väjde från, och bara en kort stund kvar? */
+  private lastMoment(): boolean {
     const s = this.ship;
-    const near = (o: { theta: number; y: number }, along: number) => Math.abs(angleDiff(s.theta, o.theta)) * RADIUS < along && Math.abs(o.y - s.dodgeFrom) < 2.5;
-    return this.enemyBullets.some((b) => b.alive && near(b, 10)) || this.enemies.some((e) => e.alive && !e.waiting && near(e, 4));
+    const soon = (o: { theta: number; y: number; velTheta: number }) => {
+      if (Math.abs(o.y - s.dodgeFrom) > 2) return false;
+      const gap = Math.abs(angleDiff(o.theta, s.theta)) * RADIUS;
+      const next = Math.abs(angleDiff(o.theta + (o.velTheta - s.velTheta) * 0.01, s.theta)) * RADIUS;
+      const closing = (gap - next) / 0.01; // enheter/s som avståndet krymper
+      return closing > 1 && gap / closing <= TUNING.slowLast;
+    };
+    return this.enemyBullets.some((x) => x.alive && soon(x)) || this.enemies.some((e) => e.alive && !e.waiting && soon(e));
   }
 
   private collide(hooks: Hooks): void {
@@ -900,7 +907,10 @@ export class Game {
     if (ship.arrive > 0) return; // inte heller under entrén
     if (this.boss.enter > 0) return; // under entrén skadar ingenting
     if (ship.dodgeLeft > 0) { // väjningen: allt går förbi
-      if (!ship.saved && this.threatened()) { ship.saved = true; ship.saves++; }
+      if (!ship.judged) { // bedöms bara i ögonblicket du väjer
+        ship.judged = true;
+        if (ship.slowRest <= 0 && this.lastMoment()) { ship.saves++; ship.slowRest = TUNING.slowEvery; }
+      }
       return;
     }
     if (this.boss.active && !this.invincible) { // flyger du in i bossen exploderar du

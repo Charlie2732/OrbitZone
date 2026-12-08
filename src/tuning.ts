@@ -68,6 +68,8 @@ export interface Tuning {
   camHeight: number; // kamerans höjd över skeppets nivå (0 = i skeppets höjd, tittar rakt fram)
   camFollowY: number; // hur mycket kameran följer skeppet upp och ner (0 = fast i banans mitt, 1 = alltid i skeppets höjd)
   camFov: number; // synfält i grader
+  slowEvery: number; // sekunder innan slow motion kan slå till igen
+  slowLast: number; // "i sista ögonblicket": skottet ska ha högst så här många sekunder kvar när du väjer
   shipScale: number; // extra storlek på ditt skepp (1 = som fienderna), större på smala skärmar
   shipLift: number; // hur mycket skeppets egna färger lyfts så att detaljerna syns mot mörkret
   modelScale: number; // storlek på skepp, fiender, skott och fragment (1 = standard)
@@ -150,6 +152,8 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'camHeight', group: 'Kamera', label: 'Höjd', min: -6, max: 24, step: 0.5, value: 0 },
   { key: 'camFollowY', group: 'Kamera', label: 'Följ skeppet i höjd', min: 0, max: 1, step: 0.05, value: 0 },
   { key: 'camFov', group: 'Kamera', label: 'Synfält (grader)', min: 20, max: 90, step: 1, value: 50 },
+  { key: 'slowEvery', group: 'Slow motion', label: 'Igen efter (s)', min: 0, max: 60, step: 1, value: 20 },
+  { key: 'slowLast', group: 'Slow motion', label: 'Sista ögonblicket (s)', min: 0.1, max: 0.8, step: 0.05, value: 0.3 },
   { key: 'shipScale', group: 'Kamera', label: 'Storlek ditt skepp', min: 0.6, max: 4, step: 0.05, value: 1.1 },
   { key: 'shipLift', group: 'Grafik', label: 'Skeppets ljushet', min: 0, max: 1.5, step: 0.05, value: 0.6 },
   { key: 'modelScale', group: 'Kamera', label: 'Storlek skepp/fiender', min: 0.4, max: 3, step: 0.05, value: 1.2 },
