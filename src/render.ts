@@ -713,7 +713,12 @@ export class Renderer {
         // brant sväng: först rullar planet upp på vingen, sedan svänger nosen runt, sist rätar det upp sig
         const lean = Math.sign(step) * TURN_BANK * smooth(0, 0.28, this.shipTurn) * (1 - smooth(0.72, 1, this.shipTurn));
         this.turnBank += (lean - this.turnBank) * Math.min(1, dt * 18);
-        this.placeShipMesh(ship.theta + arriveOffset(ship), ship.y, ship.facing, ship.pitch, ship.roll);
+        // i sandstormen kränger och darrar planet i byarna. Bara i bilden: styrning och träffyta är oförändrade.
+        const gust = this.storm * (0.65 + 0.35 * Math.sin(this.time * 1.3) * Math.sin(this.time * 0.47 + 2));
+        const bob = gust * (Math.sin(this.time * 7.3) * 0.07 + Math.sin(this.time * 13.7 + 1) * 0.04);
+        const sway = gust * (Math.sin(this.time * 3.1) * 0.22 + Math.sin(this.time * 8.9 + 2) * 0.08);
+        const nod = gust * (Math.sin(this.time * 4.7 + 1) * 0.045 + Math.sin(this.time * 11.3) * 0.02);
+        this.placeShipMesh(ship.theta + arriveOffset(ship), ship.y + bob, ship.facing, ship.pitch + nod, ship.roll + sway);
         this.jets!.update(this.time, dt, shipThrust(ship)); if (this.glow.count) this.setGlow(0); }
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
