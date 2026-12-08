@@ -22,9 +22,9 @@ import { makeShockwave } from './shockwave';
 import { makeDesert, type Desert } from './desert';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
-import { MAX_ENEMIES, arriveOffset, shipThrust, type Game } from './entities';
+import { MAX_ENEMIES, HUNTER_CHARGE, arriveOffset, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
-import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT } from './enemies';
+import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
@@ -61,6 +61,22 @@ const MOBILE_ENEMY_SCALE = IS_MOBILE ? 1.35 : 1;
 
 const cube = () => modelUnit() * 0.92;
 
+/** Jägarens nos ligger längs -x i filen. */
+const HUNTER_ROT: [number, number, number] = [0, Math.PI, 0];
+const WARP_TIME = 0.4; // så länge tar jägarens fasvändning
+const HUNTER_TILT = 0.85; // radianer: ovansidan vänd mot kameran, så att vingarna syns
+
+/** Bara de gröna energiådrorna i texturen glöder starkt (så att bloom tar dem); skrovet lyfts bara svagt. */
+function glowVeins(m: THREE.MeshStandardMaterial): void {
+  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1; m.metalness = Math.min(m.metalness, 0.35);
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float vein = smoothstep(0.015, 0.16, emissiveColor.g - max(emissiveColor.r, emissiveColor.b));
+      totalEmissiveRadiance = emissiveColor.rgb * 0.5 + vein * (emissiveColor.g * 11.0 + 1.2) * vec3(0.22, 1.0, 0.08);`);
+  };
+  m.customProgramCacheKey = () => 'hunter';
+}
+
 export class Renderer {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -85,6 +101,14 @@ export class Renderer {
   private triYaw = new Float32Array(MAX_ENEMIES);
   private triPitch = new Float32Array(MAX_ENEMIES);
   private triBank = new Float32Array(MAX_ENEMIES);
+  /** Grönt ljus (jägarens laddning, stråle och explosion). Täcker bakgrunden i stället för att adderas, annars blir det gult mot solnedgången. */
+  private greens: THREE.InstancedMesh;
+  private greenCount = 0;
+  /** Jägarmodellen (bana 2). Riktning, lutning och rullning delar fälten ovan: slagen blandas aldrig på en bana. */
+  private hunters: THREE.InstancedMesh | null = null;
+  /** Fasvändningen: tid kvar, och åt vilket håll jägaren ritas just nu. */
+  private warp = new Float32Array(MAX_ENEMIES);
+  private shownDir = new Int8Array(MAX_ENEMIES);
   /** Laserskott i bilden just nu, ritas som glödande strålar. */
   private lasers: { theta: number; y: number; velTheta: number; velY: number }[] = [];
   /** Övriga fiendeskott i bilden: minor, långa skott och droppar. */
@@ -155,11 +179,16 @@ export class Renderer {
       map: makePuff(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }), MAX_PARTICLES);
     this.glow = this.makeMesh(geo, new THREE.MeshBasicMaterial(), 1024);
+    this.greens = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: (this.debris.material as THREE.MeshBasicMaterial).map, transparent: true, depthWrite: false, fog: false,
+    }), MAX_PARTICLES);
+    this.greens.renderOrder = 1;
     this.updateLook();
     this.writeTrack();
     this.loadShip();
     this.loadUfo();
     this.loadTriangle();
+    this.loadHunter();
     this.loadBoss();
     this.makeBeam();
 
@@ -236,7 +265,8 @@ export class Renderer {
   }
 
   /** Ljusblixt från en explosion vid (theta,y). Summeras och kapas så kedjor inte bränner ut bilden. */
-  addExplosionLight(theta: number, y: number, power: number): void {
+  addExplosionLight(theta: number, y: number, power: number, color = 0xffa050): void {
+    this.boomLight.color.set(color);
     localToWorld(theta, y, 1, 0, 0, 4, this.tmp);
     this.boomLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
     this.boomLight.intensity = Math.min(30, this.boomLight.intensity + power);
@@ -402,6 +432,80 @@ export class Renderer {
       this.scene.add(mesh);
       this.tris = mesh;
     }).catch((e) => console.warn('Triangelmodellen gick inte att ladda, använder voxelfienderna', e));
+  }
+
+  private loadHunter(): void {
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/jagare.glb', HUNTER_ROT).then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) glowVeins(m);
+      const mesh = new THREE.InstancedMesh(geometry, material, MAX_ENEMIES);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.scene.add(mesh);
+      this.hunters = mesh;
+    }).catch((e) => console.warn('Jägarmodellen gick inte att ladda, använder voxelfienden', e));
+  }
+
+  /**
+   * En jägare: nosen åt flygriktningen. Den svänger inte som ett plan utan fasvänder: dras ihop till en strimma grönt
+   * ljus och vecklar ut sig vänd åt andra hållet.
+   */
+  private writeHunter(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number; charge: number }, id: number, dt: number): void {
+    const m = this.hunters!.instanceMatrix.array as Float32Array;
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // lika lång som UFO:t är bred
+    if (!this.shownDir[id]) this.shownDir[id] = en.dir;
+    if (this.warp[id] <= 0 && this.shownDir[id] !== en.dir) this.warp[id] = WARP_TIME;
+    this.warp[id] = Math.max(0, this.warp[id] - dt);
+    if (this.warp[id] < WARP_TIME / 2) this.shownDir[id] = en.dir; // byter håll när den är som smalast
+    const open = this.warp[id] > 0 ? Math.abs(this.warp[id] / WARP_TIME - 0.5) * 2 : 1; // 1 = hel, 0 = strimma
+    const side = this.shownDir[id];
+    const wantPitch = en.charge > 0 ? 0 : Math.max(-0.25, Math.min(0.25, Math.atan2(en.velY, Math.abs(en.velTheta) * RADIUS + 6)));
+    this.triPitch[id] += (wantPitch - this.triPitch[id]) * (1 - Math.exp(-9 * dt));
+    const s = Math.sin(en.theta), c = Math.cos(en.theta);
+    const cp = Math.cos(this.triPitch[id]), sp = Math.sin(this.triPitch[id]);
+    const X = [c * side * cp, sp, -s * side * cp], Y = [-c * side * sp, cp, s * side * sp], Z = [s * side, 0, c * side];
+    const roll = HUNTER_TILT * side, cb = Math.cos(roll), sb = Math.sin(roll);
+    const long = k * Math.max(0.06, open), wide = k * (1 + (1 - open) * 0.7);
+    const o = i * 16;
+    for (let j = 0; j < 3; j++) {
+      m[o + j] = X[j] * long;
+      m[o + 4 + j] = (Y[j] * cb + Z[j] * sb) * wide;
+      m[o + 8 + j] = (Z[j] * cb - Y[j] * sb) * wide;
+    }
+    m[o + 3] = m[o + 7] = m[o + 11] = 0;
+    m[o + 12] = RADIUS * s; m[o + 13] = en.y; m[o + 14] = RADIUS * c; m[o + 15] = 1;
+  }
+
+  private green(e: ArrayLike<number>, x: number, y: number, z: number, k: number, r: number, g: number, b: number): void {
+    if (this.greenCount >= MAX_PARTICLES) return;
+    this.greenCount = this.puff(this.greenCount, this.greens.instanceMatrix.array as Float32Array, this.greens.instanceColor!.array as Float32Array, e, x, y, z, k, r, g, b);
+  }
+
+  /** Varningen före spjutskottet: ett starkt grönt ljus vid nosspetsen som växer, med gnistor som sugs in. */
+  private writeCharges(e: ArrayLike<number>, game: Game): void {
+    game.enemies.forEach((en, id) => { // fasvändningens ljus: en lodrät strimma
+      if (!en.alive || this.warp[id] <= 0) return;
+      const shut = 1 - Math.abs(this.warp[id] / WARP_TIME - 0.5) * 2;
+      const x = RADIUS * Math.sin(en.theta), z = RADIUS * Math.cos(en.theta);
+      for (let i = -4; i <= 4; i++) this.green(e, x, en.y + i * 0.42 * shut, z, (1.5 - Math.abs(i) * 0.27) * shut, 0.05, 2.4, 0.12);
+      this.green(e, x, en.y, z, 0.8 * shut, 1.4, 3, 1.2);
+    });
+    for (const en of game.enemies) {
+      if (!en.alive || en.charge <= 0) continue;
+      const p = 1 - en.charge / HUNTER_CHARGE;
+      const th = en.theta + (en.dir * hunterNose() * MOBILE_ENEMY_SCALE) / RADIUS;
+      const x = RADIUS * Math.sin(th), z = RADIUS * Math.cos(th);
+      const flick = 1 + 0.15 * Math.sin(this.time * 38);
+      this.green(e, x, en.y, z, (1.8 + 3 * p) * flick, 0.02, 1.3, 0.05);
+      this.green(e, x, en.y, z, (1 + 1.4 * p) * flick, 0.05, 2.6, 0.1);
+      this.green(e, x, en.y, z, 0.35 + 0.7 * p, 1.4, 3, 1.2);
+      for (let i = 0; i < 8; i++) {
+        const f = (this.time * 2.2 + i / 8) % 1, ang = i * 2.4, r = (1 - f) * 2.2;
+        const tm = th + (Math.cos(ang) * r) / RADIUS;
+        this.green(e, RADIUS * Math.sin(tm), en.y + Math.sin(ang) * r, RADIUS * Math.cos(tm), 0.45 * f + 0.1, 0.1, 2.4, 0.15);
+      }
+    }
   }
 
   /**
@@ -586,11 +690,12 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
-    let t = 0;
+    let t = 0, h = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
+      if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       const saucer = this.ufos?.get(en.kind);
       if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
@@ -599,6 +704,7 @@ export class Renderer {
     }
     for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
+    if (this.hunters) { this.hunters.count = h; this.hunters.instanceMatrix.needsUpdate = true; }
     this.lasers.length = 0;
     this.balls.length = 0;
     this.shots.length = 0;
@@ -650,10 +756,15 @@ export class Renderer {
     const col = this.debris.instanceColor!.array as Float32Array;
     const e = this.camera.matrixWorld.elements; // kamerans högerled, uppåt och bakåt: puffen vänds mot kameran
     let n = 0;
+    this.greenCount = 0;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const life = p.life[i];
       if (life <= 0) continue;
       const frac = life / p.maxLife[i]; // 1 = nyfödd, 0 = slocknad
+      if (p.color[i * 3 + 1] > p.color[i * 3] * 1.4) { // bara jägarens explosion är grön: den krymper bort i det täckande lagret
+        this.green(e, p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2], unit * p.size[i] * Math.sqrt(frac), p.color[i * 3] * 0.6, p.color[i * 3 + 1], p.color[i * 3 + 2] * 0.6);
+        continue;
+      }
       const k = unit * p.size[i] * (1.5 - 0.7 * frac); // eld sväller medan den bleknar
       const a = p.rot[i * 2] * 0.3;
       const ca = Math.cos(a) * k, sa = Math.sin(a) * k;
@@ -673,6 +784,7 @@ export class Renderer {
     n = this.writeLasers(n, m, col, e);
     n = this.writeBalls(n, m, col, e);
     n = this.writeShots(n, m, col, e);
+    this.writeCharges(e, game);
     n = this.writeBeamFlare(n, m, col, e, game);
     this.updateBeam(game);
     if (game.ship.arrive <= 0) n = this.writeBlinker(n, m, col, e, game);
@@ -680,6 +792,9 @@ export class Renderer {
     n = this.writeCrystals(n, m, col, e, game);
     this.placeShield(game);
     this.shock.update(game.wave);
+    this.greens.count = this.greenCount;
+    this.greens.instanceMatrix.needsUpdate = true;
+    this.greens.instanceColor!.needsUpdate = true;
     this.debris.count = n;
     this.debris.instanceMatrix.needsUpdate = true;
     this.debris.instanceColor!.needsUpdate = true;
@@ -769,7 +884,17 @@ export class Renderer {
         const th = b.theta - ((vt / speed) * back) / RADIUS;
         n = this.puff(n, m, col, e, RADIUS * Math.sin(th), b.y - (b.velY / speed) * back, RADIUS * Math.cos(th), size * MS, r, g, bl);
       };
-      if (b.kind === 'mina') {
+      if (b.kind === 'spjut') { // spjutet: en smal, sammanhängande grön stråle med ljus kärna
+        const length = Math.min(8, b.age * speed + 0.3);
+        const part = (back: number, size: number, r: number, g: number, bl: number) => {
+          const th = b.theta - ((vt / speed) * back) / RADIUS;
+          this.green(e, RADIUS * Math.sin(th), b.y - (b.velY / speed) * back, RADIUS * Math.cos(th), size * MS, r, g, bl);
+        };
+        for (let i = 47; i >= 0; i--) { const f = i / 48, k = 1 - f * f; part(f * length, 0.6 * k + 0.08, 0.02, 1.6, 0.06); }
+        for (let i = 47; i >= 0; i--) { const f = i / 48, k = 1 - f * f; part(f * length, 0.24 * k + 0.03, 0.9 * k, 3, 0.7 * k); }
+        part(0, 1.2, 0.1, 2.8, 0.2);
+        part(0, 0.45, 1.8, 3, 1.5);
+      } else if (b.kind === 'mina') {
         const pulse = 1 + 0.22 * Math.sin(this.time * 12 + b.velY * 3);
         tail(0, 1.15 * pulse, 1.8, 0.22, 0.04);
         tail(0, 0.62, 3, 1.0, 0.15);

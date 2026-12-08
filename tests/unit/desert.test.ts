@@ -26,10 +26,10 @@ describe('bana 2: öknen', () => {
     g.startLevel(2);
     expect([g.level, g.lives, g.fills, g.crystalPoints, g.bossDone, g.state]).toEqual([2, LIVES, 0, 0, false, 'play']);
   });
-  it('har inga fiender och ingen boss ännu', () => {
+  it('har bara jägare och ingen boss ännu', () => {
     const g = new Game(5, true);
     g.startLevel(2);
-    expect(g.enemies.some((e) => e.alive)).toBe(false);
+    expect(g.enemies.every((e) => !e.alive || e.kind === 'jagare')).toBe(true);
     expect(g.boss.active).toBe(false);
   });
   it('kan öppnas direkt med ?bana=2', () => {

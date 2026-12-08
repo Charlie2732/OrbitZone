@@ -1,14 +1,17 @@
 // Fiender och fiendeskott: egna voxelmodeller. Sedda från sidan, nosen åt höger (+dx), som skeppen.
 // Bokstäver i ritningarna: H skrov, A accent, C kupol (självlysande), E motor (självlysande), W vapen (självlysande).
+import { TUNING } from './tuning';
+import { modelUnit } from './world';
 import { voxel, type Voxel, type VoxelModel } from './voxels';
 
-export type EnemyKind = 'skold' | 'spets' | 'tvilling' | 'fat';
+/** 'jagare' finns bara på bana 2 och ingår därför inte i ENEMY_KINDS (bana 1:s blandning). */
+export type EnemyKind = 'skold' | 'spets' | 'tvilling' | 'fat' | 'jagare';
 /** Vilka fiendetyper som ritas med triangelmodellen (resten ritas som UFO). Blandningen ger variation i bild. */
 export const TRIANGLE_KINDS: EnemyKind[] = ['spets'];
 /** Vridning (radianer, X, Y, Z) som lägger triangelns nos längs +x och dess plana yta mot kameran. */
 export const TRIANGLE_ROT: [number, number, number] = [Math.PI / 2, Math.PI, 0];
 export const ENEMY_KINDS: EnemyKind[] = ['skold', 'spets', 'tvilling', 'fat'];
-export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop' | 'laser' | 'boll';
+export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop' | 'laser' | 'boll' | 'spjut';
 
 /** radius = träffyta i världsenheter (före modelScale); fireMul = hur ofta typen skjuter jämfört med reglaget. */
 /** Fienderna ritas så här mycket större än skeppets kuber, så de syns bättre. Träffytan följer med. */
@@ -18,15 +21,18 @@ export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> 
   spets: { radius: 0.85 * ENEMY_SIZE, fireMul: 2.2 },
   tvilling: { radius: 1.05 * ENEMY_SIZE, fireMul: 1.1 },
   fat: { radius: 1.15 * ENEMY_SIZE, fireMul: 0.8 },
+  jagare: { radius: 1.0 * ENEMY_SIZE, fireMul: 1 },
 };
-export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35, laser: 0.35, boll: 0.25 };
+/** Avståndet från jägarens mitt till nosspetsen. Modellen är lika lång som UFO:t är bred. */
+export const hunterNose = (): number => 0.5 * 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale;
+export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35, laser: 0.35, boll: 0.25, spjut: 0.2 };
 
 type Glyph = 'H' | 'A' | 'C' | 'E' | 'W';
 interface Blueprint { colors: Record<Glyph, number>; layers: string[][] }
 const BRIGHTNESS: Record<Glyph, number> = { H: 0.9, A: 1.1, C: 2.2, E: 2.4, W: 2.6 };
 const GLOWING: string[] = ['C', 'E', 'W'];
 
-const BLUEPRINTS: Record<Exclude<EnemyKind, 'fat'>, Blueprint> = {
+const BLUEPRINTS: Record<Exclude<EnemyKind, 'fat' | 'jagare'>, Blueprint> = {
   // Sköld: röd, bred, V-formad pansarkropp med silverkant.
   skold: {
     colors: { H: 0xd02a40, A: 0xe3ebf2, C: 0xff7a40, E: 0xffb060, W: 0x7f8cff },
@@ -96,6 +102,6 @@ function fat(): VoxelModel {
 const enemyCache = new Map<EnemyKind, VoxelModel>();
 export function getEnemyModel(kind: EnemyKind): VoxelModel {
   let m = enemyCache.get(kind);
-  if (!m) { m = kind === 'fat' ? fat() : fromBlueprint(BLUEPRINTS[kind]); enemyCache.set(kind, m); }
+  if (!m) { m = kind === 'fat' || kind === 'jagare' ? fat() : fromBlueprint(BLUEPRINTS[kind]); enemyCache.set(kind, m); }
   return m;
 }

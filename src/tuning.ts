@@ -48,6 +48,12 @@ export interface Tuning {
   exposure: number; // total ljusstyrka efter filmisk färgton
   enemyFireInterval: number; // sekunder mellan fiendeskott (före typens egen faktor)
   enemyBulletSpeed: number; // grundfart för fiendeskott (enheter/s)
+  hunterCount: number; // jägare på bana 2
+  hunterSpeed: number; // jägarens fart in från kanten, tills den syns (enheter/s)
+  hunterAttack: number; // farten in mot spelaren när den anfaller
+  hunterFlee: number; // farten när den flyr efter skottet
+  hunterEvery: number; // sekunder mellan en jägares spjutskott
+  hunterBeamSpeed: number; // spjutskottets fart (enheter/s)
   musicVolume: number; // 0 = ingen musik
   camMobile: number; // telefon liggande: kamerans avstånd gånger det här (lägre = närmare, cylindern och allt i den blir större, men du ser mindre åt sidorna)
   camArc: number; // hur stor del av banan som syns: halva bågen i grader (45 = en fjärdedel av omkretsen). Lägre = närmare
@@ -119,6 +125,12 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'flamePower', group: 'Motoreld', label: 'Eldens styrka (x)', min: 0.2, max: 2.5, step: 0.05, value: 1 },
   { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 50 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
+  { key: 'hunterCount', group: 'Jägare (bana 2)', label: 'Antal (vid ny omgång)', min: 0, max: 12, step: 1, value: 4 },
+  { key: 'hunterSpeed', group: 'Jägare (bana 2)', label: 'Fart in från kanten', min: 8, max: 40, step: 1, value: 15 },
+  { key: 'hunterAttack', group: 'Jägare (bana 2)', label: 'Fart in mot dig', min: 2, max: 20, step: 1, value: 7 },
+  { key: 'hunterFlee', group: 'Jägare (bana 2)', label: 'Fart när den flyr', min: 8, max: 40, step: 1, value: 19 },
+  { key: 'hunterEvery', group: 'Jägare (bana 2)', label: 'Tid mellan skott (s)', min: 1, max: 15, step: 0.5, value: 3.5 },
+  { key: 'hunterBeamSpeed', group: 'Jägare (bana 2)', label: 'Strålens fart (enh/s)', min: 30, max: 150, step: 5, value: 75 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
   { key: 'camMobile', group: 'Kamera', label: 'Närmare på telefon (x)', min: 0.6, max: 1.2, step: 0.01, value: 1 },
   { key: 'camArc', group: 'Kamera', label: 'Synlig båge (halv, grader)', min: 20, max: 60, step: 1, value: 38 },

@@ -68,13 +68,19 @@ const hooks: Hooks = {
   },
   enemyKilled(e, byBomb) {
     hitstop = Math.max(hitstop, TUNING.hitstop / 1000);
-    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, 1, true);
+    const green = e.kind === 'jagare';
+    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, 1, green ? 'green' : true);
     if (!byBomb) renderer.addTrauma(0.35); // bomben skakar en gång, inte en gång per fiende
-    renderer.addExplosionLight(e.theta, e.y, 8);
+    renderer.addExplosionLight(e.theta, e.y, 8, green ? 0x50ff40 : undefined);
     playExplosion();
   },
   crystal() { playPickup(); },
-  weapon(fills) { announce(fills === 1 ? `TRIPPELSKOTT I ${TUNING.tripleTime} SEKUNDER` : 'BOSSEN KOMMER'); playPickup(); },
+  weapon(fills) {
+    const triple = fills === (game.level === 1 ? 1 : 2);
+    announce(triple ? `TRIPPELSKOTT I ${TUNING.tripleTime} SEKUNDER` : game.level === 1 ? 'BOSSEN KOMMER' : 'EN EXTRA BOMB');
+    playPickup();
+  },
+  enemyCharge() { playBossBeam(false); },
   bossBeam(phase) { playBossBeam(phase === 'fire'); },
   bossSpawned() { playRift(); },
   bossArrived(b) {

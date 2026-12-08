@@ -4,7 +4,7 @@ import { TUNING } from './tuning';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose } from './ships';
-import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, type EnemyKind, type BulletKind } from './enemies';
+import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
 import { Boss, bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
@@ -38,6 +38,12 @@ const DODGE_SPEED = 8; // högsta fart (enheter/s) upp eller ner under en väjni
 const DODGE_TIME = 0.8; // en väjning tar så här lång tid: fart upp, lugn ner, glid ut (en mjuk båge, inte ett ryck)
 const DODGE_SEE = 0.6; // sekunder före träff som fienden ser skottet
 const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
+export const HUNTER_CHARGE = 1; // sekunder nosen lyser innan spjutskottet går
+const HUNTER_FLEE = 2.5; // så länge flyr jägaren minst innan den kan vända igen
+const HUNTER_ENTER = 45; // så långt framför dig (utom bild) kommer jägaren in
+const HUNTER_RANGE = 34; // inom så här långt kan den skjuta (ungefär synfältet)
+const HUNTER_GONE = 44; // så långt bort har den stuckit, och väntar på nästa tur
+const HUNTER_PAUSE = 1.5; // paus innan nästa kommer in
 
 export class Ship {
   theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
@@ -76,6 +82,12 @@ export class Enemy {
   role = 0;
   /** Kristallen fienden just nu vaktar, om någon. */
   guard: Crystal | null = null;
+  /** Jägaren: sekunder kvar av laddningen (0 = laddar inte). */
+  charge = 0;
+  /** Jägaren: sekunder kvar av flykten efter skottet. */
+  flee = 0;
+  /** Jägaren: väntar utom bild på sin tur, respektive har skjutit under det här besöket. */
+  waiting = false; fired = false;
 }
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
@@ -93,6 +105,8 @@ export interface Hooks {
   enemyShot(kind: BulletKind): void;
   enemyKilled(e: Enemy, byBomb?: boolean): void;
   bomb?(s: Ship): void;
+  /** En jägare börjar ladda sitt spjutskott. */
+  enemyCharge?(e: Enemy): void;
   shipKilled(s: Ship): void;
   /** Valfria: kristall upplockad, bossen dyker upp/träffas/dör, spelet slut. */
   crystal?(c: Crystal): void;
@@ -185,7 +199,10 @@ export class Game {
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
-    const n = this.boss.active || this.level === 2 ? 0 : Math.min(this.targetEnemies, MAX_ENEMIES); // inga vanliga fiender under bosskampen
+    this.hunterPause = 2;
+    // inga vanliga fiender under bosskampen; bana 2 har bara jägare
+    const n = this.boss.active ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : MAX_ENEMIES);
+    this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
@@ -204,6 +221,9 @@ export class Game {
     e.fireTimer = Math.random() * TUNING.enemyFireInterval;
     e.burst = 0;
     e.guard = null;
+    e.charge = 0; e.flee = 0; e.dodgeTime = 0; e.fired = false;
+    e.waiting = e.kind === 'jagare';
+    if (e.waiting) this.hunterPause = Math.max(this.hunterPause, HUNTER_PAUSE);
     e.alive = true;
   }
 
@@ -346,7 +366,7 @@ export class Game {
           if (this.fills === (this.level === 1 ? 1 : 2)) this.triple = TUNING.tripleTime; // bana 2: först efter andra rundan
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
-          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone) { this.startBoss(hooks); return; }
+          if (this.level === 1 && this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone) { this.startBoss(hooks); return; }
         }
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
         const pull = (1 - d / TUNING.crystalMagnet) * 16 * dt;
@@ -435,8 +455,10 @@ export class Game {
     }
 
     this.assignGuards();
+    if (this.level === 2 && ship.alive) this.sendHunter(dt);
     for (const e of this.enemies) {
       if (!e.alive) continue;
+      if (e.kind === 'jagare') { this.updateHunter(e, dt, hooks); continue; }
       let wantTheta: number;
       let wantY: number;
       // Fiender som kommer bakifrån (bakom skeppet, sett från dit det tittar) rör sig snabbare än de som kommer framifrån.
@@ -526,6 +548,85 @@ export class Game {
     this.collide(hooks);
   }
 
+  private hunterPause = 0;
+
+  /** En jägare i taget anfaller; efter första kristallrundan får en andra ibland vara med. De andra väntar utom bild. */
+  private sendHunter(dt: number): void {
+    this.hunterPause -= dt;
+    if (this.hunterPause > 0) return;
+    const busy = this.enemies.filter((e) => e.alive && !e.waiting).length;
+    const slots = this.fills >= 1 ? 2 : 1;
+    const waiting = this.enemies.filter((e) => e.alive && e.waiting);
+    if (busy >= slots || !waiting.length) return;
+    const e = waiting[Math.floor(Math.random() * waiting.length)], ship = this.ship;
+    e.waiting = false; e.fired = false; e.charge = 0; e.flee = 0; e.fireTimer = 0; e.flipTimer = 0;
+    e.theta = wrapAngle(ship.theta + (ship.facing * HUNTER_ENTER) / RADIUS);
+    e.y = Math.min(Y_MAX, Math.max(Y_MIN, ship.y + (e.orbit > 0 ? 3 : -3)));
+    e.dir = ship.facing === 1 ? -1 : 1;
+    e.velTheta = (e.dir * TUNING.hunterSpeed) / RADIUS; e.velY = 0;
+    this.hunterPause = slots > 1 ? 3 + Math.random() * 4 : HUNTER_PAUSE; // en eventuell andra dröjer
+  }
+
+  /**
+   * Jägaren (bana 2): kommer in framifrån, laddar i en sekund (varningen), skjuter ett spjutskott rakt fram och sticker.
+   * Jagar du den vänder den efter en stund och gör om det.
+   */
+  private updateHunter(e: Enemy, dt: number, hooks: Hooks): void {
+    const ship = this.ship;
+    if (e.waiting) { // väntar på andra sidan banan, där den varken syns eller träffas
+      e.theta = wrapAngle(ship.theta + Math.PI + e.orbit * 0.5);
+      e.velTheta = 0; e.velY = 0; e.charge = 0;
+      return;
+    }
+    const toShip: 1 | -1 = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1;
+    const gap = Math.abs(angleDiff(ship.theta, e.theta)) * RADIUS;
+    const chase = Math.max(0, -toShip * ship.velTheta * RADIUS); // så fort flyger du mot den
+    const side = (e.orbit > 0 && ship.y < Y_MAX - 5) || ship.y < Y_MIN + 5 ? 1 : -1;
+    const aligned = Math.abs(ship.y - e.y) < 1.5;
+    const free = !this.enemies.some((x) => x.alive && x.charge > 0); // aldrig två laddningar samtidigt
+    let wantTheta = e.dir * 5, wantY = 0; // enheter/s
+    let attack = false;
+    e.flipTimer -= dt; e.fireTimer -= dt;
+    if (!ship.alive) e.charge = 0;
+    else if (e.charge > 0) {
+      e.charge -= dt;
+      wantTheta = chase < 5 && gap > 12 ? e.dir * TUNING.hunterAttack : 0; // jagar du den stannar den, så att ni inte krockar
+      wantY = e.charge > HUNTER_CHARGE * 0.5 ? (ship.y - e.y) * 3 : 0; // höjden låses halvvägs, så att det går att väja
+      if (e.charge <= 0) {
+        e.charge = 0;
+        this.spawnEnemyBullet('spjut', wrapAngle(e.theta + (e.dir * hunterNose()) / RADIUS), e.y, e.dir * TUNING.hunterBeamSpeed, 0, 70 / TUNING.hunterBeamSpeed);
+        hooks.enemyShot('spjut');
+        e.fired = true;
+        e.flee = HUNTER_FLEE;
+        e.dir = toShip === 1 ? -1 : 1; // vänder en gång och sticker rakt iväg
+        e.fireTimer = TUNING.hunterEvery;
+      }
+    } else if (!e.fired) { // kommer in
+      if (e.dir !== toShip && e.flipTimer <= 0) { e.dir = toShip; e.flipTimer = 1.5; }
+      wantTheta = e.dir * (gap > HUNTER_RANGE ? TUNING.hunterSpeed : TUNING.hunterAttack);
+      wantY = (ship.y - e.y) * 2;
+      attack = e.dir === toShip && gap <= HUNTER_RANGE && aligned;
+    } else { // sticker
+      e.flee -= dt;
+      wantTheta = e.dir * Math.max(TUNING.hunterFlee, chase + 8); // jagad drar den alltid ifrån
+      const again = chase > 5 && e.fireTimer < 0.8; // jagar du den söker den din höjd igen
+      wantY = ((again ? ship.y : ship.y + side * 4.5) - e.y) * (again ? 3 : 2);
+      const room = 14 + chase * 0.9;
+      attack = again && e.flee <= 0 && e.fireTimer <= 0 && gap >= room && gap <= HUNTER_RANGE && aligned;
+      if (gap > HUNTER_GONE) { e.waiting = true; this.hunterPause = Math.max(this.hunterPause, HUNTER_PAUSE); }
+    }
+    if (attack && free) {
+      e.charge = HUNTER_CHARGE;
+      e.dir = toShip;
+      hooks.enemyCharge?.(e);
+    }
+    e.velTheta = approach(e.velTheta, wantTheta / RADIUS, 4, dt);
+    e.velY = approach(e.velY, wantY, 4, dt);
+    e.theta = wrapAngle(e.theta + e.velTheta * dt);
+    e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
+    e.facing = e.dir;
+  }
+
   /** Varje kristall får en vakt: den närmaste lediga fienden inom synhåll (högst tre vakter samtidigt). */
   private assignGuards(): void {
     for (const e of this.enemies) e.guard = null;
@@ -534,7 +635,7 @@ export class Game {
       if (!c.alive || guards >= 3) continue;
       let best: Enemy | null = null, bestD = 25;
       for (const e of this.enemies) {
-        if (!e.alive || e.guard || TRIANGLE_KINDS.includes(e.kind)) continue;
+        if (!e.alive || e.guard || e.kind === 'jagare' || TRIANGLE_KINDS.includes(e.kind)) continue;
         const d = Math.hypot(angleDiff(c.theta, e.theta) * RADIUS, c.y - e.y);
         if (d < bestD) { best = e; bestD = d; }
       }
