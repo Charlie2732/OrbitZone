@@ -6,7 +6,7 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
-import { Boss, bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
+import { Boss, bossShape, setScorpion, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
 export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean; dodge?: boolean }
@@ -340,6 +340,7 @@ export class Game {
    * Ögats laser är avstängd (bossLaserEvery = 0), men går att slå på i ?debug.
    */
   private updateBossAttacks(dt: number, hooks: Hooks): void {
+    if (this.level === 2) return; // bana 2:s boss skjuter inte (än)
     const b = this.boss, sh = bossShape(), ship = this.ship;
     const dir = angleDiff(ship.theta, b.theta) >= 0 ? 1 : -1;
     b.ringTimer -= dt;
@@ -412,7 +413,7 @@ export class Game {
           if (this.fills === (this.level === 1 ? 1 : 2)) this.triple = TUNING.tripleTime; // bana 2: först efter andra rundan
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
-          if (this.level === 1 && this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone) { this.startBoss(hooks); return; }
+          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone) { this.startBoss(hooks); return; }
         }
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
         const pull = (1 - d / TUNING.crystalMagnet) * 16 * dt;
@@ -426,6 +427,7 @@ export class Game {
   startBoss(hooks?: Hooks): void {
     for (const b of this.enemyBullets) b.alive = false;
     for (const c of this.crystals) c.alive = false;
+    setScorpion(this.level === 2);
     const b = this.boss;
     b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0; b.enter = ENTER_TIME;
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s

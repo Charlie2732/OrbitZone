@@ -10,12 +10,13 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TUNING } from './tuning';
-import { bossShape, BOSS_BASE_Y, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
+import { bossShape, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
 import { makeRift } from './rift';
+import { makeSandPlume } from './sandplume';
 import { addEyelids } from './bosseye';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { type VoxelModel } from './voxels';
-import { cityBuildings } from './city';
+import { cityBuildings, CITY_BASE_Y } from './city';
 import { makeCrystalMesh } from './crystal';
 import { makeShieldMesh } from './shield';
 import { makeShockwave } from './shockwave';
@@ -202,7 +203,7 @@ export class Renderer {
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop];
-    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh);
+    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh, this.sand.group);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera, this.sandstorm);
@@ -443,14 +444,14 @@ export class Renderer {
 
   /** Placerar bossen på banan, vänd mot kameran. Storlek ungefär 2,5 UFO:n bred (hälften av först tänkt). */
   private bossYaw = 0;
-  private placeBoss(boss: Boss, shipTheta: number): void {
+  private placeBoss(boss: Boss, shipTheta: number, level: number): void {
     const g = this.bossMesh;
     if (!g) return;
     // Ut ur revan: först en mörk, liten gestalt långt inne, sedan glider den fram i full storlek.
     const p = 1 - boss.enter / ENTER_TIME;
     const t = Math.min(1, Math.max(0, (p - 0.45) / 0.55));
     const out = t * t * (3 - 2 * t);
-    g.visible = boss.active && out > 0;
+    g.visible = level === 1 && boss.active && out > 0;
     if (!g.visible) return;
     const size = bossShape().size;
     const theta = boss.theta, y = boss.y;
@@ -474,27 +475,40 @@ export class Renderer {
   }
 
   private boss2: THREE.Mesh | null = null;
+  private boss2Loading = false;
 
-  /** Bana 2:s boss: lika stor som bana 1:s, svävar på sin plats. Laddas bara när den ska visas. */
-  showBoss2(): void {
+  /** Bana 2:s boss laddas första gången banan visas. */
+  private showBoss2(): void {
+    if (this.boss2Loading) return;
+    this.boss2Loading = true;
     loadInstancedModel(import.meta.env.BASE_URL + 'models/boss2.glb').then(({ geometry, material }) => {
       const m = material as THREE.MeshStandardMaterial;
       if (m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.5; } // lyser svagt, som bana 1:s boss
       this.boss2 = new THREE.Mesh(geometry, material);
+      this.boss2.visible = false;
       hideLines(this.boss2);
       this.scene.add(this.boss2);
     }).catch((e) => console.warn('Bana 2:s boss gick inte att ladda', e));
   }
 
   /** Svävar på sin plats och vrider sig mot dig, på samma sätt som bana 1:s boss. */
-  private placeBoss2(level: number, shipTheta: number, dt: number): void {
+  private placeBoss2(boss: Boss, level: number, shipTheta: number, dt: number): void {
     const mesh = this.boss2;
     if (!mesh) return;
-    mesh.visible = level === 2;
-    const theta = 16 / RADIUS; // en bit framför startplatsen
-    const size = bossShape().size * 1.25;
+    // Gräver sig upp: sand och stenar kastas upp, sedan bryter bossen upp ur marken, skakande och lutad, till sin plats.
+    const p = 1 - boss.enter / ENTER_TIME;
+    const t = Math.min(1, Math.max(0, (p - 0.28) / 0.72));
+    const out = t * t * (3 - 2 * t);
+    mesh.visible = level === 2 && boss.active && (boss.enter <= 0 || out > 0);
+    if (!mesh.visible) return;
+    const theta = boss.theta;
+    const size = bossShape().size;
     this.boss2Fit ??= fitTable(mesh.geometry, size);
-    const y = BOSS_BASE_Y + Math.sin(this.time * 0.8) * 0.25;
+    const low = CITY_BASE_Y - bossShape().ry * 1.3; // helt nedgrävd
+    const y = low + (boss.y - low) * out;
+    const m = mesh.material as THREE.MeshStandardMaterial;
+    const blink = boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0;
+    m.emissiveIntensity = boss.enter > 0 ? 0.04 + 0.46 * out * out : blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5;
     const cam = this.camera.position;
     const camA = Math.atan2(cam.x - mesh.position.x, cam.z - mesh.position.z); // rakt mot kameran
     const dir = angleDiff(shipTheta, theta) >= 0 ? 1 : -1; // vilket håll skeppet är åt
@@ -507,6 +521,11 @@ export class Renderer {
     mesh.position.set(r * Math.sin(theta), y, r * Math.cos(theta));
     mesh.rotation.y = this.boss2Yaw;
     mesh.scale.setScalar(size);
+    const strain = (1 - out) * (out > 0 ? 1 : 0); // sliter sig upp: skakar och lutar
+    mesh.rotation.order = 'YXZ';
+    mesh.rotation.x = strain * 0.45;
+    mesh.rotation.z = Math.sin(this.time * 38) * 0.05 * strain;
+    mesh.position.x += Math.sin(this.time * 47) * 0.12 * strain;
   }
 
   private boss2Yaw = 0;
@@ -794,6 +813,7 @@ export class Renderer {
   /** 0–1: hur djupt i slow motion bilden är. */
   slow = 0;
   private rift = makeRift();
+  private sand = makeSandPlume();
   private space: THREE.Object3D[] = []; // stjärnor, golvglöd och nebulosa: bara på bana 1
   private ambient!: THREE.AmbientLight;
   private sun!: THREE.DirectionalLight;
@@ -801,6 +821,7 @@ export class Renderer {
   /** Byter miljö: bana 1 är staden, bana 2 öknen. */
   setLevel(level: number): void {
     const desert = level === 2;
+    if (desert) this.showBoss2();
     if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
     this.city.visible = !desert;
     // cylindern följer banans ljus: lila i staden, guld och koppar i öknen
@@ -906,9 +927,10 @@ export class Renderer {
 
     this.writeDebris(particles, game);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
-    this.placeBoss(game.boss, ship.theta);
-    this.placeBoss2(game.level, ship.theta, dt);
-    this.rift.update(game.boss, this.camera, this.time);
+    this.placeBoss(game.boss, ship.theta, game.level);
+    this.placeBoss2(game.boss, game.level, ship.theta, dt);
+    if (game.level === 1) this.rift.update(game.boss, this.camera, this.time); else this.rift.mesh.visible = false; // bana 2 kommer ur sanden
+    this.sand.update(game.boss, game.level, this.time);
     if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);
     this.updateStorm(dt, game);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
