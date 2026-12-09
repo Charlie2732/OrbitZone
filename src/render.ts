@@ -326,7 +326,7 @@ export class Renderer {
   private applyPixelRatio(force: boolean, level = 1): void {
     let pr = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2); // telefoner har ofta 3x: det är för tungt genom bloom
     if (level < 0.6) pr = Math.min(pr, 1);
-    if (level < 0.4) pr = Math.min(pr, 0.75);
+    if (level < 0.4) pr = Math.min(pr, IS_MOBILE ? 0.75 : 0.8); // dator får lite mer, så att planet inte blir så grynigt
     const w = window.innerWidth, h = window.innerHeight;
     const key = `${w}x${h}@${pr}`;
     if (!force && key === this.pixelKey) return;
@@ -690,6 +690,7 @@ export class Renderer {
       m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = v;
       m.metalness = Math.min(m.metalness, 0.35); // hög metall ser nästan svart ut i en mörk scen
       m.envMapIntensity = 1 + v;
+      for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) { t.anisotropy = 8; t.needsUpdate = true; } // skarpare i sneda vinklar
       m.needsUpdate = true;
     });
   }
