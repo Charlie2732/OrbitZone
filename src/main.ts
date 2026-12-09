@@ -36,6 +36,8 @@ function goToLevel(level: number): void {
   if (level === 2) announce('BANA 2: ÖKNEN');
 }
 if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCount = 0; // ?flotta: bara krigsskeppen, för test
+if (new URLSearchParams(window.location.search).has('jagare')) { TUNING.hunterCount = 1; game.noFleet = true; } // ?bana=2&jagare: en enda jägare, för test
+if (new URLSearchParams(window.location.search).has('slow')) game.alwaysSlow = true; // ?slow: slow motion vid varje väjning, för test
 // ?bana=2&boss: visar bana 2:s boss utan andra fiender. Den bara svävar än.
 if (params.boss && params.level === 2) { TUNING.hunterCount = 0; game.targetEnemies = 0; renderer.showBoss2(); }
 if (params.level === 2) goToLevel(2);

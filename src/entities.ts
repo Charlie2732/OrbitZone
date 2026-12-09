@@ -69,6 +69,8 @@ export class Ship {
   dodgeLeft = 0; dodgeFrom = 0; dodgePeak = 0; dodgeRest = 0;
   /** Räddningar i sista ögonblicket (ger slow motion), om den här väjningen redan bedömts, och vilan tills nästa kan räknas. */
   saves = 0; judged = false; slowRest = 0;
+  /** Sant medan spelet går i slow motion. */
+  hurry = false;
   /** Sekunder kvar av entrén när banan börjar. Under tiden varken skjuter eller skadas planet. */
   arrive = 0;
   /** Sekunder kvar tills nosen kommit runt efter en vändning. Så länge skjuter planet inte. */
@@ -78,6 +80,7 @@ const TURN_FIRE_HOLD = 0.32; // elden väntar medan planet svänger runt
 export const ARRIVE_TIME = 1.2;
 export const SWERVE_TIME = 0.7;
 const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
+const SWERVE_LIFT = 2; // det lilla lyftet när du flyger rakt fram
 const SWERVE_DISTANCE = 6; // så långt ur skottlinjen planet går
 const ARRIVE_FROM = 24; // så långt bakifrån (enheter) planet kommer
 /** Hur långt (i vinkel) planet ritas från sin riktiga plats under entrén: swishar in bakifrån och bromsar in. */
@@ -162,17 +165,19 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
   if (ship.dodgeRest > 0) ship.dodgeRest -= dt;
   if (ship.slowRest > 0) ship.slowRest -= dt;
   if (input.dodge && ship.dodgeRest <= 0 && ship.dodgeLeft <= 0) {
-    // dit du styr, annars dit det finns mest plats; aldrig ovanför taket eller ner i husen
-    const dir = input.moveY > 0 ? 1 : input.moveY < 0 ? -1 : ship.y <= (Y_MIN + Y_MAX) / 2 ? 1 : -1;
+    // full båge upp eller ner om du styr dit; flyger du rakt fram blir det ett litet lyft ur skottlinjen. Aldrig ovanför taket eller ner i husen.
+    const dir = Math.sign(input.moveY);
     ship.dodgeLeft = SWERVE_TIME; ship.dodgeRest = SWERVE_REST;
     ship.dodgeFrom = ship.y;
     ship.judged = false;
-    ship.dodgePeak = dir > 0 ? Math.min(Y_MAX, ship.y + SWERVE_DISTANCE) : Math.max(Math.min(ship.y, Y_MIN), ship.y - SWERVE_DISTANCE);
+    ship.dodgePeak = dir === 0 ? Math.min(Y_MAX, ship.y + SWERVE_LIFT) : dir > 0 ? Math.min(Y_MAX, ship.y + SWERVE_DISTANCE) : Math.max(Math.min(ship.y, Y_MIN), ship.y - SWERVE_DISTANCE);
   }
   input.dodge = false;
   if (ship.dodgeLeft > 0) { // en båge ur skottlinjen och tillbaka till samma höjd
-    ship.dodgeLeft = Math.max(0, ship.dodgeLeft - dt);
-    ship.y = ship.dodgeFrom + (ship.dodgePeak - ship.dodgeFrom) * Math.sin(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME));
+    // i slow motion går väjningen fort i början och lugnt i slutet: planet är ur vägen innan skottet är framme
+    const pace = ship.hurry ? 1.3 + 0.9 * Math.cos(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME)) : 1;
+    ship.dodgeLeft = Math.max(0, ship.dodgeLeft - dt * pace);
+    ship.y = ship.dodgeFrom + (ship.dodgePeak - ship.dodgeFrom) * Math.sin(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME)) ** 2; // i takt med snurren: båda börjar och slutar mjukt
   } else ship.y += ship.velY * dt;
   if (ship.y < Y_FLOOR) { ship.y = Y_FLOOR; ship.velY = 0; }
   if (ship.y > Y_MAX) { ship.y = Y_MAX; ship.velY = 0; }
@@ -463,6 +468,7 @@ export class Game {
 
     if (ship.alive) {
       const faced = ship.facing;
+      ship.hurry = this.timeScale < 1;
       stepShip(ship, input, dt);
       if (ship.turning > 0) ship.turning -= dt;
       if (ship.facing !== faced) ship.turning = TURN_FIRE_HOLD;
@@ -565,11 +571,14 @@ export class Game {
       }
     }
 
+    // i slow motion går fiendens skott halvt så fort till, så att planet hinner vrida undan innan de är framme.
+    // Inte mindre än hälften: skottet ska ha passerat innan väjningens skydd tar slut.
+    const shot = this.timeScale < 1 ? dt * (1 - 0.5 * Math.min(1, (1 - this.timeScale) / 0.8)) : dt;
     for (const b of this.enemyBullets) {
       if (!b.alive) continue;
-      b.theta = wrapAngle(b.theta + b.velTheta * dt);
-      b.y += b.velY * dt;
-      b.life -= dt; b.age += dt;
+      b.theta = wrapAngle(b.theta + b.velTheta * shot);
+      b.y += b.velY * shot;
+      b.life -= shot; b.age += shot;
       if (b.life <= 0 || b.y < Y_MIN - 0.5 || b.y > HEIGHT + 1) b.alive = false;
     }
 
@@ -670,11 +679,15 @@ export class Game {
     e.facing = e.dir;
   }
 
+  /** Inga krigsskepp (för test). */
+  noFleet = false;
+  /** Varje väjning ger slow motion (för test). */
+  alwaysSlow = false;
   private fleetPause = 0;
 
   /** Krigsskeppen: fem i tätt led som dyker upp långt framför dig, svänger en gång mot din höjd och flyger rakt förbi. Skjuter inte. */
   private sendFleet(dt: number): void {
-    if (this.targetEnemies <= 0 || this.enemies.some((e) => e.alive && e.kind === 'krigsskepp')) return;
+    if (this.noFleet || this.targetEnemies <= 0 || this.enemies.some((e) => e.alive && e.kind === 'krigsskepp')) return;
     this.fleetPause -= dt;
     if (this.fleetPause > 0) return;
     this.fleetPause = TUNING.fleetEvery;
@@ -922,7 +935,7 @@ export class Game {
     if (ship.dodgeLeft > 0) { // väjningen: allt går förbi
       if (!ship.judged) { // bedöms bara i ögonblicket du väjer
         ship.judged = true;
-        if (ship.slowRest <= 0 && this.lastMoment()) { ship.saves++; ship.slowRest = TUNING.slowEvery; }
+        if (this.alwaysSlow || (ship.slowRest <= 0 && this.lastMoment())) { ship.saves++; ship.slowRest = TUNING.slowEvery; }
       }
       return;
     }

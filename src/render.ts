@@ -104,6 +104,8 @@ function fitTable(geometry: THREE.BufferGeometry, size: number): number[] {
 
 const SWERVE_NOSE = 0.3; // så mycket nosen följer bågen (radianer)
 
+const LAND_TIME = 0.8; // så länge efterdyningen vid landningen varar (s)
+
 /** Jägarens nos ligger längs -x i filen. */
 const HUNTER_ROT: [number, number, number] = [0, Math.PI, 0];
 const WARP_TIME = 0.4; // så länge tar jägarens fasvändning
@@ -377,6 +379,25 @@ export class Renderer {
     }
     this.setGlow(g);
     return n;
+  }
+
+  private saves = 0;
+  private slowDodge = false;
+  private landedAt = -1;
+
+  /** Efter en väjning i slow motion sjunker planet igenom lite, studsar mjukt tillbaka och vaggar till. Bara i bilden. */
+  private landing(ship: Game['ship']): { y: number; nose: number; roll: number } {
+    const now = performance.now() / 1000; // egen klocka: skakningen ska vara rapp även om spelet går segt
+    if (ship.saves !== this.saves) { this.saves = ship.saves; this.slowDodge = true; }
+    if (this.slowDodge && ship.dodgeLeft <= 0) {
+      this.slowDodge = false;
+      if (ship.alive) this.landedAt = now;
+    }
+    const t = now - this.landedAt;
+    if (this.landedAt < 0 || t > LAND_TIME) return { y: 0, nose: 0, roll: 0 };
+    // en dämpad fjäder: ett tydligt nedslag, en mindre studs och sedan stilla
+    const fade = Math.exp(-t * 3.5) * (1 - t / LAND_TIME);
+    return { y: -Math.sin(t * 9) * 0.39 * fade, nose: -Math.sin(t * 9) * 0.044 * fade, roll: Math.sin(t * 7) * 0.061 * fade };
   }
 
   private loadShip(): void {
@@ -845,9 +866,11 @@ export class Renderer {
         const nod = gust * (Math.sin(this.time * 4.7 + 1) * 0.045 + Math.sin(this.time * 11.3) * 0.02);
         // väjningen: ett helt varv runt längdaxeln medan planet går en båge ur skottlinjen och tillbaka
         const done = ship.dodgeLeft > 0 ? 1 - ship.dodgeLeft / SWERVE_TIME : 0;
-        const way = Math.sign(ship.dodgePeak - ship.dodgeFrom) || 1;
-        const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * SWERVE_NOSE : 0; // pekar ut på vägen dit och in på vägen hem
-        this.placeShipMesh(ship.theta + arriveOffset(ship), ship.y + bob, ship.facing, ship.pitch + nose + nod, ship.roll + sway + Math.PI * 2 * smooth(0, 1, done));
+        const rise = ship.dodgePeak - ship.dodgeFrom;
+        const way = Math.abs(rise) > 3 ? Math.sign(rise) : 0; // nosen följer bara en stor båge; i det lilla lyftet hålls den plan
+        const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * SWERVE_NOSE : 0; // pekar ut på vägen dit och in på vägen hem
+        const jolt = this.landing(ship);
+        this.placeShipMesh(ship.theta + arriveOffset(ship), ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + sway + jolt.roll + Math.PI * 2 * smooth(0, 1, done));
         this.jets!.update(this.time, dt, shipThrust(ship)); if (this.glow.count) this.setGlow(0); }
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
