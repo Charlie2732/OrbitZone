@@ -10,7 +10,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TUNING } from './tuning';
-import { bossShape, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
+import { bossShape, SINK_TIME, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
 import { makeRift } from './rift';
 import { makeSandPlume } from './sandplume';
 import { addEyelids } from './bosseye';
@@ -498,8 +498,9 @@ export class Renderer {
     // Gräver sig upp: sand och stenar kastas upp, sedan bryter bossen upp ur marken, skakande och lutad, till sin plats.
     const p = 1 - boss.enter / ENTER_TIME;
     const t = Math.min(1, Math.max(0, (p - 0.28) / 0.72));
-    const out = t * t * (3 - 2 * t);
-    mesh.visible = level === 2 && boss.active && (boss.enter <= 0 || out > 0);
+    const sink = Math.min(1, boss.burrowT / SINK_TIME); // nedgrävningen är entrén baklänges
+    const out = boss.burrow ? 1 - sink * sink * (3 - 2 * sink) : t * t * (3 - 2 * t);
+    mesh.visible = level === 2 && boss.active && (boss.enter <= 0 || out > 0) && !(boss.burrow && out <= 0.001);
     if (!mesh.visible) return;
     const theta = boss.theta;
     const size = bossShape().size;
@@ -508,7 +509,7 @@ export class Renderer {
     const y = low + (boss.y - low) * out;
     const m = mesh.material as THREE.MeshStandardMaterial;
     const blink = boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0;
-    m.emissiveIntensity = boss.enter > 0 ? 0.04 + 0.46 * out * out : blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5;
+    m.emissiveIntensity = boss.enter > 0 || boss.burrow ? 0.04 + 0.46 * out * out : blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5;
     const cam = this.camera.position;
     const camA = Math.atan2(cam.x - mesh.position.x, cam.z - mesh.position.z); // rakt mot kameran
     const dir = angleDiff(shipTheta, theta) >= 0 ? 1 : -1; // vilket håll skeppet är åt
@@ -521,7 +522,7 @@ export class Renderer {
     mesh.position.set(r * Math.sin(theta), y, r * Math.cos(theta));
     mesh.rotation.y = this.boss2Yaw;
     mesh.scale.setScalar(size);
-    const strain = (1 - out) * (out > 0 ? 1 : 0); // sliter sig upp: skakar och lutar
+    const strain = (1 - out) * (out > 0 ? 1 : 0) * (boss.burrow ? 0.6 : 1); // sliter sig upp: skakar och lutar
     mesh.rotation.order = 'YXZ';
     mesh.rotation.x = strain * 0.45;
     mesh.rotation.z = Math.sin(this.time * 38) * 0.05 * strain;
@@ -1112,7 +1113,7 @@ export class Renderer {
   private writeShots(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
     const MS = TUNING.modelScale;
     for (const b of this.shots) {
-      if (n + 16 > MAX_PARTICLES) break;
+      if (n + 24 > MAX_PARTICLES) break;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
       /** en puff så här långt bakom skottet */
       const tail = (back: number, size: number, r: number, g: number, bl: number) => {
@@ -1129,6 +1130,12 @@ export class Renderer {
         for (let i = 47; i >= 0; i--) { const f = i / 48, k = 1 - f * f; part(f * length, 0.24 * k + 0.03, 0.9 * k, 3, 0.7 * k); }
         part(0, 1.2, 0.1, 2.8, 0.2);
         part(0, 0.45, 1.8, 3, 1.5);
+      } else if (b.kind === 'gift') { // bana 2:s boss: tjockt, grönt giftklot med het vit kärna och en dragande, flimrande svans
+        const length = Math.min(4.5, b.age * speed + 0.3), pulse = 1 + 0.15 * Math.sin(this.time * 18 + b.velY);
+        for (let i = 14; i >= 1; i--) { const f = i / 15, k = 1 - f; tail(f * length, 0.3 + 0.9 * k, 0.1 * k, 1.6 * k + 0.1, 0.15 * k); }
+        tail(0, 1.9 * pulse, 0.2, 1.7, 0.2);
+        tail(0, 1.1, 0.7, 3, 0.5);
+        tail(0, 0.5, 2.6, 3, 2.4);
       } else if (b.kind === 'mina') {
         const pulse = 1 + 0.22 * Math.sin(this.time * 12 + b.velY * 3);
         tail(0, 1.15 * pulse, 1.8, 0.22, 0.04);

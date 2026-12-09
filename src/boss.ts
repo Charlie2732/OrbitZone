@@ -14,6 +14,10 @@ export class Boss {
   ringTimer = 3; laserTimer = 6;
   beam: 'off' | 'warn' | 'fire' = 'off';
   beamT = 0; beamSlope = 0; beamDir: 1 | -1 = 1; beamTheta = 0;
+  /** Bana 2: bossen gräver ner sig och är borta en stund. burrowT = sekunder sedan nedgrävningen började; nextBurrow = tid till nästa. */
+  burrow = false; burrowT = 0; nextBurrow = BURROW_EVERY;
+  /** Hur länge just den här nedgrävningen varar, och var förra gången den kom upp (1 = framför dig, -1 = bakom). */
+  goneFor = GONE_TIME; lastSide = 1;
   /** Fart (enheter/s) i sidled och höjd. Bossen flyger med fart och tröghet, den hoppar inte. */
   velT = 0; velY = 0;
   /** Klocka för det lugna slingrandet, och vila mellan väjningar. */
@@ -22,6 +26,9 @@ export class Boss {
   get rage(): boolean { return this.active && this.hp < this.maxHp * 0.5; }
 }
 
+export const BURROW_EVERY = 10; // så länge bossen är framme innan den gräver ner sig, ungefär (s)
+export const SINK_TIME = 1.4; // den sjunker ner i sanden
+export const GONE_TIME = 3; // och är borta så här länge innan den bryter upp igen
 export const ENTER_TIME = 3.5; // varning, revan öppnas, bossen glider ut
 
 /** Laserstrålens längd, tjocklek (halva) och tider i sekunder. */

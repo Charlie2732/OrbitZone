@@ -48,9 +48,11 @@ export function makeSandPlume(): { group: THREE.Group; update(boss: Boss, level:
   return {
     group,
     update(boss, level) {
-      const e = (1 - boss.enter / ENTER_TIME) * ENTER_TIME; // sekunder sedan entrén började
-      group.visible = level === 2 && boss.active && boss.enter > 0 && e > 0.02;
+      // sekunder sedan sandspelet började: vid entrén, eller när bossen gräver ner sig (då lite långsammare, så det varar hela tiden den är borta)
+      const e = boss.burrow ? boss.burrowT * 0.8 : (1 - boss.enter / ENTER_TIME) * ENTER_TIME;
+      group.visible = level === 2 && boss.active && (boss.enter > 0 || boss.burrow) && e > 0.02;
       if (!group.visible) return;
+      rocks.visible = false; // inga stenar alls: bara sand
       const th = boss.theta, s = Math.sin(th), c = Math.cos(th), floor = CITY_BASE_Y + 0.2;
       const at = (x: number, y: number, z: number, out: Float32Array | THREE.Vector3, i = 0) => { // längs banan, höjd, inåt
         const px = RADIUS * s + c * x - s * z, pz = RADIUS * c - s * x - c * z;
