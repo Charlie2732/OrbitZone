@@ -72,7 +72,7 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
   const h = document.createElement('div'); h.textContent = title; h.style.color = color;
   const s = document.createElement('div'); s.textContent = sub; css(s, { font: '16px monospace', letterSpacing: '2px', color: '#c9c2e8', maxWidth: '80vw' });
   // Ny omgång utan testparametrar; efter game over på bana 2 börjar du om på bana 2.
-  const again = button('SPELA IGEN', () => { window.location.href = window.location.pathname + (level === 2 && !next && title === 'GAME OVER' ? '?bana=2' : ''); });
+  const again = button('SPELA IGEN', () => { window.location.href = window.location.pathname + (level >= 2 && !next && title === 'GAME OVER' ? '?bana=' + level : ''); });
   end.append(h, s);
   if (next) end.append(button('NÄSTA BANA', () => { end.style.display = 'none'; next(); }));
   end.append(again);
@@ -93,7 +93,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   if (boss.active) {
     set('mode', 'boss', () => { track.style.borderColor = '#ff5a46'; track.style.boxShadow = '0 0 10px rgba(255,60,40,0.55)'; fill.style.background = 'linear-gradient(90deg,#ff2a1a,#ff7a3a)'; label.style.color = '#ffb0a0'; label.textContent = 'BOSS'; bar.style.display = 'block'; });
     set('fill', Math.round((boss.hp / boss.maxHp) * 500), () => { fill.style.transform = `scaleX(${Math.max(0, boss.hp / boss.maxHp)})`; });
-  } else if (game.bossDone || (game.level === 2 && game.fills >= 2)) { // bana 2 har ingen boss än: mätaren försvinner efter andra rundan
+  } else if (game.bossDone || (game.level >= 2 && game.fills >= 2)) { // bana 2 och 3 har ingen boss än: mätaren försvinner efter andra rundan
     set('mode', 'none', () => { bar.style.display = 'none'; });
   } else {
     // Första fyllningen är blå, den andra grön (efter den kommer bossen).

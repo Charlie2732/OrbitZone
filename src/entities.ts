@@ -443,7 +443,7 @@ export class Game {
           if (this.fills === (this.level === 1 ? 1 : 2)) this.triple = TUNING.tripleTime; // bana 2: först efter andra rundan
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
-          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone) { this.startBoss(hooks); return; }
+          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3) { this.startBoss(hooks); return; }
         }
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
         const pull = (1 - d / TUNING.crystalMagnet) * 16 * dt;

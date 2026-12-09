@@ -10,3 +10,6 @@
 - Musik bana 2: "The Final Frontier" (ökenremix), efter x-cool41205, Pixabay (`public/musik/The Final Frontier - Oken remix v3.mp3`)
 - Fiendemodell jägare: Meshy AI, CC BY 4.0 (`public/models/jagare.glb`)
 - Fiendemodell krigsskepp: Meshy AI (`public/models/krigsskepp.glb`)
+- Isbergsmodell bana 3: Meshy AI (`public/models/isberg.glb`)
+- Kristallmodell bana 3: Meshy AI (`public/models/kristall.glb`)
+- Vrakmodell bana 3 (nedstörtat moderskepp): Meshy AI (`public/models/vrak.glb`)

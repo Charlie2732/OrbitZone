@@ -21,6 +21,7 @@ import { makeCrystalMesh } from './crystal';
 import { makeShieldMesh } from './shield';
 import { makeShockwave } from './shockwave';
 import { makeDesert, type Desert } from './desert';
+import { makeIce, type IceWorld } from './ice';
 import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
@@ -801,6 +802,7 @@ export class Renderer {
   private cylinder!: ReturnType<typeof makeCylinder>;
   private rings: ReturnType<typeof makeRing>[] = [];
   private desert: Desert | null = null;
+  private ice: IceWorld | null = null;
   private sandstorm = makeStorm(IS_MOBILE ? 3 : 4);
   private stormTime = 0;
   private stormClock = 0;
@@ -821,21 +823,26 @@ export class Renderer {
 
   /** Byter miljö: bana 1 är staden, bana 2 öknen. */
   setLevel(level: number): void {
-    const desert = level === 2;
+    const desert = level === 2, ice = level === 3;
     if (desert) this.showBoss2();
+    if (ice && !this.ice) { this.ice = makeIce(RADIUS, IS_MOBILE ? 400 : 1000); this.scene.add(this.ice.group); }
+    if (this.ice) this.ice.group.visible = ice;
     if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
-    this.city.visible = !desert;
+    this.city.visible = !desert && !ice;
     // cylindern följer banans ljus: lila i staden, guld och koppar i öknen
-    (this.cylinder.material.uniforms.uColor.value as THREE.Color).setRGB(desert ? 1.0 : 0.5, desert ? 0.52 : 0.2, desert ? 0.16 : 1.0);
-    for (const r of this.rings) r.material.color.setRGB(desert ? 1.0 : 0.55, desert ? 0.55 : 0.26, desert ? 0.18 : 1.0);
-    for (const o of this.space) o.visible = !desert;
+    (this.cylinder.material.uniforms.uColor.value as THREE.Color).setRGB(desert ? 1.0 : ice ? 0.4 : 0.5, desert ? 0.52 : ice ? 0.85 : 0.2, desert ? 0.16 : ice ? 1.0 : 1.0);
+    for (const r of this.rings) {
+      r.material.color.setRGB(desert ? 1.0 : ice ? 0.5 : 0.55, desert ? 0.55 : ice ? 1.25 : 0.26, desert ? 0.18 : ice ? 1.7 : 1.0);
+      if (r.material.fog === ice) { r.material.fog = !ice; r.material.needsUpdate = true; } // isringen är självlysande och ska inte dimmas bort på bortre sidan
+    }
+    for (const o of this.space) o.visible = !desert && !ice;
     if (this.desert) this.desert.group.visible = desert;
-    (this.scene.fog as THREE.Fog).color.set(desert ? 0x5a2414 : 0x061018);
+    (this.scene.fog as THREE.Fog).color.set(desert ? 0x5a2414 : ice ? 0x0a2848 : 0x061018);
     // I öknen kommer ljuset varmt och lågt från solens håll (vänster), med svagt lila motljus i skuggorna.
-    this.ambient.color.set(desert ? 0x8a5a90 : 0xffffff);
-    this.sun.color.set(desert ? 0xffa050 : 0xffffff);
-    this.sun.intensity = desert ? 3 : 1.2;
-    if (desert) this.sun.position.set(-10, 1.5, -7); else this.sun.position.set(-3, 5, 2);
+    this.ambient.color.set(desert ? 0x8a5a90 : ice ? 0x5878b0 : 0xffffff);
+    this.sun.color.set(desert ? 0xffa050 : ice ? 0xb8dcff : 0xffffff);
+    this.sun.intensity = desert ? 3 : ice ? 2.7 : 1.2;
+    if (desert || ice) this.sun.position.set(-10, 1.5, -7); else this.sun.position.set(-3, 5, 2);
   }
 
   /** Stormen räknar bara tid medan bana 2 spelas, så den står still på startsidan. */
@@ -933,6 +940,7 @@ export class Renderer {
     if (game.level === 1) this.rift.update(game.boss, this.camera, this.time); else this.rift.mesh.visible = false; // bana 2 kommer ur sanden
     this.sand.update(game.boss, game.level, this.time);
     if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);
+    if (this.ice && game.level === 3) this.ice.update(this.time, this.camTheta, this.camera.position);
     this.updateStorm(dt, game);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
@@ -949,7 +957,7 @@ export class Renderer {
     this.bloomFade += (bloomTarget - this.bloomFade) * (1 - Math.exp(-1.5 * dt));
     this.bloomAllowed = this.bloomFade > 0.02;
     this.updateLook();
-    this.cylinder.material.uniforms.uLines.value = game.level === 2 ? TUNING.desertLines : 1;
+    this.cylinder.material.uniforms.uLines.value = game.level >= 2 ? TUNING.desertLines : 1;
     this.bloom.enabled = this.bloomAllowed && TUNING.bloomStrength > 0;
     this.bloom.strength = TUNING.bloomStrength * this.bloomFade * (IS_MOBILE ? 0.6 : 1); // på telefon blir glöden större i förhållande till bilden, så den dras ner
     this.bloom.radius = TUNING.bloomRadius;

@@ -4,7 +4,7 @@
 import { TUNING } from './tuning';
 
 const SONGS = ['the-final-frontier.mp3', 'Bana 2.mp3']; // bana 1, bana 2
-const url = (level: number): string => `${import.meta.env.BASE_URL}musik/${encodeURIComponent(SONGS[level - 1])}`;
+const url = (level: number): string => `${import.meta.env.BASE_URL}musik/${encodeURIComponent(SONGS[Math.min(level, SONGS.length) - 1])}`;
 let song = 1;
 let track: HTMLAudioElement | null = null;
 let playing = false;
