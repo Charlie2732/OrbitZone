@@ -13,3 +13,4 @@
 - Isbergsmodell bana 3: Meshy AI (`public/models/isberg.glb`)
 - Kristallmodell bana 3: Meshy AI (`public/models/kristall.glb`)
 - Vrakmodell bana 3 (nedstörtat moderskepp): Meshy AI (`public/models/vrak.glb`)
+- Mellanversioner för bana 3: Meshy AI (`public/models/isberg_mellan.glb`, `isberg2_mellan.glb`, `isberg3_mellan.glb`, `kristall_mellan.glb`, `vrak_mellan.glb`)

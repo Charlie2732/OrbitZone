@@ -57,3 +57,11 @@ describe('bana 3: isvärlden', () => {
     expect(g.boss.active).toBe(false);
   });
 });
+
+describe('isbergsmodeller', () => {
+  it('blandar tre modeller och grannar är aldrig samma', () => {
+    const bergs = bergLayout(RADIUS);
+    expect(new Set(bergs.map((b) => b.model)).size).toBe(3);
+    bergs.forEach((b, i) => expect(b.model).not.toBe(bergs[(i + 1) % bergs.length].model));
+  });
+});

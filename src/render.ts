@@ -803,6 +803,7 @@ export class Renderer {
   private rings: ReturnType<typeof makeRing>[] = [];
   private desert: Desert | null = null;
   private ice: IceWorld | null = null;
+  private ringFull: THREE.TorusGeometry[] = []; // ringarnas vanliga rör, sparas när bana 3 byter till tunnare
   private sandstorm = makeStorm(IS_MOBILE ? 3 : 4);
   private stormTime = 0;
   private stormClock = 0;
@@ -835,6 +836,11 @@ export class Renderer {
       r.material.color.setRGB(desert ? 1.0 : ice ? 0.5 : 0.55, desert ? 0.55 : ice ? 1.25 : 0.26, desert ? 0.18 : ice ? 1.7 : 1.0);
       if (r.material.fog === ice) { r.material.fog = !ice; r.material.needsUpdate = true; } // isringen är självlysande och ska inte dimmas bort på bortre sidan
     }
+    // bana 3: ringarna är lite tunnare (isblå och självlysande, så de tar bloom)
+    this.rings.forEach((r, i) => {
+      if (ice) { if (!this.ringFull[i]) this.ringFull[i] = r.geometry; r.geometry = new THREE.TorusGeometry(RADIUS, 0.07, 6, 256).rotateX(Math.PI / 2); }
+      else if (this.ringFull[i]) { r.geometry.dispose(); r.geometry = this.ringFull[i]; }
+    });
     for (const o of this.space) o.visible = !desert && !ice;
     if (this.desert) this.desert.group.visible = desert;
     (this.scene.fog as THREE.Fog).color.set(desert ? 0x5a2414 : ice ? 0x0a2848 : 0x061018);
