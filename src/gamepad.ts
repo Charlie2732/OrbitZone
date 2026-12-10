@@ -1,6 +1,6 @@
 // Handkontroll (Xbox och liknande) via webbläsarens Gamepad API. Knappnumren följer webbläsarens standarduppställning.
 //   vänster spak / styrkors: flyga      höger spak åt sidan: skjuta åt det hållet
-//   A / RT: skjuta framåt               B / LB: bomb          Start: musik av/på
+//   RT: skjuta framåt      A: bomb      LT: väja (snurr med slow motion)      Start: musik av/på
 
 const DEADZONE = 0.2;    // spakar vilar sällan exakt i mitten
 const AIM = 0.45;        // så långt måste höger spak föras åt sidan för att skjuta
@@ -9,11 +9,11 @@ const FULL = 0.85;       // full fart lite före spakens ytterläge
 export interface PadState {
   moveX: number; moveY: number;
   left: boolean; right: boolean; fire: boolean;
-  bomb: boolean; start: boolean;
+  bomb: boolean; dodge: boolean; start: boolean;
   ok: boolean; nav: -1 | 0 | 1; // menyer: välj, och upp/ner
 }
 
-export const NO_PAD: PadState = { moveX: 0, moveY: 0, left: false, right: false, fire: false, bomb: false, start: false, ok: false, nav: 0 };
+export const NO_PAD: PadState = { moveX: 0, moveY: 0, left: false, right: false, fire: false, bomb: false, dodge: false, start: false, ok: false, nav: 0 };
 
 export function mapPad(pad: { axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }): PadState {
   const b = (i: number) => !!pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.3);
@@ -26,8 +26,8 @@ export function mapPad(pad: { axes: readonly number[]; buttons: readonly { press
   const aim = pad.axes[2] ?? 0;
   return {
     moveX: x, moveY: y,
-    left: aim < -AIM, right: aim > AIM, fire: b(0) || b(7),
-    bomb: b(1) || b(4), start: b(9),
+    left: aim < -AIM, right: aim > AIM, fire: b(7),
+    bomb: b(0), dodge: b(6), start: b(9),
     ok: b(0), nav: y > 0.5 ? -1 : y < -0.5 ? 1 : 0,
   };
 }

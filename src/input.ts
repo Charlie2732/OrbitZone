@@ -116,6 +116,7 @@ export function pollInput(): PadPress {
   const pad = readPad(), was = prevPad;
   prevPad = pad;
   if (pad.bomb && !was.bomb) input.bomb = true;
+  if (pad.dodge && !was.dodge) input.dodge = true;
   const kx = (down(['KeyD', 'ArrowRight']) ? 1 : 0) - (down(['KeyA', 'ArrowLeft']) ? 1 : 0);
   const ky = (down(['KeyW', 'ArrowUp']) ? 1 : 0) - (down(['KeyS', 'ArrowDown']) ? 1 : 0);
   input.moveX = Math.max(-1, Math.min(1, kx + stickX + pad.moveX));

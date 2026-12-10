@@ -43,7 +43,6 @@ export const HUNTER_CHARGE = 1; // sekunder nosen lyser innan spjutskottet går
 const HUNTER_FLEE = 2.5; // så länge flyr jägaren minst innan den kan vända igen
 export const MOON_MAX = 2; // två i taget: en uppe och en nere
 export const TEFAT_MAX = 6; // högst så många samtidigt
-const TEFAT_SPEED = 13; // enheter/s mot spelaren
 const TEFAT_SPIN = 26; // rad/s runt egen axel
 const TEFAT_ENTER = 42; // så långt framför dig (utom bild) en svärm kommer in
 const TEFAT_GONE = 70; // så långt bakom dig försvinner de som flugit förbi
@@ -759,7 +758,7 @@ export class Game {
       e.y = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + (Math.random() - 0.5) * 9));
       e.phase = Math.random() * 6.28; e.travel = Math.random() * 6.28; // sicksackens läge och snurrans vinkel
       e.speedMul = 0.9 + Math.random() * 0.2;
-      e.velTheta = (e.dir * TEFAT_SPEED * e.speedMul) / RADIUS; e.velY = 0; e.facing = e.dir;
+      e.velTheta = (e.dir * TUNING.tefatSpeed * e.speedMul) / RADIUS; e.velY = 0; e.facing = e.dir;
     });
   }
 
@@ -771,7 +770,7 @@ export class Game {
     const ahead = angleDiff(ship.theta, e.theta) * e.dir * RADIUS; // hur långt kvar till dig (negativt = förbi)
     const closing = Math.min(1, Math.max(0.15, ahead / 22)); // sicksacken smalnar av och siktar in sig på din höjd när de närmar sig
     const wantY = ahead > 0 ? ship.y + Math.sin(e.phase) * 5 * closing : e.y; // förbi dig: håller höjden
-    e.velTheta = approach(e.velTheta, (e.dir * TEFAT_SPEED * e.speedMul) / RADIUS, 4, dt);
+    e.velTheta = approach(e.velTheta, (e.dir * TUNING.tefatSpeed * e.speedMul) / RADIUS, 4, dt);
     e.velY = approach(e.velY, 3 * (wantY - e.y), 5, dt);
     e.theta = wrapAngle(e.theta + e.velTheta * dt);
     e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));

@@ -16,7 +16,9 @@ describe('handkontroll', () => {
   });
   it('höger spak och knappar', () => {
     expect(mapPad(pad([0, 0, -0.9, 0]))).toMatchObject({ left: true, right: false, fire: false });
-    expect(mapPad(pad(undefined, [7, 1, 9]))).toMatchObject({ fire: true, bomb: true, start: true, ok: false });
-    expect(mapPad(pad(undefined, [0, 4]))).toMatchObject({ fire: true, bomb: true, ok: true });
+    expect(mapPad(pad(undefined, [7, 9]))).toMatchObject({ fire: true, bomb: false, dodge: false, start: true, ok: false });
+    expect(mapPad(pad(undefined, [0]))).toMatchObject({ fire: false, bomb: true, ok: true }); // A: bomb
+    expect(mapPad(pad(undefined, [6]))).toMatchObject({ dodge: true, bomb: false, fire: false }); // LT: väja
+    expect(mapPad(pad(undefined, [1]))).toMatchObject({ bomb: false, dodge: false, fire: false }); // B gör inget
   });
 });
