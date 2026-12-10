@@ -41,6 +41,13 @@ const DODGE_SEE = 0.6; // sekunder före träff som fienden ser skottet
 const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
 export const HUNTER_CHARGE = 1; // sekunder nosen lyser innan spjutskottet går
 const HUNTER_FLEE = 2.5; // så länge flyr jägaren minst innan den kan vända igen
+export const MOON_MAX = 2; // två i taget: en uppe och en nere
+const MOON_ENTER = 40; // så långt framför respektive bakom dig (utom bild) de kommer in
+const MOON_ARC = 0.7; // rad: hur långt bågen svänger åt vardera hållet
+const MOON_ARC_Y = 1.2; // bågens höjd (enheter)
+const MOON_SEP = 8; // så nära varandra (enheter) får två halvmånar aldrig komma
+const MOON_SPIN = 0.5; // rad/s längs bågen
+const MOON_LANES = [0.86, 0.14]; // uppe och nere i cylindern (andel av höjdspannet)
 const HUNTER_ENTER = 45; // så långt framför dig (utom bild) kommer jägaren in
 const HUNTER_RANGE = 34; // inom så här långt kan den skjuta (ungefär synfältet)
 const HUNTER_GONE = 44; // så långt bort har den stuckit, och väntar på nästa tur
@@ -112,6 +119,8 @@ export class Enemy {
   waiting = false; fired = false;
   /** Krigsskeppet: flugen sträcka, höjden det kommer in på och höjden det svänger till. */
   travel = 0; fromY = 0; toY = 0;
+  /** Halvmånen (bana 3): träffar kvar och blänk efter en träff (s). */
+  hp = 0; hitFlash = 0;
 }
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
@@ -246,6 +255,8 @@ export class Game {
     this.hunterPause = 2;
     this.fleetPause = 8;
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
+    this.moonPause = 2;
+    if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; });
     const n = this.boss.active || this.level === 3 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : MAX_ENEMIES);
     this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
@@ -275,6 +286,7 @@ export class Game {
   private killEnemy(e: Enemy, hooks: Hooks, byBomb = false): void {
     e.alive = false;
     hooks.enemyKilled(e, byBomb);
+    if (e.kind === 'halvmane') { if (!byBomb) this.dropCrystal(e); return; } // nya par kommer med nästa tur
     if (e.kind === 'krigsskepp') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa formation
     if (this.boss.active) return; // under bosskampen kommer inga nya fiender
     if (!byBomb) this.dropCrystal(e); // bomben är en räddning, inte ett sätt att fylla mätaren
@@ -536,9 +548,12 @@ export class Game {
 
     this.assignGuards();
     if (this.level === 2 && ship.alive) { this.sendHunter(dt); this.sendFleet(dt); }
+    if (this.level === 3 && ship.alive) this.sendMoons(dt);
+    if (this.level === 3) this.runMoons(dt, hooks);
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (e.kind === 'jagare') { this.updateHunter(e, dt, hooks); continue; }
+      if (e.kind === 'halvmane') { this.updateMoon(e, dt); continue; }
       if (e.kind === 'krigsskepp') { this.updateWarship(e, dt); continue; }
       let wantTheta: number;
       let wantY: number;
@@ -718,6 +733,106 @@ export class Game {
     e.facing = e.dir;
   }
 
+  private moonPause = 0;
+  private moonSpin: 1 | -1 = 1;
+
+  /** Halvmånerna kommer i par: en framifrån och en bakifrån, och högst fyra finns samtidigt. */
+  private sendMoons(dt: number): void {
+    if (this.targetEnemies <= 0) return;
+    const pool = this.enemies.slice(0, MOON_MAX);
+    const dead = pool.filter((e) => !e.alive);
+    if (dead.length < MOON_MAX) return; // nästa tre kommer när de förra är borta
+    this.moonPause -= dt;
+    if (this.moonPause > 0) return;
+    this.moonPause = 3; // nästa tre dröjer
+    const ship = this.ship, spin = this.moonSpin = this.moonSpin === 1 ? -1 : 1;
+    dead.slice(0, MOON_MAX).forEach((e, i) => {
+      e.kind = 'halvmane'; e.alive = true; e.waiting = false; e.guard = null; e.dodgeTime = 0;
+      e.hp = TUNING.moonHp; e.hitFlash = 0; e.charge = 0; e.flee = 0; e.fired = false;
+      e.dir = spin;
+      e.phase = i * 2.1 + Math.random(); // olika läge längs bågen
+      e.orbit = ship.facing; // alla kommer framifrån och håller sig på den sidan
+      e.theta = wrapAngle(ship.theta + (ship.facing * (MOON_ENTER + i * 9)) / RADIUS); // inte på samma ställe
+      e.y = this.moonLane(i); e.velTheta = 0; e.velY = 0; e.facing = e.dir;
+    });
+  }
+
+  /**
+   * Halvmånen (bana 3): flyger i en båge runt dig i stället för rakt. Den röda kulan laddar i en sekund (och den hänger
+   * då nästan stilla) och den skjuter sedan en solfjäder med 3–5 röda skott mot dig.
+   */
+  private updateMoon(e: Enemy, dt: number): void {
+    const ship = this.ship;
+    e.hitFlash = Math.max(0, e.hitFlash - dt);
+    if (!ship.alive) e.charge = 0;
+    e.phase += MOON_SPIN * (e.charge > 0 ? 0.15 : 1) * dt;
+    // en båge framför dig: aldrig närmare i sidled än avståndet i panelen
+    const arc = MOON_ARC * Math.sin(e.phase), tx = e.orbit * (TUNING.moonDistance / Math.cos(MOON_ARC)) * Math.cos(arc), ty = MOON_ARC_Y * Math.sin(e.phase * 1.3);
+    const targetTheta = wrapAngle(ship.theta + tx / RADIUS);
+    const targetY = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, this.moonLane(this.enemies.indexOf(e)) + ty));
+    let wantTheta = 2.5 * angleDiff(targetTheta, e.theta) + ship.velTheta, wantY = 2.5 * (targetY - e.y);
+    for (const o of this.enemies) { // de går aldrig in i varandra: de som kommer för nära knuffas isär
+      if (o === e || !o.alive || o.kind !== 'halvmane') continue;
+      const dx = angleDiff(e.theta, o.theta) * RADIUS, dy = e.y - o.y, d = Math.hypot(dx, dy);
+      if (d >= MOON_SEP) continue;
+      const push = (MOON_SEP - d) * 4, nx = d > 0.01 ? dx / d : 1, ny = d > 0.01 ? dy / d : 0;
+      wantTheta += (nx * push) / RADIUS; wantY += ny * push;
+    }
+    e.velTheta = approach(e.velTheta, wantTheta, 4, dt);
+    e.velY = approach(e.velY, wantY, 4, dt);
+    e.theta = wrapAngle(e.theta + e.velTheta * dt);
+    e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
+    e.facing = e.velTheta >= 0 ? 1 : -1;
+  }
+
+  private moonLane(i: number): number { return Y_MIN + (Y_MAX - Y_MIN) * MOON_LANES[i % MOON_LANES.length]; }
+
+  /**
+   * Salvorna: en åt gången, uppifrån och ned (de som dött hoppas över). Bara den som skjuter härnäst laddar upp (kulan lyser starkt
+   * och pulserar), de andra lyser svagt. Pausen räknas från skott till skott, och laddningen är pausens sista del.
+   */
+  private moonClock = 0;
+  private moonTurn = 0;
+  private moonShooter: Enemy | null = null;
+  private runMoons(dt: number, hooks: Hooks): void {
+    const pool = this.enemies.slice(0, MOON_MAX);
+    const alive = pool.filter((e) => e.alive && e.kind === 'halvmane');
+    if (!alive.length) { this.moonClock = TUNING.moonFirstShot; this.moonTurn = 0; this.moonShooter = null; return; }
+    for (const e of alive) e.charge = 0;
+    if (!this.ship.alive) return;
+    let next: Enemy | null = null;
+    for (let k = 0; k < MOON_MAX && !next; k++) { const c = pool[(this.moonTurn + k) % MOON_MAX]; if (c.alive && c.kind === 'halvmane') { next = c; this.moonTurn = (this.moonTurn + k) % MOON_MAX; } }
+    if (!next) return;
+    if (this.moonShooter && this.moonShooter !== next) this.moonClock = Math.max(this.moonClock, TUNING.moonCharge); // den som skulle skjuta dog: nästa får full laddning
+    this.moonShooter = next;
+    const before = this.moonClock;
+    this.moonClock -= dt;
+    if (this.moonClock <= TUNING.moonCharge) {
+      next.charge = Math.max(0.01, this.moonClock);
+      if (before > TUNING.moonCharge) hooks.enemyCharge?.(next);
+    }
+    if (this.moonClock <= 0) {
+      next.charge = 0;
+      this.fireFan(next, hooks);
+      this.moonTurn = (this.moonTurn + 1) % MOON_MAX;
+      this.moonClock = Math.max(TUNING.moonPause, 0.1);
+      this.moonShooter = null;
+    }
+  }
+
+  /** Solfjädern: 3 röda skott i en vinkel mot spelaren. */
+  private fireFan(e: Enemy, hooks: Hooks): void {
+    const ship = this.ship;
+    const dx = angleDiff(ship.theta, e.theta) * RADIUS, dy = ship.y - e.y;
+    const aim = Math.atan2(dy, dx), n = Math.max(1, Math.round(TUNING.moonShots)), spread = 0.55;
+    const sp = TUNING.moonBulletSpeed;
+    for (let i = 0; i < n; i++) {
+      const a = aim + (n === 1 ? 0 : (i / (n - 1) - 0.5) * spread);
+      this.spawnEnemyBullet('boll', e.theta, e.y, Math.cos(a) * sp, Math.sin(a) * sp, 3.5);
+    }
+    hooks.enemyShot('boll');
+  }
+
   /** Inga krigsskepp (för test). */
   noFleet = false;
   /** Varje väjning ger slow motion (för test). */
@@ -768,7 +883,7 @@ export class Game {
       if (!c.alive || guards >= 3) continue;
       let best: Enemy | null = null, bestD = 25;
       for (const e of this.enemies) {
-        if (!e.alive || e.guard || e.kind === 'jagare' || e.kind === 'krigsskepp' || TRIANGLE_KINDS.includes(e.kind)) continue;
+        if (!e.alive || e.guard || e.kind === 'jagare' || e.kind === 'krigsskepp' || e.kind === 'halvmane' || TRIANGLE_KINDS.includes(e.kind)) continue;
         const d = Math.hypot(angleDiff(c.theta, e.theta) * RADIUS, c.y - e.y);
         if (d < bestD) { best = e; bestD = d; }
       }
@@ -963,6 +1078,7 @@ export class Game {
         const dy = b.y - e.y;
         if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
           b.alive = false;
+          if (e.kind === 'halvmane' && --e.hp > 0) { e.hitFlash = 0.25; break; } // tål två träffar
           this.killEnemy(e, hooks);
           break;
         }

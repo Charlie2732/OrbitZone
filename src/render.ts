@@ -124,6 +124,22 @@ function glowVeins(m: THREE.MeshStandardMaterial): void {
   m.customProgramCacheKey = () => 'hunter';
 }
 
+/** Halvmånens röda kula och röda linjer glöder (de röda bildpunkterna i texturen); aGlow styr styrkan per skepp: laddning och träffblänk. */
+function glowRed(m: THREE.MeshStandardMaterial): void {
+  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1; m.metalness = Math.min(m.metalness, 0.4);
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGlow; varying float vGlow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float redness = smoothstep(0.12, 0.45, emissiveColor.r - max(emissiveColor.g, emissiveColor.b));
+      totalEmissiveRadiance = emissiveColor.rgb * 0.12 + redness * (emissiveColor.r * 3.0 + 0.6) * vec3(1.0, 0.16, 0.08) * vGlow;`);
+  };
+  m.customProgramCacheKey = () => 'halvmane';
+}
+
 export class Renderer {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -153,6 +169,7 @@ export class Renderer {
   private greenCount = 0;
   /** Jägarmodellen (bana 2). Riktning, lutning och rullning delar fälten ovan: slagen blandas aldrig på en bana. */
   private hunters: THREE.InstancedMesh | null = null;
+  private moons: THREE.InstancedMesh | null = null;
   private warships: THREE.InstancedMesh | null = null;
   /** Fasvändningen: tid kvar, och åt vilket håll jägaren ritas just nu. */
   private warp = new Float32Array(MAX_ENEMIES);
@@ -238,6 +255,7 @@ export class Renderer {
     this.loadUfo();
     this.loadTriangle();
     this.loadHunter();
+    this.loadMoons();
     this.loadWarship();
     this.loadBoss();
     this.makeBeam();
@@ -598,6 +616,38 @@ export class Renderer {
     m[o + 12] = RADIUS * s; m[o + 13] = en.y; m[o + 14] = RADIUS * c; m[o + 15] = 1;
   }
 
+  private loadMoons(): void {
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/halvmane.glb').then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) glowRed(m);
+      geometry.setAttribute('aGlow', new THREE.InstancedBufferAttribute(new Float32Array(MAX_ENEMIES).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
+      const mesh = new THREE.InstancedMesh(geometry, material, MAX_ENEMIES);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      hideLines(mesh);
+      this.scene.add(mesh);
+      this.moons = mesh;
+    }).catch((e) => console.warn('Halvmånemodellen gick inte att ladda', e));
+  }
+
+  /** En halvmåne: vänd mot kameran, lutar svagt i svängen. Kulan lyser starkare medan den laddar, och blänker till vid träff. */
+  private writeMoon(i: number, en: { theta: number; y: number; velTheta: number; velY: number; charge: number; hitFlash: number }): void {
+    const m = this.moons!.instanceMatrix.array as Float32Array;
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // samma storlek som jägaren
+    const s = Math.sin(en.theta), c = Math.cos(en.theta);
+    const bank = Math.max(-0.35, Math.min(0.35, -en.velTheta * RADIUS * 0.03)), cb = Math.cos(bank), sb = Math.sin(bank);
+    const X = [c, 0, -s], Z = [s, 0, c];
+    const o = i * 16;
+    for (let j = 0; j < 3; j++) { m[o + j] = X[j] * cb * k; m[o + 4 + j] = (j === 1 ? cb : 0) * k + X[j] * sb * k; m[o + 8 + j] = Z[j] * k; }
+    m[o + 3] = m[o + 7] = m[o + 11] = 0;
+    m[o + 12] = RADIUS * s; m[o + 13] = en.y; m[o + 14] = RADIUS * c; m[o + 15] = 1;
+    // bara den som skjuter härnäst lyser starkt och pulserar; de andra lyser svagt
+    const p = en.charge > 0 ? 1 - Math.min(1, en.charge / Math.max(0.3, TUNING.moonCharge)) : 0;
+    const glow = en.charge > 0 ? 2.2 + 3 * p + (0.8 + 1.4 * p) * Math.sin(this.time * 24) : 0.35;
+    (this.moons!.geometry.getAttribute('aGlow') as THREE.InstancedBufferAttribute).array[i] = glow + en.hitFlash * 8;
+  }
+
   private loadHunter(): void {
     loadInstancedModel(import.meta.env.BASE_URL + 'models/jagare.glb', HUNTER_ROT).then(({ geometry, material }) => {
       const m = material as THREE.MeshStandardMaterial;
@@ -657,7 +707,7 @@ export class Renderer {
       this.green(e, x, en.y, z, 0.8 * shut, 1.4, 3, 1.2);
     });
     for (const en of game.enemies) {
-      if (!en.alive || en.charge <= 0) continue;
+      if (!en.alive || en.charge <= 0 || en.kind !== 'jagare') continue; // laddningsgnistorna är jägarens
       const p = 1 - en.charge / HUNTER_CHARGE;
       const th = en.theta + (en.dir * hunterNose() * MOBILE_ENEMY_SCALE) / RADIUS;
       const x = RADIUS * Math.sin(th), z = RADIUS * Math.cos(th);
@@ -910,13 +960,14 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
-    let t = 0, h = 0, w = 0;
+    let t = 0, h = 0, w = 0, mo = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
       if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
+      if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       const saucer = this.ufos?.get(en.kind);
       if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
@@ -927,6 +978,7 @@ export class Renderer {
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
     if (this.warships) { this.warships.count = w; this.warships.instanceMatrix.needsUpdate = true; }
     if (this.hunters) { this.hunters.count = h; this.hunters.instanceMatrix.needsUpdate = true; }
+    if (this.moons) { this.moons.count = mo; this.moons.instanceMatrix.needsUpdate = true; (this.moons.geometry.getAttribute('aGlow') as THREE.InstancedBufferAttribute).needsUpdate = true; }
     this.lasers.length = 0;
     this.balls.length = 0;
     this.shots.length = 0;
