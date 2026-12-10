@@ -141,14 +141,16 @@ const SKY_GLSL = `
     // norrsken: två lager gardiner som sakta vandrar och böljar
     float band = smoothstep(0.04, 0.2, h) * (1.0 - smoothstep(0.2, 0.55, h));
     float wave = 0.5 + 0.5 * sin(az * 3.0 + t * 0.07 + sin(az * 7.0 + t * 0.11) * 1.3);
-    float rays = mix(0.7, pow(0.5 + 0.5 * sin(az * 38.0 + sin(az * 5.0 + t * 0.2) * 3.0 + t * 0.15), 2.0), detail);
+    float rayA = max(0.0, 0.5 + 0.5 * sin(az * 38.0 + sin(az * 5.0 + t * 0.2) * 3.0 + t * 0.15)); // max: sin kan ge en aning under -1 på grafikkortet, och negativa tal i pow blir NaN (svart streck)
+    float rays = mix(0.7, rayA * rayA, detail);
     float a1 = band * (0.3 + 0.7 * wave) * (0.45 + 0.55 * rays);
     vec3 c1 = mix(vec3(0.12, 1.0, 0.5), vec3(0.5, 0.22, 1.0), smoothstep(0.22, 0.58, h + 0.12 * sin(az * 2.0 + t * 0.05)));
     float wave2 = 0.5 + 0.5 * sin(az * 2.0 - t * 0.05 + 1.7 + sin(az * 4.0 - t * 0.09) * 1.6);
     float band2 = smoothstep(0.12, 0.3, h) * (1.0 - smoothstep(0.28, 0.62, h));
-    float a2 = band2 * wave2 * (0.35 + 0.65 * mix(0.7, pow(0.5 + 0.5 * sin(az * 26.0 + t * 0.1), 2.0), detail));
+    float rayB = max(0.0, 0.5 + 0.5 * sin(az * 26.0 + t * 0.1));
+    float a2 = band2 * wave2 * (0.35 + 0.65 * mix(0.7, rayB * rayB, detail));
     vec3 c2 = mix(vec3(0.55, 0.2, 1.0), vec3(0.2, 0.95, 0.8), smoothstep(0.3, 0.7, h));
-    a1 = pow(a1, 1.6); a2 = pow(a2, 1.6); // mörka luckor mellan gardinerna, starka toppar
+    a1 = pow(max(0.0, a1), 1.6); a2 = pow(max(0.0, a2), 1.6); // mörka luckor mellan gardinerna, starka toppar
     float topFade = 1.0 - smoothstep(0.1, 0.42, h); // tonar ut mot toppen
     col += (c1 * a1 * 1.9 + c2 * a2 * 1.2) * 0.65 * topFade;
     // stjärnor
@@ -432,9 +434,14 @@ export function makeIce(radius: number, flakes: number): IceWorld {
   const moon = new THREE.Vector3(0, 0.19, -1);
   const sky = makeSky(), ground = makeGround(radius, moon), snow = makeSnow(radius, flakes);
   group.add(sky, ground, snow);
-  loadBergs(bergs, radius, group);
-  loadWrecks(wreck.wrecks, radius, group);
-  const glow = loadCrystals(crystals, radius, group);
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('utanhimmel')) sky.visible = false; // ?utanhimmel: ingen himmel/norrsken, för felsökning
+  // felsökning av svart flimrande streck: ?utanmark, ?utansno, ?utanberg, ?utanvrak, ?utankristall tar bort en sak i taget, för test
+  const q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+  if (q.has('utanmark')) ground.visible = false;
+  if (q.has('utansno')) snow.visible = false;
+  if (!q.has('utanberg')) loadBergs(bergs, radius, group);
+  if (!q.has('utanvrak')) loadWrecks(wreck.wrecks, radius, group);
+  const glow = loadCrystals(q.has('utankristall') ? [] : crystals, radius, group);
   return {
     group,
     update(time, camTheta, camera) {

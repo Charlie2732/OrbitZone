@@ -886,6 +886,8 @@ export class Renderer {
   private sandstorm = makeStorm(IS_MOBILE ? 3 : 4);
   private stormTime = 0;
   private stormClock = 0;
+  // felsökning av svart flimrande streck: ?utanbloom, ?utanstreck, ?utanring, ?utancylinder stänger av en sak i taget, för test
+  private test = ((q) => ({ bloom: q.has('utanbloom'), lines: q.has('utanstreck'), ring: q.has('utanring'), cylinder: q.has('utancylinder') }))(new URLSearchParams(location.search));
   private forceStorm = new URLSearchParams(location.search).has('storm'); // ?storm: stormen ligger på hela tiden, för test
   /** 0–1: stormens styrka just nu. */
   storm = 0;
@@ -1046,8 +1048,10 @@ export class Renderer {
     this.bloomFade += (bloomTarget - this.bloomFade) * (1 - Math.exp(-1.5 * dt));
     this.bloomAllowed = this.bloomFade > 0.02;
     this.updateLook();
-    this.cylinder.material.uniforms.uLines.value = game.level >= 2 ? TUNING.desertLines : 1;
-    this.bloom.enabled = this.bloomAllowed && TUNING.bloomStrength > 0;
+    this.cylinder.material.uniforms.uLines.value = this.test.lines ? 0 : game.level >= 2 ? TUNING.desertLines : 1;
+    if (this.test.ring) for (const r of this.rings) r.visible = false;
+    if (this.test.cylinder) this.cylinder.visible = false;
+    this.bloom.enabled = !this.test.bloom && this.bloomAllowed && TUNING.bloomStrength > 0;
     this.bloom.strength = TUNING.bloomStrength * this.bloomFade * (IS_MOBILE ? 0.6 : 1); // på telefon blir glöden större i förhållande till bilden, så den dras ner
     this.bloom.radius = TUNING.bloomRadius;
     this.bloom.threshold = TUNING.bloomThreshold;
@@ -1055,7 +1059,7 @@ export class Renderer {
     // explosioner, aldrig på mobil, och aldrig när kvaliteten sjunkit.
     this.focusOn(game.ship.theta, game.ship.y);
     const ca = this.trauma * this.trauma * TUNING.chroma * 0.03 + this.slow * 0.006;
-    this.finish.enabled = !IS_MOBILE && quality >= 0.5 && ca > 0.0004;
+    this.finish.enabled = !this.test.bloom && !IS_MOBILE && quality >= 0.5 && ca > 0.0004;
     this.finish.uniforms.uCA.value = ca;
     this.vignetteEl.style.opacity = String(Math.min(1, TUNING.vignette + this.slow * 0.6));
     this.composer.render();
