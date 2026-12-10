@@ -170,6 +170,7 @@ export class Renderer {
   /** Jägarmodellen (bana 2). Riktning, lutning och rullning delar fälten ovan: slagen blandas aldrig på en bana. */
   private hunters: THREE.InstancedMesh | null = null;
   private moons: THREE.InstancedMesh | null = null;
+  private tefat: THREE.InstancedMesh | null = null;
   private warships: THREE.InstancedMesh | null = null;
   /** Fasvändningen: tid kvar, och åt vilket håll jägaren ritas just nu. */
   private warp = new Float32Array(MAX_ENEMIES);
@@ -256,6 +257,7 @@ export class Renderer {
     this.loadTriangle();
     this.loadHunter();
     this.loadMoons();
+    this.loadTefat();
     this.loadWarship();
     this.loadBoss();
     this.makeBeam();
@@ -648,6 +650,33 @@ export class Renderer {
     (this.moons!.geometry.getAttribute('aGlow') as THREE.InstancedBufferAttribute).array[i] = glow + en.hitFlash * 8;
   }
 
+  /** Tefatet: en platt skiva som snurrar runt sin egen axel (vänd mot kameran) som en cirkelsågklinga, så att de röda ljusen bildar en ring. */
+  private loadTefat(): void {
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/tefat.glb', [Math.PI / 2, 0, 0]).then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) glowRed(m); // de röda ljusen glöder och tar bloom
+      geometry.setAttribute('aGlow', new THREE.InstancedBufferAttribute(new Float32Array(MAX_ENEMIES).fill(4.5), 1));
+      const mesh = new THREE.InstancedMesh(geometry, material, MAX_ENEMIES);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      hideLines(mesh);
+      this.scene.add(mesh);
+      this.tefat = mesh;
+    }).catch((e) => console.warn('Tefatmodellen gick inte att ladda', e));
+  }
+
+  private writeTefat(i: number, en: { theta: number; y: number; travel: number }): void {
+    const m = this.tefat!.instanceMatrix.array as Float32Array;
+    const k = 0.55 * 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // mindre än halvmånen
+    const s = Math.sin(en.theta), c = Math.cos(en.theta), ca = Math.cos(en.travel), sa = Math.sin(en.travel);
+    const X = [c, 0, -s], Y = [0, 1, 0], Z = [s, 0, c];
+    const o = i * 16;
+    for (let j = 0; j < 3; j++) { m[o + j] = (X[j] * ca + Y[j] * sa) * k; m[o + 4 + j] = (Y[j] * ca - X[j] * sa) * k; m[o + 8 + j] = Z[j] * k; }
+    m[o + 3] = m[o + 7] = m[o + 11] = 0;
+    m[o + 12] = RADIUS * s; m[o + 13] = en.y; m[o + 14] = RADIUS * c; m[o + 15] = 1;
+  }
+
   private loadHunter(): void {
     loadInstancedModel(import.meta.env.BASE_URL + 'models/jagare.glb', HUNTER_ROT).then(({ geometry, material }) => {
       const m = material as THREE.MeshStandardMaterial;
@@ -960,7 +989,7 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
-    let t = 0, h = 0, w = 0, mo = 0;
+    let t = 0, h = 0, w = 0, mo = 0, tf = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
@@ -968,6 +997,7 @@ export class Renderer {
       if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
+      if (en.kind === 'tefat') { if (this.tefat) this.writeTefat(tf++, en); continue; }
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       const saucer = this.ufos?.get(en.kind);
       if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
@@ -978,6 +1008,7 @@ export class Renderer {
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
     if (this.warships) { this.warships.count = w; this.warships.instanceMatrix.needsUpdate = true; }
     if (this.hunters) { this.hunters.count = h; this.hunters.instanceMatrix.needsUpdate = true; }
+    if (this.tefat) { this.tefat.count = tf; this.tefat.instanceMatrix.needsUpdate = true; }
     if (this.moons) { this.moons.count = mo; this.moons.instanceMatrix.needsUpdate = true; (this.moons.geometry.getAttribute('aGlow') as THREE.InstancedBufferAttribute).needsUpdate = true; }
     this.lasers.length = 0;
     this.balls.length = 0;

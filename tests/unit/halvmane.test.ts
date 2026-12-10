@@ -115,3 +115,50 @@ describe('halvmånerna sinsemellan', () => {
     expect(min).toBeGreaterThan(4); // halvmånen är ca 3 enheter bred, så de rör aldrig vid varandra
   });
 });
+
+describe('tefatet (bana 3)', () => {
+  const tefat = (g: Game) => g.enemies.filter((e) => e.alive && e.kind === 'tefat');
+  it('kommer i svärmar om 4–6 framifrån, högst sex samtidigt, och skjuter inte', () => {
+    const g = new Game(5, true);
+    g.startLevel(3);
+    let most = 0, first = 0;
+    const sizes = new Set<number>();
+    for (let i = 0; i < 60 * 60; i++) {
+      g.update(1 / 60, none, hooks);
+      const n = tefat(g).length;
+      if (n && !first) { first = n; for (const e of tefat(g)) expect(angleDiff(e.theta, g.ship.theta) * g.ship.facing).toBeGreaterThan(0); }
+      if (n) sizes.add(n);
+      most = Math.max(most, n);
+    }
+    expect(first).toBeGreaterThanOrEqual(4);
+    expect(first).toBeLessThanOrEqual(6);
+    expect(most).toBeLessThanOrEqual(6);
+    expect(log.filter((k) => k !== 'boll' && k !== 'ladda')).toEqual([]); // inga egna skott
+  });
+  it('dör av en träff', () => {
+    const g = new Game(5, true);
+    g.startLevel(3);
+    for (let i = 0; i < 60 * 8 && !tefat(g).length; i++) g.update(1 / 60, none, hooks);
+    const e = tefat(g)[0];
+    const b = g.bullets.find((x) => !x.alive)!; b.alive = true; b.theta = e.theta; b.y = e.y; b.velTheta = 0; b.velY = 0; b.life = 1;
+    g.update(1 / 600, none, hooks);
+    expect(e.alive).toBe(false);
+  });
+  it('flyger mot spelaren i sicksack och snurrar', () => {
+    const g = new Game(5, true);
+    g.startLevel(3);
+    for (let i = 0; i < 60 * 8 && !tefat(g).length; i++) g.update(1 / 60, none, hooks);
+    const e = tefat(g)[0];
+    const d0 = Math.abs(angleDiff(g.ship.theta, e.theta)) * RADIUS, spin0 = e.travel, ys: number[] = [];
+    for (let i = 0; i < 60; i++) { g.update(1 / 60, none, hooks); ys.push(e.y); }
+    expect(Math.abs(angleDiff(g.ship.theta, e.theta)) * RADIUS).toBeLessThan(d0 - 5);
+    expect(e.travel - spin0).toBeGreaterThan(15);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.5);
+  });
+  it('inga tefat när fiender är avstängda', () => {
+    const g = new Game(0, true);
+    g.startLevel(3);
+    for (let i = 0; i < 60 * 15; i++) g.update(1 / 60, none, hooks);
+    expect(tefat(g).length).toBe(0);
+  });
+});

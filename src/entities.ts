@@ -42,6 +42,11 @@ const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
 export const HUNTER_CHARGE = 1; // sekunder nosen lyser innan spjutskottet går
 const HUNTER_FLEE = 2.5; // så länge flyr jägaren minst innan den kan vända igen
 export const MOON_MAX = 2; // två i taget: en uppe och en nere
+export const TEFAT_MAX = 6; // högst så många samtidigt
+const TEFAT_SPEED = 13; // enheter/s mot spelaren
+const TEFAT_SPIN = 26; // rad/s runt egen axel
+const TEFAT_ENTER = 42; // så långt framför dig (utom bild) en svärm kommer in
+const TEFAT_GONE = 70; // så långt bakom dig försvinner de som flugit förbi
 const MOON_ENTER = 40; // så långt framför respektive bakom dig (utom bild) de kommer in
 const MOON_ARC = 0.7; // rad: hur långt bågen svänger åt vardera hållet
 const MOON_ARC_Y = 1.2; // bågens höjd (enheter)
@@ -256,7 +261,8 @@ export class Game {
     this.fleetPause = 8;
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
     this.moonPause = 2;
-    if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; });
+    this.tefatPause = 4;
+    if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; else if (i < MOON_MAX + TEFAT_MAX) e.kind = 'tefat'; });
     const n = this.boss.active || this.level === 3 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : MAX_ENEMIES);
     this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
@@ -286,7 +292,7 @@ export class Game {
   private killEnemy(e: Enemy, hooks: Hooks, byBomb = false): void {
     e.alive = false;
     hooks.enemyKilled(e, byBomb);
-    if (e.kind === 'halvmane') { if (!byBomb) this.dropCrystal(e); return; } // nya par kommer med nästa tur
+    if (e.kind === 'halvmane' || e.kind === 'tefat') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa tur
     if (e.kind === 'krigsskepp') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa formation
     if (this.boss.active) return; // under bosskampen kommer inga nya fiender
     if (!byBomb) this.dropCrystal(e); // bomben är en räddning, inte ett sätt att fylla mätaren
@@ -550,10 +556,12 @@ export class Game {
     if (this.level === 2 && ship.alive) { this.sendHunter(dt); this.sendFleet(dt); }
     if (this.level === 3 && ship.alive) this.sendMoons(dt);
     if (this.level === 3) this.runMoons(dt, hooks);
+    if (this.level === 3 && ship.alive) this.sendTefat(dt);
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (e.kind === 'jagare') { this.updateHunter(e, dt, hooks); continue; }
       if (e.kind === 'halvmane') { this.updateMoon(e, dt); continue; }
+      if (e.kind === 'tefat') { this.updateTefat(e, dt); continue; }
       if (e.kind === 'krigsskepp') { this.updateWarship(e, dt); continue; }
       let wantTheta: number;
       let wantY: number;
@@ -733,6 +741,43 @@ export class Game {
     e.facing = e.dir;
   }
 
+  private tefatPause = 0;
+
+  /** Tefaten (bana 3) kommer i svärmar om 4–6 framifrån. Nästa svärm kommer först när den förra är borta, så högst sex finns samtidigt. */
+  private sendTefat(dt: number): void {
+    if (this.targetEnemies <= 0) return;
+    const pool = this.enemies.slice(MOON_MAX, MOON_MAX + TEFAT_MAX);
+    if (pool.some((e) => e.alive)) return;
+    this.tefatPause -= dt;
+    if (this.tefatPause > 0) return;
+    this.tefatPause = 3 + Math.random() * 2;
+    const ship = this.ship, n = 4 + Math.floor(Math.random() * 3);
+    pool.slice(0, n).forEach((e, i) => {
+      e.kind = 'tefat'; e.alive = true; e.waiting = false; e.guard = null; e.dodgeTime = 0; e.charge = 0; e.hitFlash = 0;
+      e.dir = ship.facing === 1 ? -1 : 1; // mot dig
+      e.theta = wrapAngle(ship.theta + (ship.facing * (TEFAT_ENTER + i * 3.2 + Math.random() * 2)) / RADIUS);
+      e.y = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + (Math.random() - 0.5) * 9));
+      e.phase = Math.random() * 6.28; e.travel = Math.random() * 6.28; // sicksackens läge och snurrans vinkel
+      e.speedMul = 0.9 + Math.random() * 0.2;
+      e.velTheta = (e.dir * TEFAT_SPEED * e.speedMul) / RADIUS; e.velY = 0; e.facing = e.dir;
+    });
+  }
+
+  /** Flyger i sicksack mot spelaren för att ramma (skjuter inte), och snurrar. De som flugit förbi försvinner långt bakom. */
+  private updateTefat(e: Enemy, dt: number): void {
+    const ship = this.ship;
+    e.travel += TEFAT_SPIN * dt;
+    e.phase += 3 * dt;
+    const ahead = angleDiff(ship.theta, e.theta) * e.dir * RADIUS; // hur långt kvar till dig (negativt = förbi)
+    const closing = Math.min(1, Math.max(0.15, ahead / 22)); // sicksacken smalnar av och siktar in sig på din höjd när de närmar sig
+    const wantY = ahead > 0 ? ship.y + Math.sin(e.phase) * 5 * closing : e.y; // förbi dig: håller höjden
+    e.velTheta = approach(e.velTheta, (e.dir * TEFAT_SPEED * e.speedMul) / RADIUS, 4, dt);
+    e.velY = approach(e.velY, 3 * (wantY - e.y), 5, dt);
+    e.theta = wrapAngle(e.theta + e.velTheta * dt);
+    e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
+    if (ahead < -TEFAT_GONE) e.alive = false;
+  }
+
   private moonPause = 0;
   private moonSpin: 1 | -1 = 1;
 
@@ -883,7 +928,7 @@ export class Game {
       if (!c.alive || guards >= 3) continue;
       let best: Enemy | null = null, bestD = 25;
       for (const e of this.enemies) {
-        if (!e.alive || e.guard || e.kind === 'jagare' || e.kind === 'krigsskepp' || e.kind === 'halvmane' || TRIANGLE_KINDS.includes(e.kind)) continue;
+        if (!e.alive || e.guard || e.kind === 'jagare' || e.kind === 'krigsskepp' || e.kind === 'halvmane' || e.kind === 'tefat' || TRIANGLE_KINDS.includes(e.kind)) continue;
         const d = Math.hypot(angleDiff(c.theta, e.theta) * RADIUS, c.y - e.y);
         if (d < bestD) { best = e; bestD = d; }
       }
