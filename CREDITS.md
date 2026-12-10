@@ -8,6 +8,7 @@
 - Musik: "The Final Frontier", x-cool41205, Pixabay (`public/musik/the-final-frontier.mp3`)
 - Klippmodell: Meshy AI, CC BY 4.0 (`public/models/klippa.glb`)
 - Musik bana 2: "The Final Frontier" (ökenremix), efter x-cool41205, Pixabay (`public/musik/The Final Frontier - Oken remix v3.mp3`)
+- Musik bana 3: "Psytrance The Sun Gate" av OpenMindAudio, Pixabay (Pixabay Content License), redigerad (`public/musik/bana3.mp3`)
 - Fiendemodell jägare: Meshy AI, CC BY 4.0 (`public/models/jagare.glb`)
 - Fiendemodell krigsskepp: Meshy AI (`public/models/krigsskepp.glb`)
 - Isbergsmodell bana 3: Meshy AI (`public/models/isberg.glb`)
