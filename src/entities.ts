@@ -51,6 +51,8 @@ const MOON_ARC = 0.7; // rad: hur långt bågen svänger åt vardera hållet
 const MOON_ARC_Y = 1.2; // bågens höjd (enheter)
 const MOON_SEP = 8; // så nära varandra (enheter) får två halvmånar aldrig komma
 const MOON_SPIN = 0.5; // rad/s längs bågen
+const MOON_TURN = 1.2; // per sekund: så fort halvmånen byter sida när du vänder dig (2 = hela vägen runt)
+const MOON_DUCK = 5; // enheter: så långt den håller sig undan i höjdled medan den sveper förbi dig
 const MOON_LANES = [0.86, 0.14]; // uppe och nere i cylindern (andel av höjdspannet)
 const HUNTER_ENTER = 45; // så långt framför dig (utom bild) kommer jägaren in
 const HUNTER_RANGE = 34; // inom så här långt kan den skjuta (ungefär synfältet)
@@ -780,7 +782,7 @@ export class Game {
   private moonPause = 0;
   private moonSpin: 1 | -1 = 1;
 
-  /** Halvmånerna kommer i par: en framifrån och en bakifrån, och högst fyra finns samtidigt. */
+  /** Halvmånerna kommer i par framifrån, högst två samtidigt. */
   private sendMoons(dt: number): void {
     if (this.targetEnemies <= 0) return;
     const pool = this.enemies.slice(0, MOON_MAX);
@@ -795,7 +797,7 @@ export class Game {
       e.hp = TUNING.moonHp; e.hitFlash = 0; e.charge = 0; e.flee = 0; e.fired = false;
       e.dir = spin;
       e.phase = i * 2.1 + Math.random(); // olika läge längs bågen
-      e.orbit = ship.facing; // alla kommer framifrån och håller sig på den sidan
+      e.orbit = ship.facing; // alla kommer framifrån och följer med till din nya framsida när du vänder dig
       e.theta = wrapAngle(ship.theta + (ship.facing * (MOON_ENTER + i * 9)) / RADIUS); // inte på samma ställe
       e.y = this.moonLane(i); e.velTheta = 0; e.velY = 0; e.facing = e.dir;
     });
@@ -810,10 +812,14 @@ export class Game {
     e.hitFlash = Math.max(0, e.hitFlash - dt);
     if (!ship.alive) e.charge = 0;
     e.phase += MOON_SPIN * (e.charge > 0 ? 0.15 : 1) * dt;
+    // vänder du dig sveper den mjukt runt till din nya framsida, så att den aldrig blir kvar bakom dig
+    e.orbit += Math.max(-MOON_TURN * dt, Math.min(MOON_TURN * dt, ship.facing - e.orbit));
     // en båge framför dig: aldrig närmare i sidled än avståndet i panelen
     const arc = MOON_ARC * Math.sin(e.phase), tx = e.orbit * (TUNING.moonDistance / Math.cos(MOON_ARC)) * Math.cos(arc), ty = MOON_ARC_Y * Math.sin(e.phase * 1.3);
     const targetTheta = wrapAngle(ship.theta + tx / RADIUS);
-    const targetY = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, this.moonLane(this.enemies.indexOf(e)) + ty));
+    const lane = this.moonLane(this.enemies.indexOf(e)) + ty;
+    const duck = (1 - Math.abs(e.orbit)) * MOON_DUCK * (lane >= ship.y ? 1 : -1); // under svepet: håll undan i höjdled så den inte flyger in i dig
+    const targetY = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, lane + duck));
     let wantTheta = 2.5 * angleDiff(targetTheta, e.theta) + ship.velTheta, wantY = 2.5 * (targetY - e.y);
     for (const o of this.enemies) { // de går aldrig in i varandra: de som kommer för nära knuffas isär
       if (o === e || !o.alive || o.kind !== 'halvmane') continue;
