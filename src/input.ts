@@ -117,6 +117,7 @@ export function pollInput(): PadPress {
   prevPad = pad;
   if (pad.bomb && !was.bomb) input.bomb = true;
   if (pad.dodge && !was.dodge) input.dodge = true;
+  input.dodgeHeld = down(['ShiftLeft', 'ShiftRight']) || pad.dodge; // hålls väja-knappen in (skepp 2 laddar railgun så länge)
   const kx = (down(['KeyD', 'ArrowRight']) ? 1 : 0) - (down(['KeyA', 'ArrowLeft']) ? 1 : 0);
   const ky = (down(['KeyW', 'ArrowUp']) ? 1 : 0) - (down(['KeyS', 'ArrowDown']) ? 1 : 0);
   input.moveX = Math.max(-1, Math.min(1, kx + stickX + pad.moveX));

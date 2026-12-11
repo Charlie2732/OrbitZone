@@ -72,8 +72,8 @@ export class JetFlames {
   private speed = 0;
   private tail = new THREE.Color();
 
-  /** `length` = planets längd i modellens egna mått. Utblåsen är uppmätta på klinga.glb. */
-  constructor(private length: number) {
+  /** `length` = planets längd i modellens egna mått. `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på klinga.glb). */
+  constructor(private length: number, private side = 0.147) {
     const tube = new THREE.CylinderGeometry(1, 1, 1, 24, 48, true);
     const disc = new THREE.PlaneGeometry(1, 1);
     for (const side of [1, -1]) {
@@ -100,7 +100,7 @@ export class JetFlames {
   }
 
   private add(mesh: THREE.Mesh, x: number, side: number): void {
-    mesh.position.set(x * this.length, 0, side * 0.147 * this.length);
+    mesh.position.set(x * this.length, 0, side * this.side * this.length);
     mesh.frustumCulled = false; // formen byggs i shadern
     this.group.add(mesh);
   }

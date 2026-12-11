@@ -63,6 +63,11 @@ export interface Tuning {
   moonShots: number; // antal skott per solfjäder
   tefatSpeed: number; // tefatets fart mot spelaren (enheter/s)
   level3Pause: number; // bana 3: pausen mellan stegen i turordningen (s)
+  railCharge: number; // skepp 2: railgunens laddtid (s)
+  railDamage: number; // skepp 2: strålens skada, i vanliga skott (halvmånen tål 3, bossen räknar likadant)
+  railCount: number; // skepp 2: antal railgunskott när banan börjar (som bomberna)
+  shockRadius: number; // skepp 2: chockvågens radie (enheter)
+  shockCooldown: number; // skepp 2: vila mellan chockvågorna (s)
   desertLines: number; // styrkan på cylinderns streck i öknen (1 = som i staden)
   stormStrength: number; // sandstormens täthet på bana 2 (0 = ingen storm)
   stormEvery: number; // sekunder från en sandstorm till nästa
@@ -153,6 +158,11 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'moonShots', group: 'Halvmåne (bana 3)', label: 'Antal skott per solfjäder', min: 1, max: 9, step: 1, value: 3 },
   { key: 'tefatSpeed', group: 'Tefat (bana 3)', label: 'Fart (enh/s)', min: 3, max: 30, step: 0.5, value: 10 },
   { key: 'level3Pause', group: 'Turordning (bana 3)', label: 'Paus mellan stegen (s)', min: 0, max: 15, step: 0.5, value: 3 },
+  { key: 'railCharge', group: 'Skepp 2', label: 'Railgun: laddtid (s)', min: 0.1, max: 4, step: 0.1, value: 0.6 },
+  { key: 'railDamage', group: 'Skepp 2', label: 'Railgun: skada (skott)', min: 1, max: 30, step: 1, value: 5 },
+  { key: 'railCount', group: 'Skepp 2', label: 'Railgun: antal', min: 0, max: 9, step: 1, value: 2 },
+  { key: 'shockRadius', group: 'Skepp 2', label: 'Chockvåg: radie', min: 3, max: 25, step: 0.5, value: 10 },
+  { key: 'shockCooldown', group: 'Skepp 2', label: 'Chockvåg: cooldown (s)', min: 1, max: 30, step: 0.5, value: 10 },
   { key: 'moonHp', group: 'Halvmåne (bana 3)', label: 'Träffar de tål', min: 1, max: 10, step: 1, value: 3 },
   { key: 'moonBulletSpeed', group: 'Halvmåne (bana 3)', label: 'Skottfart (enh/s)', min: 2, max: 60, step: 0.5, value: 6.5 },
   { key: 'hunterBeamSpeed', group: 'Jägare (bana 2)', label: 'Strålens fart (enh/s)', min: 30, max: 150, step: 5, value: 75 },

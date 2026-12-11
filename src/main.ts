@@ -23,9 +23,10 @@ const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bi
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
+if (params.shipModel === 'skepp2') { game.skepp2 = true; game.rail.left = Math.max(0, Math.round(TUNING.railCount)); } // ?skepp=2: railgun på Shift/LT
 if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
 if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
-const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship);
+const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, params.shipModel);
 
 const particles = new Particles();
 function goToLevel(level: number): void {

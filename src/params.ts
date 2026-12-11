@@ -1,8 +1,9 @@
 // Testparametrar från adressen. Ogiltiga värden ignoreras (standardvärde används).
 
 import { DEFAULT_SHIP, type ShipId } from './ships';
+import type { ShipModelId } from './shipmodel';
 
-export interface TestParams { enemies: number; invincible: boolean; debug: boolean; ship: ShipId; boss: boolean; level: number }
+export interface TestParams { enemies: number; invincible: boolean; debug: boolean; ship: ShipId; boss: boolean; level: number; shipModel: ShipModelId }
 
 export const DEFAULT_ENEMIES = 11; // lagom för en stor bana: smarta fiender, så hellre färre än så att det blir trångt
 export const MAX_ENEMIES = 500;
@@ -17,5 +18,5 @@ export function parseParams(search: string): TestParams {
   }
   const s = q.get('skepp');
   const ship: ShipId = s === 'pil' || s === 'klinga' || s === 'vinge' ? s : DEFAULT_SHIP;
-  return { enemies, invincible: q.has('ododlig'), debug: q.has('debug'), ship, boss: [...q.keys()].some((k) => k.startsWith('boss')), level: q.get('bana')?.startsWith('2') ? 2 : q.get('bana')?.startsWith('3') ? 3 : 1 };
+  return { enemies, invincible: q.has('ododlig'), debug: q.has('debug'), ship, boss: [...q.keys()].some((k) => k.startsWith('boss')), level: q.get('bana')?.startsWith('2') ? 2 : q.get('bana')?.startsWith('3') ? 3 : 1, shipModel: s === '2' ? 'skepp2' : 'klinga' }; // ?skepp=2: testskeppet skepp2.glb
 }

@@ -9,7 +9,7 @@ import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, typ
 import { Boss, bossShape, setScorpion, SINK_TIME, BURROW_EVERY, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
-export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean; dodge?: boolean }
+export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean; dodge?: boolean; dodgeHeld?: boolean }
 
 export const MAX_ENEMIES = 500;
 const MAX_BULLETS = 128;
@@ -28,6 +28,12 @@ export const BOMBS = 2; // så många bomber har du när banan börjar
 const MAX_BOMBS = 3;
 export const BOMB_TIME = 0.6; // så länge tar chockvågen att nå ut
 const BOMB_BOSS = 0.1; // andel av bossens liv som en bomb tar
+export const RAIL_RANGE = 45; // skepp 2: så långt fram strålen når (lite längre än synfältet)
+export const RAIL_SHOW = 0.4; // sekunder strålen syns
+const RAIL_MIN_POWER = 0.25; // ett kort tryck ger en svag stråle
+const RAIL_HALF = 0.6; // strålens halva höjd för träff (plus fiendens egen storlek)
+export const SHOCK_TIME = 0.45; // sekunder chockvågen växer
+const SHOCK_PUSH = 28; // enheter/s som vågen knuffar fienderna utåt
 export const FILL_GOAL = 500; // så många kristallpoäng fyller mätaren en gång
 export const FILLS_TO_BOSS = 2; // 1:a fyllningen: trippelskott en stund (bana 1). 2:a: bossen kommer
 const SPREAD_VY = 7; // trippelskottets sidoskott: fart uppåt och nedåt
@@ -223,6 +229,12 @@ export class Game {
   endlessBombs = false; // ?bomber: bomberna tar aldrig slut, bara för test
   /** Bombens chockvåg: var den startade och hur länge den vuxit. */
   wave = { active: false, t: 0, theta: 0, y: 0, hitBoss: false };
+  /** Skepp 2 (?skepp=2): bomben som Klinga, och railgun på väja-knappen (Shift/LT) i stället för roll och slow motion. */
+  skepp2 = false;
+  /** Railgun: laddning (s), om knappen hålls in, och strålen som syns (fireT = sekunder sedan skottet, -1 = ingen). */
+  rail = { charge: 0, charging: false, fireT: -1, theta: 0, y: 0, dir: 1 as 1 | -1, power: 1, left: 0 };
+  /** Chockvågen: om den växer, hur länge, var den är och vilan (cooldown) tills nästa. Har ingen knapp just nu (väntar på beslut). */
+  pulse = { active: false, t: 0, theta: 0, y: 0, rest: 0 };
 
   constructor(public targetEnemies: number, public invincible: boolean, public shipDef: ShipDef = getShip(DEFAULT_SHIP)) {
     for (let i = 0; i < MAX_ENEMIES; i++) {
@@ -244,7 +256,7 @@ export class Game {
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
     this.level = level;
-    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.triple = 0; this.bombs = BOMBS; this.crystalPoints = 0; this.bossDone = false;
+    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.triple = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
     for (const c of this.crystals) c.alive = false;
     this.reset();
@@ -259,6 +271,7 @@ export class Game {
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
+    this.rail.charging = false; this.rail.charge = 0; this.rail.fireT = -1; this.pulse.active = false; this.pulse.rest = 0;
     this.hunterPause = 2;
     this.fleetPause = 8;
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
@@ -465,6 +478,7 @@ export class Game {
         if (this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
           this.fills++;
           this.bombs = Math.min(MAX_BOMBS, this.bombs + 1);
+          this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
           if (this.fills === (this.level === 1 ? 1 : 2)) this.triple = TUNING.tripleTime; // bana 2: först efter andra rundan
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
@@ -500,6 +514,70 @@ export class Game {
     hooks.bomb?.(s);
   }
 
+  /** Railgun (skepp 2): håll in Shift/LT för att ladda, släpp för att skjuta. Ju längre laddning (upp till laddtiden), desto kraftigare stråle. */
+  private runRail(dt: number, input: Input, hooks: Hooks): void {
+    const r = this.rail, s = this.ship;
+    if (r.fireT >= 0) { r.fireT += dt; if (r.fireT > RAIL_SHOW) r.fireT = -1; }
+    const press = !!input.dodge;
+    input.dodge = false; // ingen roll på skepp 2
+    if (!s.alive || this.state !== 'play') { r.charging = false; r.charge = 0; return; }
+    if (press && !r.charging && r.left > 0) { r.charging = true; r.charge = 0; }
+    if (!r.charging) return;
+    if (input.dodgeHeld) { r.charge = Math.min(TUNING.railCharge, r.charge + dt); return; }
+    r.charging = false; // släppt: skjuter alltid, med kraft efter hur länge den laddat (minst en fjärdedel)
+    this.fireRail(hooks, Math.max(RAIL_MIN_POWER, Math.min(1, r.charge / Math.max(0.01, TUNING.railCharge))));
+    r.charge = 0;
+  }
+
+  /** Strålen går rakt fram från nosen och träffar allt i raden på en gång, genom alla fiender. */
+  private fireRail(hooks: Hooks, power: number): void {
+    const s = this.ship, r = this.rail;
+    if (!this.endlessBombs) r.left--;
+    const m = nose(this.shipDef, TUNING.shipScale);
+    r.theta = wrapAngle(s.theta + (s.facing * m.dx * modelUnit()) / RADIUS);
+    r.y = s.y + m.dy * modelUnit();
+    r.dir = s.facing; r.fireT = 0; r.power = power;
+    const sc = TUNING.modelScale, dmg = Math.max(1, Math.round(TUNING.railDamage * power));
+    const inLine = (theta: number, y: number, reach: number) => {
+      const ahead = angleDiff(theta, r.theta) * r.dir * RADIUS;
+      return ahead > -1 && ahead < RAIL_RANGE && Math.abs(y - r.y) < reach;
+    };
+    for (const e of this.enemies) {
+      if (!e.alive || e.waiting || !inLine(e.theta, e.y, (ENEMY_DEFS[e.kind].radius * enemyHit() + RAIL_HALF) * sc)) continue;
+      if (e.kind === 'halvmane' && (e.hp -= dmg) > 0) { e.hitFlash = 0.25; continue; }
+      this.killEnemy(e, hooks, true); // som bomben: en räddning, inga kristaller
+    }
+    if (this.boss.active && inLine(this.boss.theta, this.boss.y, bossShape().ry + RAIL_HALF)) this.damageBoss(dmg, true, hooks);
+  }
+
+  /** Chockvågen (skepp 2): en grön puls runt skeppet. Vilan räknas från att den skickas. */
+  usePulse(): void { // ingen knapp just nu: väntar på beslut om var chockvågen ska sitta
+    const p = this.pulse, s = this.ship;
+    if (!s.alive || this.state !== 'play' || p.rest > 0) return;
+    p.active = true; p.t = 0; p.theta = s.theta; p.y = s.y; p.rest = TUNING.shockCooldown;
+  }
+
+  /** Vågen följer skeppet och växer: fiendeskott innanför slocknar, fiender innanför knuffas utåt. */
+  private updatePulse(dt: number): void {
+    const p = this.pulse, s = this.ship;
+    if (p.rest > 0) p.rest = Math.max(0, p.rest - dt);
+    if (!p.active) return;
+    p.t += dt; p.theta = s.theta; p.y = s.y;
+    const radius = TUNING.shockRadius * Math.min(1, p.t / SHOCK_TIME);
+    const off = (theta: number, y: number) => ({ dx: angleDiff(theta, p.theta) * RADIUS, dy: y - p.y });
+    for (const b of this.enemyBullets) { if (!b.alive) continue; const o = off(b.theta, b.y); if (Math.hypot(o.dx, o.dy) < radius) b.alive = false; }
+    for (const e of this.enemies) {
+      if (!e.alive || e.waiting) continue;
+      const o = off(e.theta, e.y), d = Math.hypot(o.dx, o.dy);
+      if (d >= radius) continue;
+      const nx = d > 0.01 ? o.dx / d : s.facing, ny = d > 0.01 ? o.dy / d : 0;
+      e.theta = wrapAngle(e.theta + (nx * SHOCK_PUSH * dt) / RADIUS);
+      e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + ny * SHOCK_PUSH * dt));
+      e.velTheta = (nx * SHOCK_PUSH * 0.5) / RADIUS; e.velY = ny * SHOCK_PUSH * 0.5; // farten utåt ebbar ut av sig själv
+    }
+    if (p.t >= SHOCK_TIME) p.active = false;
+  }
+
   /** Allt vågen sveper över försvinner: fiender sprängs, deras skott slocknar, bossen tar lite skada. */
   private updateWave(dt: number, hooks: Hooks): void {
     const w = this.wave;
@@ -517,7 +595,8 @@ export class Game {
   }
 
   update(dt: number, input: Input, hooks: Hooks): void {
-    if (input.bomb) { input.bomb = false; this.useBomb(hooks); }
+    if (this.skepp2) this.runRail(dt, input, hooks); // skepp 2: Shift/LT laddar railgun (ingen roll, ingen slow motion)
+    if (input.bomb) { input.bomb = false; this.useBomb(hooks); } // bomben: samma på båda skeppen
     this.time += dt;
     const ship = this.ship;
     if (ship.alive && ship.shield > 0) ship.shield -= dt;
@@ -664,6 +743,7 @@ export class Game {
       }
     }
     this.updateWave(dt, hooks);
+    this.updatePulse(dt);
     this.updateCrystals(dt, hooks);
     this.collide(hooks);
   }

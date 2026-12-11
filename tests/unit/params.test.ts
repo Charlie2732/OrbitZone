@@ -3,10 +3,10 @@ import { parseParams, DEFAULT_ENEMIES } from '../../src/params';
 
 describe('URL-parametrar', () => {
   it('standardvärden när inget anges', () => {
-    expect(parseParams('')).toEqual({ enemies: DEFAULT_ENEMIES, invincible: false, debug: false, ship: 'pil', boss: false, level: 1 });
+    expect(parseParams('')).toEqual({ enemies: DEFAULT_ENEMIES, invincible: false, debug: false, ship: 'pil', boss: false, level: 1, shipModel: 'klinga' });
   });
   it('läser fiender, ododlig och debug', () => {
-    expect(parseParams('?debug&fiender=50&ododlig')).toEqual({ enemies: 50, invincible: true, debug: true, ship: 'pil', boss: false, level: 1 });
+    expect(parseParams('?debug&fiender=50&ododlig')).toEqual({ enemies: 50, invincible: true, debug: true, ship: 'pil', boss: false, level: 1, shipModel: 'klinga' });
     expect(parseParams('?fiender=0').enemies).toBe(0);
     expect(parseParams('?fiender=500').enemies).toBe(500);
   });
@@ -22,6 +22,9 @@ describe('?skepp', () => {
     expect(parseParams('?skepp=klinga').ship).toBe('klinga');
     expect(parseParams('?skepp=pil').ship).toBe('pil');
     expect(parseParams('?skepp=vinge').ship).toBe('vinge');
+    expect(parseParams('?skepp=2').shipModel).toBe('skepp2'); // testskeppet: bara utseendet
+    expect(parseParams('?skepp=2').ship).toBe('pil'); // samma rörelse, vapen och storlek som Klinga
+    expect(parseParams('').shipModel).toBe('klinga');
     for (const bad of ['hammare', 'tvilling', 'x', '']) expect(parseParams('?skepp=' + bad).ship).toBe('pil');
   });
 });

@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loadShipModel, loadInstancedModel } from './shipmodel';
+import { loadShipModel, loadInstancedModel, SHIP_MODELS, type ShipModelId } from './shipmodel';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -22,6 +22,7 @@ import { makeShieldMesh } from './shield';
 import { makeShockwave } from './shockwave';
 import { makeDesert, type Desert } from './desert';
 import { makeIce, type IceWorld } from './ice';
+import { makeRailBeam, makePulseRing } from './skepp2fx';
 import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
@@ -124,6 +125,20 @@ function glowVeins(m: THREE.MeshStandardMaterial): void {
   m.customProgramCacheKey = () => 'hunter';
 }
 
+/** Spelarskeppet skepp2: de gröna neonlinjerna i texturen glöder (så att bloom tar dem). Medan railgunen laddar lyser hela planet upp. */
+function glowNeon(m: THREE.MeshStandardMaterial, boost: { value: number }, charge: { value: number }): void {
+  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uNeon = boost; // 1 = vanligt, högre medan railgunen laddar
+    shader.uniforms.uCharge = charge; // 0 = vanligt, upp mot 1 när railgunen är fulladdad: hela skrovet lyser upp
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNeon, uCharge;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float neon = smoothstep(0.015, 0.16, emissiveColor.g - max(emissiveColor.r, emissiveColor.b));
+      totalEmissiveRadiance = neon * (emissiveColor.g * 11.0 + 1.2) * vec3(0.22, 1.0, 0.08) * uNeon
+        + (emissiveColor.rgb * 0.9 + vec3(0.06, 0.42, 0.12)) * uCharge; // laddningen: hela planet lyser upp, med grön ton`);
+  };
+  m.customProgramCacheKey = () => 'neon';
+}
+
 /** Halvmånens röda kula och röda linjer glöder (de röda bildpunkterna i texturen); aGlow styr styrkan per skepp: laddning och träffblänk. */
 function glowRed(m: THREE.MeshStandardMaterial): void {
   m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1; m.metalness = Math.min(m.metalness, 0.4);
@@ -212,7 +227,7 @@ export class Renderer {
   /** Bossens skottring, ritad som glödande puffar som växer med tiden. */
   private balls: { theta: number; y: number; age: number; velTheta: number; velY: number }[] = [];
 
-  constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef) {
+  constructor(canvas: HTMLCanvasElement, private shipDef: ShipDef, private shipModel: ShipModelId = 'klinga') {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     Object.assign(this.vignetteEl.style, {
       position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '1',
@@ -253,6 +268,7 @@ export class Renderer {
     this.updateLook();
     this.writeTrack();
     this.loadShip();
+    if (this.shipModel === 'skepp2') { this.railFx = makeRailBeam(); this.pulseFx = makePulseRing(); this.scene.add(this.railFx.mesh, this.pulseFx.mesh); } // skepp 2:s stråle och chockvåg
     this.loadUfo();
     this.loadTriangle();
     this.loadHunter();
@@ -425,11 +441,13 @@ export class Renderer {
   private loadShip(): void {
     this.shipMeshUnit = modelUnit();
     const length = this.shipDef.length * this.shipMeshUnit; // samma längd som voxelskeppet
-    loadShipModel(import.meta.env.BASE_URL + 'models/klinga.glb', length).then((g) => {
+    const def = SHIP_MODELS[this.shipModel];
+    loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length).then((g) => {
       g.matrixAutoUpdate = false;
+      if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
       hideLines(g); // före motorlågorna, som är genomskinliga
       this.shipMesh = g;
-      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit);
+      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide);
       g.add(this.jets.group);
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
@@ -882,6 +900,10 @@ export class Renderer {
   private rings: ReturnType<typeof makeRing>[] = [];
   private desert: Desert | null = null;
   private ice: IceWorld | null = null;
+  private neonBoost = { value: 1 }; // skepp 2: neonlinjerna lyser starkare medan railgunen laddar
+  private chargeGlow = { value: 0 }; // skepp 2: hela planet lyser upp grönt medan railgunen laddar
+  private railFx: ReturnType<typeof makeRailBeam> | null = null;
+  private pulseFx: ReturnType<typeof makePulseRing> | null = null;
   private ringFull: THREE.TorusGeometry[] = []; // ringarnas vanliga rör, sparas när bana 3 byter till tunnare
   private sandstorm = makeStorm(IS_MOBILE ? 3 : 4);
   private stormTime = 0;
@@ -1032,6 +1054,14 @@ export class Renderer {
     this.sand.update(game.boss, game.level, this.time);
     if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);
     if (this.ice && game.level === 3) this.ice.update(this.time, this.camTheta, this.camera.position);
+    if (this.railFx && this.pulseFx) {
+      const rail = game.rail, full = rail.charging && rail.charge >= TUNING.railCharge;
+      const k = rail.charging ? Math.min(1, rail.charge / Math.max(0.01, TUNING.railCharge)) : 0, beat = full ? 0.25 * Math.sin(this.time * 22) : 0; // pulserar när den är fulladdad
+      this.neonBoost.value = 1 + 2.5 * k + (full ? 0.6 * Math.sin(this.time * 22) : 0);
+      this.chargeGlow.value = k > 0 ? k * (1.1 + beat) : 0;
+      this.railFx.update(rail, this.time);
+      this.pulseFx.update(game.pulse, TUNING.shockRadius);
+    }
     this.updateStorm(dt, game);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
