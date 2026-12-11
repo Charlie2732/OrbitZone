@@ -9,6 +9,8 @@ const hooks: Hooks = { shot() {}, enemyShot(k) { log.push(k); }, enemyKilled() {
 beforeEach(() => { resetTuning(); log.length = 0; });
 const run = (g: Game, s: number) => { for (let i = 0; i < s * 60; i++) g.update(1 / 60, none, hooks); };
 const alive = (g: Game) => g.enemies.filter((e) => e.alive && e.kind === 'halvmane');
+// halvmånarna kommer först efter två tefatsvärmar och jägaren i bana 3:s turordning, så testerna väntar tills de är framme
+const untilMoons = (g: Game, n = 1) => { for (let i = 0; i < 60 * 180 && alive(g).length < n; i++) g.update(1 / 60, none, hooks); };
 
 describe('halvmånen (bana 3)', () => {
   it('finns bara på bana 3 och kommer två i taget, båda framifrån, en uppe och en nere', () => {
@@ -16,9 +18,8 @@ describe('halvmånen (bana 3)', () => {
     run(g, 1);
     expect(alive(g).length).toBe(0);
     g.startLevel(3);
-    let first = 0;
-    for (let i = 0; i < 60 * 6 && !first; i++) { g.update(1 / 60, none, hooks); first = alive(g).length; }
-    expect(first).toBe(2);
+    untilMoons(g);
+    expect(alive(g).length).toBe(2);
     for (const e of alive(g)) expect(angleDiff(e.theta, g.ship.theta) * g.ship.facing).toBeGreaterThan(0); // framför
     const ys = alive(g).map((e) => e.y).sort((a, b) => a - b);
     expect(ys[1] - ys[0]).toBeGreaterThan(6);
@@ -43,7 +44,7 @@ describe('halvmånen (bana 3)', () => {
   it('tål tre träffar', () => {
     const g = new Game(5, true);
     g.startLevel(3);
-    for (let i = 0; i < 60 * 6 && !alive(g).length; i++) g.update(1 / 60, none, hooks);
+    untilMoons(g);
     const e = alive(g)[0];
     expect(e.hp).toBe(TUNING.moonHp);
     expect(TUNING.moonHp).toBe(3);
@@ -58,6 +59,7 @@ describe('halvmånen (bana 3)', () => {
   it('skjuter en åt gången, uppe och sedan nere, med pausen emellan, och bara den som är näst på tur laddar', () => {
     const g = new Game(5, true);
     g.startLevel(3);
+    untilMoons(g);
     let t = 0, spawned = -1;
     const times: number[] = [], ys: number[] = [];
     for (let i = 0; i < 60 * 14 && times.length < 4; i++) {
@@ -84,7 +86,7 @@ describe('halvmånen (bana 3)', () => {
   it('hoppar över en som dött i turordningen', () => {
     const g = new Game(5, true);
     g.startLevel(3);
-    for (let i = 0; i < 60 * 6 && alive(g).length < 2; i++) g.update(1 / 60, none, hooks);
+    untilMoons(g, 2);
     g.enemies[0].alive = false; // den översta dör
     let first = 0;
     for (let i = 0; i < 60 * 8 && !first; i++) {
@@ -99,6 +101,25 @@ describe('halvmånen (bana 3)', () => {
     g.startLevel(3);
     run(g, 10);
     expect(alive(g).length).toBe(0);
+  });
+});
+
+describe('turordningen (bana 3)', () => {
+  it('tefat, tefat, jägaren och sist halvmånarna: en sort i taget', () => {
+    const g = new Game(5, true);
+    g.startLevel(3);
+    const order: string[] = [];
+    let swarm = false, hunter = false;
+    for (let i = 0; i < 60 * 180 && !order.includes('halvmane'); i++) {
+      g.update(1 / 60, none, hooks);
+      const t = g.enemies.some((e) => e.alive && e.kind === 'tefat'), h = g.enemies.some((e) => e.alive && e.kind === 'jagare' && !e.waiting);
+      if (t && !swarm) order.push('tefat');
+      if (h && !hunter) order.push('jagare');
+      if (alive(g).length) order.push('halvmane');
+      if (h) expect(t).toBe(false); // jägaren kommer aldrig samtidigt som en svärm
+      swarm = t; hunter = h;
+    }
+    expect(order).toEqual(['tefat', 'tefat', 'jagare', 'halvmane']);
   });
 });
 
@@ -133,7 +154,7 @@ describe('tefatet (bana 3)', () => {
     expect(first).toBeGreaterThanOrEqual(4);
     expect(first).toBeLessThanOrEqual(6);
     expect(most).toBeLessThanOrEqual(6);
-    expect(log.filter((k) => k !== 'boll' && k !== 'ladda')).toEqual([]); // inga egna skott
+    expect(log.filter((k) => k !== 'boll' && k !== 'ladda' && k !== 'spjut')).toEqual([]); // inga egna skott (boll = halvmånen, spjut = jägaren)
   });
   it('dör av en träff', () => {
     const g = new Game(5, true);

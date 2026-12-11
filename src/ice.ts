@@ -429,6 +429,11 @@ export interface IceWorld {
 export function makeIce(radius: number, flakes: number): IceWorld {
   const bergs = bergLayout(radius), wreck = wreckLayout(radius, bergs);
   clearWrecks(bergs, wreck.wrecks);
+  // det lilla vraket och dess kristaller tas bort (för trianglarbudgeten, så att jägaren får plats). Det görs efter att isbergen
+  // flyttats undan från alla tre, så att isbergen och de två andra vraken står exakt där de stod förut.
+  const small = Math.min(...WRECK_SIZES), keep = wreck.wrecks.map((w) => w.size !== small);
+  wreck.wrecks = wreck.wrecks.filter((_, i) => keep[i]);
+  wreck.crystals = wreck.crystals.filter((_, i) => keep[Math.floor(i / WRECK_CRYSTALS)]); // varje vrak har WRECK_CRYSTALS kristaller i följd
   const crystals = [...crystalLayout(radius, bergs), ...wreck.crystals];
   const group = new THREE.Group();
   const moon = new THREE.Vector3(0, 0.19, -1);

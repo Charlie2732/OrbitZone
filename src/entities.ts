@@ -46,6 +46,7 @@ export const TEFAT_MAX = 6; // högst så många samtidigt
 const TEFAT_SPIN = 26; // rad/s runt egen axel
 const TEFAT_ENTER = 42; // så långt framför dig (utom bild) en svärm kommer in
 const TEFAT_GONE = 70; // så långt bakom dig försvinner de som flugit förbi
+const L3_ORDER = ['tefat', 'paus', 'tefat', 'paus', 'jagare', 'halvmane', 'paus'] as const; // bana 3: en sorts fiende i taget, i den här ordningen, om och om igen
 const MOON_ENTER = 40; // så långt framför respektive bakom dig (utom bild) de kommer in
 const MOON_ARC = 0.7; // rad: hur långt bågen svänger åt vardera hållet
 const MOON_ARC_Y = 1.2; // bågens höjd (enheter)
@@ -261,14 +262,19 @@ export class Game {
     this.hunterPause = 2;
     this.fleetPause = 8;
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
-    this.moonPause = 2;
-    this.tefatPause = 4;
+    this.l3Step = L3_ORDER.length - 1; this.l3Timer = TUNING.level3Pause; this.l3Busy = false; // bana 3:s turordning börjar om (med en paus)
     if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; else if (i < MOON_MAX + TEFAT_MAX) e.kind = 'tefat'; });
     const n = this.boss.active || this.level === 3 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : MAX_ENEMIES);
     this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
+    // bana 3: en enda jägare (efter halvmånarnas och tefatens platser). Den väntar utom bild, anfaller och kommer tillbaka när den skjutits ner.
+    if (this.level === 3 && !this.boss.active && this.targetEnemies > 0) {
+      const h = this.enemies[MOON_MAX + TEFAT_MAX];
+      h.kind = 'jagare';
+      this.placeEnemy(h, 0.9 + Math.random() * (Math.PI * 2 - 1.8));
+    }
   }
 
   private placeEnemy(e: Enemy, theta: number): void {
@@ -555,9 +561,8 @@ export class Game {
 
     this.assignGuards();
     if (this.level === 2 && ship.alive) { this.sendHunter(dt); this.sendFleet(dt); }
-    if (this.level === 3 && ship.alive) this.sendMoons(dt);
+    if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
-    if (this.level === 3 && ship.alive) this.sendTefat(dt);
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (e.kind === 'jagare') { this.updateHunter(e, dt, hooks); continue; }
@@ -673,13 +678,47 @@ export class Game {
     const slots = this.fills >= 1 ? 2 : 1;
     const waiting = this.enemies.filter((e) => e.alive && e.waiting);
     if (busy >= slots || !waiting.length) return;
-    const e = waiting[Math.floor(Math.random() * waiting.length)], ship = this.ship;
+    this.launchHunter(waiting[Math.floor(Math.random() * waiting.length)]);
+    this.hunterPause = slots > 1 ? 3 + Math.random() * 4 : HUNTER_PAUSE; // en eventuell andra dröjer
+  }
+
+  /** Jägaren lämnar väntläget och kommer in framifrån. */
+  private launchHunter(e: Enemy): void {
+    const ship = this.ship;
     e.waiting = false; e.fired = false; e.charge = 0; e.flee = 0; e.fireTimer = 0; e.flipTimer = 0;
     e.theta = wrapAngle(ship.theta + (ship.facing * HUNTER_ENTER) / RADIUS);
     e.y = Math.min(Y_MAX, Math.max(Y_MIN, ship.y + (e.orbit > 0 ? 3 : -3)));
     e.dir = ship.facing === 1 ? -1 : 1;
     e.velTheta = (e.dir * TUNING.hunterSpeed) / RADIUS; e.velY = 0;
-    this.hunterPause = slots > 1 ? 3 + Math.random() * 4 : HUNTER_PAUSE; // en eventuell andra dröjer
+  }
+
+  /**
+   * Bana 3:s turordning: en sorts fiende kommer in i taget. Tefat, paus, tefat, paus, jägaren (tills den skjutits ner eller
+   * stuckit), halvmånarna, paus, och om igen. Halvmånarna stannar tills du eller de är döda, så turordningen fortsätter medan de finns kvar.
+   */
+  private l3Step = L3_ORDER.length - 1; // börjar med pausen, så att första svärmen kommer en stund efter start
+  private l3Timer = 0;
+  private l3Busy = false; // tefat eller jägare är ute, och steget väntar på att de ska bli klara
+  private runLevel3(dt: number): void {
+    if (this.targetEnemies <= 0) return;
+    const step = L3_ORDER[this.l3Step];
+    if (step === 'paus') { this.l3Timer -= dt; if (this.l3Timer <= 0) this.nextL3(); return; }
+    if (step === 'halvmane') { this.spawnMoons(); this.nextL3(); return; }
+    if (step === 'tefat') {
+      const out = this.enemies.slice(MOON_MAX, MOON_MAX + TEFAT_MAX).some((e) => e.alive);
+      if (!this.l3Busy) { if (!out) { this.spawnTefat(); this.l3Busy = true; } return; } // en kvarbliven svärm får flyga klart först
+      if (!out) this.nextL3(); // svärmen är borta: nedskjuten eller har flugit förbi
+      return;
+    }
+    const h = this.enemies[MOON_MAX + TEFAT_MAX]; // jägaren
+    if (!this.l3Busy) { if (h.alive && h.waiting) { this.launchHunter(h); this.l3Busy = true; } return; }
+    if (!h.alive || h.waiting) this.nextL3(); // nedskjuten (väntar då på nästa tur) eller har stuckit
+  }
+
+  private nextL3(): void {
+    this.l3Step = (this.l3Step + 1) % L3_ORDER.length;
+    this.l3Busy = false;
+    this.l3Timer = TUNING.level3Pause;
   }
 
   /**
@@ -719,6 +758,8 @@ export class Game {
     } else if (!e.fired) { // kommer in
       if (e.dir !== toShip && e.flipTimer <= 0) { e.dir = toShip; e.flipTimer = 1.5; }
       wantTheta = e.dir * (gap > HUNTER_RANGE ? TUNING.hunterSpeed : TUNING.hunterAttack);
+      // bana 3: inom skotthåll men en halvmåne laddar (den får inte ladda samtidigt) → håll avståndet och följ din fart i stället för att flyga in i dig
+      if (this.level === 3 && !free && e.dir === toShip && gap <= HUNTER_RANGE) wantTheta = ship.velTheta * RADIUS;
       wantY = (ship.y - e.y) * 2;
       attack = e.dir === toShip && gap <= HUNTER_RANGE && aligned;
     } else { // sticker
@@ -742,16 +783,10 @@ export class Game {
     e.facing = e.dir;
   }
 
-  private tefatPause = 0;
-
-  /** Tefaten (bana 3) kommer i svärmar om 4–6 framifrån. Nästa svärm kommer först när den förra är borta, så högst sex finns samtidigt. */
-  private sendTefat(dt: number): void {
-    if (this.targetEnemies <= 0) return;
+  /** Tefaten (bana 3) kommer i en svärm om 4–6 framifrån. Turordningen skickar nästa först när den förra är borta, så högst sex finns samtidigt. */
+  private spawnTefat(): void {
     const pool = this.enemies.slice(MOON_MAX, MOON_MAX + TEFAT_MAX);
     if (pool.some((e) => e.alive)) return;
-    this.tefatPause -= dt;
-    if (this.tefatPause > 0) return;
-    this.tefatPause = 3 + Math.random() * 2;
     const ship = this.ship, n = 4 + Math.floor(Math.random() * 3);
     pool.slice(0, n).forEach((e, i) => {
       e.kind = 'tefat'; e.alive = true; e.waiting = false; e.guard = null; e.dodgeTime = 0; e.charge = 0; e.hitFlash = 0;
@@ -779,18 +814,13 @@ export class Game {
     if (ahead < -TEFAT_GONE) e.alive = false;
   }
 
-  private moonPause = 0;
   private moonSpin: 1 | -1 = 1;
 
-  /** Halvmånerna kommer i par framifrån, högst två samtidigt. */
-  private sendMoons(dt: number): void {
-    if (this.targetEnemies <= 0) return;
+  /** Halvmånerna kommer i par framifrån, högst två samtidigt. Finns de kvar sedan förra varvet kommer inga nya. */
+  private spawnMoons(): void {
     const pool = this.enemies.slice(0, MOON_MAX);
     const dead = pool.filter((e) => !e.alive);
-    if (dead.length < MOON_MAX) return; // nästa tre kommer när de förra är borta
-    this.moonPause -= dt;
-    if (this.moonPause > 0) return;
-    this.moonPause = 3; // nästa tre dröjer
+    if (dead.length < MOON_MAX) return; // de stannar tills du eller de är döda: nya kommer först när båda är borta
     const ship = this.ship, spin = this.moonSpin = this.moonSpin === 1 ? -1 : 1;
     dead.slice(0, MOON_MAX).forEach((e, i) => {
       e.kind = 'halvmane'; e.alive = true; e.waiting = false; e.guard = null; e.dodgeTime = 0;
