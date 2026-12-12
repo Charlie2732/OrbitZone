@@ -25,7 +25,7 @@ import { makeIce, type IceWorld } from './ice';
 import { makeVolcano, type VolcanoWorld } from './volcano';
 import { makeRailBeam, makePulseRing } from './skepp2fx';
 import { makeStorm, stormAmount } from './storm';
-import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
+import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymaterial';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
@@ -281,7 +281,7 @@ export class Renderer {
     canvas.insertAdjacentElement('afterend', this.vignetteEl);
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
-    this.space = [makeStars(), makeFloorGlow(), this.backdrop];
+    this.space = [makeStars(), makeFloorGlow(), this.backdrop, makeCityGround(RADIUS)];
     this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh, this.sand.group);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
@@ -1310,6 +1310,8 @@ export class Renderer {
     this.bloomAllowed = this.bloomFade > 0.02;
     this.updateLook();
     this.cylinder.material.uniforms.uLines.value = this.test.lines ? 0 : game.level >= 2 ? TUNING.desertLines : 1;
+    this.cylinder.material.uniforms.uMajor.value = game.level === 1 ? TUNING.cityMajorLines : 1; // bana 1: de starka strecken tonas ner
+    this.cylinder.material.uniforms.uFade.value = game.level === 1 ? 1 : 0; // och ut mot botten (bara bana 1)
     if (this.test.ring) for (const r of this.rings) r.visible = false;
     if (this.test.cylinder) this.cylinder.visible = false;
     this.bloom.enabled = !this.test.bloom && this.bloomAllowed && TUNING.bloomStrength > 0;

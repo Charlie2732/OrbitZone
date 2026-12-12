@@ -2,7 +2,7 @@
 // (ingen geometri per fönster): ungefär 30 % lyser varmvitt eller cyan, resten är mörkt glas. Takkanterna har tunna neonlinjer.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import type { Building } from './city';
+import { CITY_BASE_Y, type Building } from './city';
 
 /** Avfasning i världsenheter: lika stor på alla hus, hur stora de än är. */
 const BEVEL = 0.05;
@@ -18,14 +18,15 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aDim; attribute vec4 aInfo;
-        varying vec3 vLocal; varying vec3 vFaceN; varying vec3 vDim; varying vec4 vInfo;`)
+        varying vec3 vLocal; varying vec3 vFaceN; varying vec3 vDim; varying vec4 vInfo; varying float vWY;`)
       .replace('#include <begin_vertex>', `
         // Lådan byggs om i shadern: hörnen dras in så att avfasningen blir lika stor oavsett husets mått.
         vec3 transformed = sign(position) * (0.5 * aDim - vec3(${BEVEL.toFixed(3)})) + normal * ${BEVEL.toFixed(3)};
-        vLocal = transformed; vFaceN = normal; vDim = aDim; vInfo = aInfo;`);
+        vLocal = transformed; vFaceN = normal; vDim = aDim; vInfo = aInfo;
+        vWY = (instanceMatrix * vec4(transformed, 1.0)).y; // höjd i världen, för dimman vid marken`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vLocal; varying vec3 vFaceN; varying vec3 vDim; varying vec4 vInfo;
+        varying vec3 vLocal; varying vec3 vFaceN; varying vec3 vDim; varying vec4 vInfo; varying float vWY;
         uniform float uTime; uniform float uBlink; uniform float uBlinkSpeed;
         vec3 gEmis; float gRough; float gMetal;
         float hash31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -77,6 +78,11 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
             base = vec3(0.012, 0.022, 0.04) * dim * (1.0 - lit); // mörkt glas som speglar lite av omgivningen; helt tänt: svart under ljuset
             gRough = mix(0.12, 0.42, lit); gMetal = mix(0.9, 0.6, lit);
           }
+          // husens nederdel tonar ut i mörk lila dimma, så att man inte ser var de slutar (fönster, glans och färg bleknar mot marken)
+          float ground = 1.0 - smoothstep(${CITY_BASE_Y.toFixed(2)}, ${(CITY_BASE_Y + 2.2).toFixed(2)}, vWY);
+          base = mix(base, vec3(0.02, 0.008, 0.05) * dim, ground);
+          gEmis = mix(gEmis, vec3(0.1, 0.03, 0.22), ground * 0.85);
+          gRough = mix(gRough, 0.9, ground); gMetal = mix(gMetal, 0.0, ground);
           // tunn neonlinje längs taket
           float lip = vDim.y - v;
           if (vInfo.y > 0.5 && lip < 0.07) {
@@ -92,6 +98,42 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = gEmis;');
   };
   return mat;
+}
+
+/**
+ * Bana 1: mörk mark under och utanför cylindern, ut mot horisonten. Ett enda plan med shader (ingen modell, inga ljuskällor):
+ * slät, mörk mark med svag lila glöd, utspridda ljuspunkter som gatljus och lite lila dimma närmast husen (inga linjer). Allt bleknar med avståndet.
+ */
+export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uRadius: { value: radius } },
+    vertexShader: 'varying vec3 vWorld; void main() { vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
+    fragmentShader: `varying vec3 vWorld; uniform float uRadius;
+      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      void main() {
+        vec2 p = vWorld.xz;
+        float dCam = length(vWorld - cameraPosition);
+        float r = length(p);
+        vec3 col = vec3(0.009, 0.005, 0.02); // mörk, svagt lila mark
+        // gatljus: en ljuspunkt i ungefär var fjärde ruta (9 enheter), varmvit, cyan eller rosa
+        vec2 cell = floor(p / 9.0), f = fract(p / 9.0);
+        float rnd = h21(cell);
+        vec2 pos = vec2(h21(cell + 3.1), h21(cell + 7.7)) * 0.6 + 0.2;
+        float rad = 0.1 + dCam * 0.0025;
+        float dotL = step(0.74, rnd) * exp(-pow(length(f - pos) * 9.0, 2.0) / (2.0 * rad * rad));
+        vec3 lc = rnd > 0.94 ? vec3(1.3, 0.25, 0.9) : rnd > 0.86 ? vec3(0.2, 0.9, 1.3) : vec3(1.3, 0.8, 0.4);
+        col += lc * dotL * 0.9 * exp(-dCam * 0.007);
+        // lila dimma närmast husen
+        col += vec3(0.1, 0.035, 0.22) * exp(-abs(r - uRadius) * 0.07) * (r > uRadius ? 0.4 : 0.2);
+        col = mix(col, vec3(0.004, 0.004, 0.012), smoothstep(250.0, 480.0, dCam)); // ut mot horisonten: mörkt
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), mat);
+  mesh.position.y = CITY_BASE_Y - 0.22; // strax under husens fot och under golvglöden
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 /** En enda instanserad mesh för hela staden: få draw calls oavsett antal hus. */
@@ -125,12 +167,12 @@ export const CYL_MAJOR_EVERY = 6;
 
 export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uLines: { value: 1 }, uColor: { value: new THREE.Color().setRGB(0.5, 0.2, 1.0) } }, // streckens styrka (1 = full) och färg
+    uniforms: { uLines: { value: 1 }, uMajor: { value: 1 }, uFade: { value: 0 }, uColor: { value: new THREE.Color().setRGB(0.5, 0.2, 1.0) } }, // streckens styrka (1 = full) och färg
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
     // ritas inte där en modell redan märkt bildpunkten (se hideLines), även om modellen ligger innanför cylindern
     stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc, stencilRef: 1,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec2 vUv; uniform float uLines; uniform vec3 uColor;
+    fragmentShader: `varying vec2 vUv; uniform float uLines; uniform float uMajor; uniform float uFade; uniform vec3 uColor;
       void main() {
         float x = vUv.x * ${CYL_LINES.toFixed(1)};
         float d = abs(fract(x - 0.5) - 0.5);           // avstånd till närmaste linje, i linjeavstånd
@@ -139,7 +181,8 @@ export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.C
         float w = major ? 0.028 : 0.014;               // halv bredd: tunna linjer
         float aa = fwidth(x) * 1.2;                    // kantutjämning: mjuk kant ungefär en bildpunkt bred
         float line = 1.0 - smoothstep(w, w + aa, d);
-        float strength = major ? 0.3 : 0.1;            // svaga som förut: ramen ska skönjas, inte dominera
+        // bana 1: bara de starka strecken (var sjätte) tonas ner (uMajor) och ut mot botten (uFade), så de inte syns över husen; de tunna är oförändrade
+        float strength = major ? 0.3 * uMajor * mix(1.0, smoothstep(0.35, 0.8, vUv.y), uFade) : 0.1;            // svaga som förut: ramen ska skönjas, inte dominera
         gl_FragColor = vec4(uColor * (line * strength * uLines + 0.012), 1.0);
       }`,
   });

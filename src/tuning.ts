@@ -84,6 +84,7 @@ export interface Tuning {
   shockRadius: number; // skepp 2: chockvågens radie (enheter)
   shockCooldown: number; // skepp 2: vila mellan chockvågorna (s)
   desertLines: number; // styrkan på cylinderns streck i öknen (1 = som i staden)
+  cityMajorLines: number; // bana 1: styrkan på de tjocka, starka lodräta strecken (var sjätte), 1 = som förut
   stormStrength: number; // sandstormens täthet på bana 2 (0 = ingen storm)
   stormEvery: number; // sekunder från en sandstorm till nästa
   fleetSpeed: number; // krigsskeppens fart (enheter/s)
@@ -198,6 +199,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'moonHp', group: 'Halvmåne (bana 3)', label: 'Träffar de tål', min: 1, max: 10, step: 1, value: 3 },
   { key: 'moonBulletSpeed', group: 'Halvmåne (bana 3)', label: 'Skottfart (enh/s)', min: 2, max: 60, step: 0.5, value: 6.5 },
   { key: 'hunterBeamSpeed', group: 'Jägare (bana 2)', label: 'Strålens fart (enh/s)', min: 30, max: 150, step: 5, value: 75 },
+  { key: 'cityMajorLines', group: 'Grafik', label: 'Starka strecken på bana 1', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'desertLines', group: 'Grafik', label: 'Strecken i öknen', min: 0.1, max: 1, step: 0.05, value: 0.45 },
   { key: 'stormStrength', group: 'Sandstorm', label: 'Täthet (0 = av)', min: 0, max: 1.2, step: 0.05, value: 0.45 },
   { key: 'stormEvery', group: 'Sandstorm', label: 'Kommer var (s)', min: 20, max: 120, step: 5, value: 40 },
