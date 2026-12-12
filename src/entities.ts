@@ -279,7 +279,7 @@ export class Game {
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
     this.l3Step = L3_ORDER.length - 1; this.l3Timer = TUNING.level3Pause; this.l3Busy = false; // bana 3:s turordning börjar om (med en paus)
     if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; else if (i < MOON_MAX + TEFAT_MAX) e.kind = 'tefat'; });
-    const n = this.boss.active || this.level === 3 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : MAX_ENEMIES);
+    const n = this.boss.active || this.level === 3 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? 8 : MAX_ENEMIES); // bana 4: högst 8 av nya fienden
     this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });

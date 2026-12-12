@@ -29,7 +29,7 @@ import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
-import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
+import { getEnemyModel, ENEMY_SIZE, ENEMY_KINDS, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
@@ -39,6 +39,9 @@ const TURN_ARC = 2.4;   // så långt ut mot kameran svänger det (bara i bilden
 const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Tefatens färger följer skotten: rött = laser, lila = sidostrålar, grönt = droppar. */
+/** Bana 4:s fiende: högst så många samtidigt, och vridningen (X, Y, Z) som lägger nosen längs +x och breda sidan mot kameran. */
+export const FIENDE4_MAX = 8;
+const FIENDE4_ROT: [number, number, number] = [0, 0, 0];
 const UFO_TINTS: Record<string, [number, number, number]> = { skold: [1.0, 0.1, 0.06], tvilling: [0.6, 0.16, 1.0], fat: [0.12, 1.0, 0.22] };
 
 /** Byter färg på tefatets färgade delar (kupol och lampor) och ger plåten en svag ton av samma färg. */
@@ -209,6 +212,8 @@ export class Renderer {
   private ufos: Map<string, THREE.InstancedMesh> | null = null;
   /** Triangelmodellen: flyger med nosen i färdriktningen och lutar sig i svängar. Samma storlek som UFO:t. */
   private tris: THREE.InstancedMesh | null = null;
+  /** Bana 4:s fiende (fiende4.glb): ersätter UFO:n och triangeln på bana 4. Högst FIENDE4_MAX samtidigt. */
+  private f4: THREE.InstancedMesh | null = null;
   // utjämnad riktning (0 = framåt, π = bakåt), lutning av nosen och rullning, per fiende, bara för utseendet
   private triYaw = new Float32Array(MAX_ENEMIES);
   private triPitch = new Float32Array(MAX_ENEMIES);
@@ -722,6 +727,35 @@ export class Renderer {
     }).catch((e) => console.warn('Triangelmodellen gick inte att ladda, använder voxelfienderna', e));
   }
 
+  /**
+   * Bana 4:s fiende: vit/cyan stridsflygare. Cyan-ögat och de blå linjerna (de ljusblå områdena i texturen) lyser själva, och bloom tar dem.
+   * Modellen antas ha nosen längs +x och sin breda sida mot kameran (+z), som triangeln: ändra FIENDE4_ROT om den visar fel håll.
+   */
+  private loadFiende4(): void {
+    if (this.f4 || this.f4Loading) return;
+    this.f4Loading = true;
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/fiende4.glb', FIENDE4_ROT).then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) {
+        m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
+        m.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            float blue = smoothstep(0.22, 0.5, emissiveColor.b - emissiveColor.r); // bara de ljusblå/cyan områdena i texturen: ögat och linjerna
+            totalEmissiveRadiance = blue * emissiveColor.rgb * 3.6;`);
+        };
+        m.needsUpdate = true;
+      }
+      const mesh = new THREE.InstancedMesh(geometry, material, FIENDE4_MAX);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      hideLines(mesh);
+      this.scene.add(mesh);
+      this.f4 = mesh;
+    }).catch((e) => console.warn('Fiende4 gick inte att ladda, använder de gamla fienderna', e));
+  }
+  private f4Loading = false;
+
   private loadWarship(): void {
     loadInstancedModel(import.meta.env.BASE_URL + 'models/krigsskepp.glb', WARSHIP_ROT).then(({ geometry, material }) => {
       const m = material as THREE.MeshStandardMaterial;
@@ -893,8 +927,8 @@ export class Renderer {
    * En triangel: nosen pekar dit den flyger (vänder mjukt när riktningen byts), nosen lutar upp eller ner med
    * höjdfarten och den rullar i svängarna. Inget snurrande.
    */
-  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number): void {
-    const m = this.tris!.instanceMatrix.array as Float32Array;
+  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!): void {
+    const m = mesh.instanceMatrix.array as Float32Array;
     const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // samma diameter som UFO:t
     const ease = 1 - Math.exp(-5 * dt);
     // nosen pekar dit fienden verkar röra sig på skärmen: egen fart minus kamerans, annars ser den ut att flyga baklänges
@@ -1052,6 +1086,7 @@ export class Renderer {
     if (ice) this.showUfoBoss();
     if (ice && !this.ice) { this.ice = makeIce(RADIUS, IS_MOBILE ? 400 : 1000); this.scene.add(this.ice.group); }
     if (this.ice) this.ice.group.visible = ice;
+    if (lava) this.loadFiende4();
     if (lava && !this.volcano) { this.volcano = makeVolcano(RADIUS, IS_MOBILE ? 400 : 1000); this.scene.add(this.volcano.group); }
     if (this.volcano) this.volcano.group.visible = lava;
     if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
@@ -1136,11 +1171,12 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
-    let t = 0, h = 0, w = 0, mo = 0, tf = 0;
+    let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
+      if (game.level === 4 && this.f4 && ENEMY_KINDS.includes(en.kind)) { if (f4 < FIENDE4_MAX) this.writeTriangle(f4++, en, e, dt, this.f4); continue; } // bana 4: den nya fienden ersätter UFO:n och triangeln
       if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
@@ -1153,6 +1189,7 @@ export class Renderer {
     }
     for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
+    if (this.f4) { this.f4.count = f4; this.f4.instanceMatrix.needsUpdate = true; }
     if (this.warships) { this.warships.count = w; this.warships.instanceMatrix.needsUpdate = true; }
     if (this.hunters) { this.hunters.count = h; this.hunters.instanceMatrix.needsUpdate = true; }
     if (this.tefat) { this.tefat.count = tf; this.tefat.instanceMatrix.needsUpdate = true; }

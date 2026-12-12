@@ -3,7 +3,7 @@
 // Webbläsare kräver ofta en tangent eller ett tryck innan ljud får spela: då startar musiken vid första trycket.
 import { TUNING } from './tuning';
 
-const SONGS = ['the-final-frontier.mp3', 'Bana 2.mp3', 'bana3.mp3']; // bana 1, bana 2, bana 3
+const SONGS = ['the-final-frontier.mp3', 'Bana 2.mp3', 'bana3.mp3', 'bana4.mp3']; // bana 1, bana 2, bana 3, bana 4
 const url = (level: number): string => `${import.meta.env.BASE_URL}musik/${encodeURIComponent(SONGS[Math.min(level, SONGS.length) - 1])}`;
 let song = 1;
 let track: HTMLAudioElement | null = null;

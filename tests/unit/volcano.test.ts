@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 // @ts-ignore node-typer finns inte i projektet, men testet körs i vitest (node)
 import { readFileSync } from 'node:fs';
+import { Game } from '../../src/entities';
 import { makeVolcano, lavaGroundHeight, basaltLayout, drillLayout, BASALT_COUNT, DRILL_COUNT } from '../../src/volcano';
 import { parseParams } from '../../src/params';
 import { RADIUS } from '../../src/world';
@@ -70,6 +71,12 @@ describe('bana 4: vulkanvärlden', () => {
       const a = pos(k), b = pos(q);
       expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(k.pool + q.size * 0.5);
     }
+  });
+  it('bana 4: högst 8 fiender i början, och bana 1 är oförändrad', () => {
+    const g4 = new Game(30, true); g4.startLevel(4);
+    expect(g4.enemies.filter((e) => e.alive).length).toBe(8);
+    const g1 = new Game(30, true); g1.startLevel(1);
+    expect(g1.enemies.filter((e) => e.alive).length).toBe(30);
   });
   it('inga ljuskällor', () => {
     const w = makeVolcano(RADIUS, 1000);

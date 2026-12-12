@@ -166,10 +166,12 @@ function makeGround(radius: number, pools: THREE.Vector3[]): THREE.Mesh<THREE.Bu
 }
 
 /** Askregn: grå flingor som faller och svajar, och glödande gnistor som stiger. Samma upplägg som snön: all rörelse sker i grafikkortet. */
-function makeAsh(radius: number, count: number): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
+function makeAsh(radius: number, flakes: number): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
   const rnd = seeded(61);
+  // glödande gnistor: hälften så många som snön hade (w mellan 0,85 och 1 betyder gnista), och bara några få mörka askflagor (w under 0,8)
+  const embers = Math.round(flakes * 0.5), ash = Math.round(flakes * 0.05), count = embers + ash;
   const data = new Float32Array(count * 4);
-  for (let i = 0; i < count; i++) data.set([rnd() * Math.PI * 2, radius - 7 + rnd() * 10, rnd(), rnd()], i * 4);
+  for (let i = 0; i < count; i++) data.set([rnd() * Math.PI * 2, radius - 7 + rnd() * 10, rnd(), i < embers ? 0.85 + rnd() * 0.15 : rnd() * 0.8], i * 4);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   geo.setAttribute('aFlake', new THREE.BufferAttribute(data, 4));
@@ -179,14 +181,14 @@ function makeAsh(radius: number, count: number): THREE.Points<THREE.BufferGeomet
     vertexShader: `attribute vec4 aFlake; uniform float uTime; varying float vA; varying vec3 vCol;
       void main() {
         float ember = step(0.84, aFlake.w); // var sjätte partikel är en glödande gnista
-        float ph = ember > 0.5 ? fract(aFlake.z + uTime * (0.035 + aFlake.w * 0.03)) : fract(aFlake.z - uTime * (0.02 + aFlake.w * 0.015));
+        float ph = ember > 0.5 ? fract(aFlake.z + uTime * (0.035 + aFlake.w * 0.03)) : fract(aFlake.z - uTime * (0.012 + aFlake.w * 0.01)); // askan faller långsamt
         float y = ${CITY_BASE_Y.toFixed(2)} + 0.3 + ph * 17.0;
         float th = aFlake.x + sin(uTime * (0.4 + aFlake.w) + aFlake.z * 40.0) * (0.004 + ember * 0.004) + uTime * 0.008;
-        float r = aFlake.y + sin(uTime * (0.3 + aFlake.w * 0.5) + aFlake.x * 30.0) * (0.4 + ember * 0.6);
+        float r = aFlake.y + sin(uTime * (0.3 + aFlake.w * 0.5) + aFlake.x * 30.0) * (0.4 + ember * 0.9) + ember * sin(uTime * 0.9 + aFlake.z * 50.0) * 0.5; // gnistorna slingrar lite extra
         vec4 mv = modelViewMatrix * vec4(r * sin(th), y, r * cos(th), 1.0);
         float flick = 0.7 + 0.3 * sin(uTime * 9.0 + aFlake.z * 90.0);
-        vA = ember > 0.5 ? (0.9 * flick) * smoothstep(0.0, 0.05, ph) * (1.0 - smoothstep(0.7, 1.0, ph)) : (0.3 + 0.4 * aFlake.w) * smoothstep(0.0, 0.06, ph) * (1.0 - smoothstep(0.9, 1.0, ph));
-        vCol = ember > 0.5 ? mix(vec3(3.0, 1.1, 0.2), vec3(1.6, 0.35, 0.05), ph) : vec3(0.5, 0.48, 0.47);
+        vA = ember > 0.5 ? (0.9 * flick) * smoothstep(0.0, 0.05, ph) * (1.0 - smoothstep(0.7, 1.0, ph)) : (0.12 + 0.12 * aFlake.w) * smoothstep(0.0, 0.06, ph) * (1.0 - smoothstep(0.9, 1.0, ph)); // askflagorna är knappt synliga
+        vCol = ember > 0.5 ? mix(vec3(3.0, 1.3, 0.2), vec3(1.8, 0.4, 0.05), ph) : vec3(0.12, 0.11, 0.11); // gnistor: gula som blir orange när de stigit, aska: mörkgrå
         gl_PointSize = ember > 0.5 ? clamp(28.0 / -mv.z, 1.2, 3.5) : clamp((60.0 + 80.0 * aFlake.w) / -mv.z, 1.2, 6.0);
         gl_Position = projectionMatrix * mv;
       }`,
