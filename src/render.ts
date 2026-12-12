@@ -609,7 +609,8 @@ export class Renderer {
     g.visible = level === 3 && boss.active;
     if (!g.visible) return;
     const L = bossShape().size, u = L / 1.9; // modellen är 1,9 i diameter
-    g.position.set(RADIUS * Math.sin(boss.theta), boss.y, RADIUS * Math.cos(boss.theta));
+    const th = this.camTheta + this.ufoArcFit(TUNING.ufoDistance / RADIUS, bossShape().size, TUNING.ufoHeight); // vinkeln räknas om för varje bild från kamerans läge just nu, så att tefatet inte hoppar mot kameran när simuleringen kör 0, 1 eller 2 steg per bild
+    g.position.set(RADIUS * Math.sin(th), boss.y, RADIUS * Math.cos(th));
     // Lutningen räknas från kameran (så att kupolen syns), men tefatet vrids inte mot spelaren: det snurrar bara runt sin egen axel.
     const cam = this.camera.position, camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z);
     const sw = boss.swayT;
