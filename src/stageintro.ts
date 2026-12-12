@@ -28,7 +28,7 @@ export function showStageIntro(level: number): void {
   const box = document.createElement('div');
   Object.assign(box.style, {
     position: 'fixed', inset: '0', zIndex: '8', pointerEvents: 'none', display: 'flex', flexDirection: 'column',
-    alignItems: 'center', justifyContent: 'center', gap: '1.2vmin', textAlign: 'center', opacity: '0',
+    alignItems: 'center', justifyContent: 'center', gap: '1.2vmin', textAlign: 'center', opacity: '0', paddingBottom: '16vh', // 16vh extra nedtill flyttar texten upp ungefär 8 % av höjden
     font: 'bold 16px monospace', // samma teckensnitt som HUD:en (monospace, fetstil, brett teckenavstånd)
   });
   const stage = document.createElement('div');
