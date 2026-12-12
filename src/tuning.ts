@@ -80,6 +80,11 @@ export interface Tuning {
   level3Pause: number; // bana 3: pausen mellan stegen i turordningen (s)
   railCharge: number; // skepp 2: railgunens laddtid (s)
   railDamage: number; // skepp 2: strålens skada, i vanliga skott (halvmånen tål 3, bossen räknar likadant)
+  missileCount: number; // Raptor: antal robotar per salva (bomb-knappen)
+  missileBlast: number; // Raptor: explosionens radie runt en träff (enheter); allt inom den dör
+  missileSpeed: number; // Raptor: robotarnas toppfart (enheter/s)
+  missileTurn: number; // Raptor: hur snabbt robotarna svänger mot sitt mål (rad/s)
+  missileLife: number; // Raptor: så länge en robot flyger (s)
   railCount: number; // skepp 2: antal railgunskott när banan börjar (som bomberna)
   shockRadius: number; // skepp 2: chockvågens radie (enheter)
   shockCooldown: number; // skepp 2: vila mellan chockvågorna (s)
@@ -194,6 +199,11 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'level3Pause', group: 'Turordning (bana 3)', label: 'Paus mellan stegen (s)', min: 0, max: 15, step: 0.5, value: 3 },
   { key: 'railCharge', group: 'Skepp 2', label: 'Railgun: laddtid (s)', min: 0.1, max: 4, step: 0.1, value: 0.6 },
   { key: 'railDamage', group: 'Skepp 2', label: 'Railgun: skada (skott)', min: 1, max: 30, step: 1, value: 5 },
+  { key: 'missileCount', group: 'Raptor', label: 'Robotar: antal per salva', min: 1, max: 12, step: 1, value: 2 },
+  { key: 'missileBlast', group: 'Raptor', label: 'Robotar: explosionens radie', min: 0, max: 15, step: 0.5, value: 5 },
+  { key: 'missileSpeed', group: 'Raptor', label: 'Robotar: fart', min: 10, max: 60, step: 1, value: 30 },
+  { key: 'missileTurn', group: 'Raptor', label: 'Robotar: styrning', min: 1, max: 12, step: 0.5, value: 5 },
+  { key: 'missileLife', group: 'Raptor', label: 'Robotar: flygtid (s)', min: 1, max: 6, step: 0.5, value: 3 },
   { key: 'railCount', group: 'Skepp 2', label: 'Railgun: antal', min: 0, max: 9, step: 1, value: 2 },
   { key: 'shockRadius', group: 'Skepp 2', label: 'Chockvåg: radie', min: 3, max: 25, step: 0.5, value: 10 },
   { key: 'shockCooldown', group: 'Skepp 2', label: 'Chockvåg: cooldown (s)', min: 1, max: 30, step: 0.5, value: 10 },

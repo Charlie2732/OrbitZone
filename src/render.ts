@@ -1415,6 +1415,7 @@ export class Renderer {
     if (game.ship.arrive <= 0) n = this.writeBlinker(n, m, col, e, game);
     else n = this.writeArrivalStreaks(n, m, col, e, game);
     n = this.writeTracers(n, m, col, e, game);
+    n = this.writeMissiles(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     this.placeShield(game);
     this.shock.update(game.wave);
@@ -1452,6 +1453,23 @@ export class Renderer {
         const th = th0 - (ship.facing * (1.6 + f * len)) / RADIUS;
         n = this.puff(n, m, col, e, (RADIUS + 0.25) * Math.sin(th), ship.y + dy * (0.6 + 0.5 * (1 - f)), (RADIUS + 0.25) * Math.cos(th), 0.28 * TUNING.modelScale * (1 - 0.5 * f), 0.7 * fade, 1.5 * fade, 2.2 * fade);
       }
+    }
+    return n;
+  }
+
+  /** Raptors robotar: ett lysande blått streck med vit spets och en svans som bleknar. */
+  private writeMissiles(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const PARTS = 16, MS = TUNING.modelScale;
+    for (const mi of game.missiles) {
+      if (!mi.alive || n + PARTS + 3 > MAX_PARTICLES) continue;
+      const vt = mi.velTheta * RADIUS, speed = Math.hypot(vt, mi.velY) || 1;
+      const length = Math.min(3.6, mi.age * speed + 0.3); // svansen växer ut ur skeppet
+      for (let i = PARTS - 1; i >= 0; i--) {
+        const f = i / PARTS, back = f * length, k = 1 - f;
+        const th = mi.theta - ((vt / speed) * back) / RADIUS, y = mi.y - (mi.velY / speed) * back;
+        n = this.puff(n, m, col, e, (RADIUS + 0.3) * Math.sin(th), y, (RADIUS + 0.3) * Math.cos(th), (0.14 + 0.3 * k) * MS, 0.15 * k * k + 0.05, 0.9 * k + 0.2, 2.8 * k + 0.6);
+      }
+      n = this.puff(n, m, col, e, (RADIUS + 0.3) * Math.sin(mi.theta), mi.y, (RADIUS + 0.3) * Math.cos(mi.theta), 0.5 * MS, 1.8, 2.6, 3.4);
     }
     return n;
   }

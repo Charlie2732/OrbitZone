@@ -165,6 +165,13 @@ export class Bullet {
   guns = [{ theta: 0, y: 0, out: 0 }, { theta: 0, y: 0, out: 0 }];
 }
 
+/** Raptors målsökande robot: flyger i en båge och svänger mot sitt mål. Bara utseendet och banan: ritas som ett lysande blått streck. */
+export class Missile {
+  theta = 0; y = 0; velTheta = 0; velY = 0; alive = false;
+  ang = 0; speed = 0; age = 0; life = 0;
+  target: Enemy | null = null; boss = false;
+}
+
 export interface Hooks {
   shot(): void;
   enemyShot(kind: BulletKind): void;
@@ -248,6 +255,9 @@ export class Game {
   wave = { active: false, t: 0, theta: 0, y: 0, hitBoss: false };
   /** Skepp 2 (?skepp=2): bomben som Klinga, och railgun på väja-knappen (Shift/LT) i stället för roll och slow motion. */
   skepp2 = false;
+  /** Raptor (valt i menyn): bomb-knappen avfyrar målsökande robotar (samma antal som bomberna) i stället för chockvågen. */
+  raptor = false;
+  missiles: Missile[] = Array.from({ length: 24 }, () => new Missile());
   /** Railgun: laddning (s), om knappen hålls in, och strålen som syns (fireT = sekunder sedan skottet, -1 = ingen). */
   rail = { charge: 0, charging: false, fireT: -1, theta: 0, y: 0, dir: 1 as 1 | -1, power: 1, left: 0 };
   /** Chockvågen: om den växer, hur länge, var den är och vilan (cooldown) tills nästa. Har ingen knapp just nu (väntar på beslut). */
@@ -300,6 +310,7 @@ export class Game {
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
+    for (const mi of this.missiles) mi.alive = false;
     this.rail.charging = false; this.rail.charge = 0; this.rail.fireT = -1; this.pulse.active = false; this.pulse.rest = 0;
     this.hunterPause = 2;
     this.fleetPause = 8;
@@ -622,6 +633,98 @@ export class Game {
     hooks?.bossSpawned?.(b);
   }
 
+  /** De närmaste målen (högst så många som robotar i en salva), närmast först; bossen sist. */
+  private pickTargets(): (Enemy | 'boss')[] {
+    const s = this.ship;
+    const near = this.enemies.filter((e) => e.alive && !e.waiting && Math.hypot(angleDiff(e.theta, s.theta) * RADIUS, e.y - s.y) < 90)
+      .sort((a, b) => Math.hypot(angleDiff(a.theta, s.theta) * RADIUS, a.y - s.y) - Math.hypot(angleDiff(b.theta, s.theta) * RADIUS, b.y - s.y));
+    const targets: (Enemy | 'boss')[] = [...near];
+    if (this.boss.active) targets.push('boss');
+    return targets.slice(0, Math.max(1, Math.round(TUNING.missileCount)));
+  }
+
+  /** Bomb-knappen på Raptor: kostar en bomb och avfyrar robotarna mot de närmaste fienderna. */
+  private useMissiles(hooks: Hooks): void {
+    if (!this.ship.alive || this.state !== 'play' || this.bombs <= 0) return;
+    if (!this.endlessBombs) this.bombs--;
+    this.fireMissiles(hooks, this.pickTargets());
+  }
+
+  /** Avfyrar en salva robotar åt olika håll som sedan svänger in mot sina mål. */
+  private fireMissiles(hooks: Hooks, targets: (Enemy | 'boss')[]): void {
+    const s = this.ship;
+    const n = Math.max(1, Math.round(TUNING.missileCount));
+    const base = s.facing > 0 ? 0 : Math.PI;
+    for (let i = 0; i < n; i++) {
+      const m = this.missiles.find((x) => !x.alive);
+      if (!m) break;
+      const fan = n === 1 ? 0 : (i / (n - 1) - 0.5) * 1.6; // utåt i en solfjäder, uppåt och nedåt
+      m.alive = true; m.age = 0; m.life = TUNING.missileLife;
+      m.theta = wrapAngle(s.theta + (s.facing * 1.5) / RADIUS); m.y = s.y;
+      m.ang = base + fan; m.speed = TUNING.missileSpeed * 0.5;
+      const t = targets.length ? targets[i % targets.length] : null;
+      m.target = t && t !== 'boss' ? t : null; m.boss = t === 'boss';
+      m.velTheta = (Math.cos(m.ang) * m.speed) / RADIUS; m.velY = Math.sin(m.ang) * m.speed;
+    }
+    hooks.shot();
+  }
+
+  /** En robots explosion: målet och alla fiender inom radien dör direkt, oavsett hur många liv de har (som bomben, men med kristaller). */
+  private blast(theta: number, y: number, hit: Enemy, hooks: Hooks): void {
+    const r = TUNING.missileBlast, sc = TUNING.modelScale;
+    const victims = this.enemies.filter((e) => e.alive && !e.waiting && (e === hit || Math.hypot(angleDiff(e.theta, theta) * RADIUS, e.y - y) < r + ENEMY_DEFS[e.kind].radius * enemyHit() * sc));
+    for (const e of victims) if (e.alive) this.killEnemy(e, hooks);
+  }
+
+  /** Robotarna: farten ökar, de svänger mot sitt mål (ett nytt om målet är borta) och träffar som ett kraftigt skott. */
+  private updateMissiles(dt: number, hooks: Hooks): void {
+    const sc = TUNING.modelScale;
+    for (const m of this.missiles) {
+      if (!m.alive) continue;
+      m.age += dt; m.life -= dt;
+      m.speed = Math.min(TUNING.missileSpeed, m.speed + TUNING.missileSpeed * 2.2 * dt);
+      if (m.target && !m.target.alive) m.target = null;
+      if (!m.target && !m.boss) { // målet är borta: närmaste fiende i närheten som ingen annan robot redan siktar på (annars närmaste)
+        const taken = new Set<Enemy>();
+        for (const o of this.missiles) if (o !== m && o.alive && o.target) taken.add(o.target);
+        let best = 90, bestFree = 90, free: Enemy | null = null;
+        for (const e of this.enemies) {
+          if (!e.alive || e.waiting) continue;
+          const d = Math.hypot(angleDiff(e.theta, m.theta) * RADIUS, e.y - m.y);
+          if (d < best) { best = d; m.target = e; }
+          if (d < bestFree && !taken.has(e)) { bestFree = d; free = e; }
+        }
+        if (free) m.target = free;
+        if (!m.target && this.boss.active) m.boss = true;
+      }
+      const tp = m.target ?? (m.boss && this.boss.active ? this.boss : null);
+      if (tp) {
+        const want = Math.atan2(tp.y - m.y, angleDiff(tp.theta, m.theta) * RADIUS);
+        let d = want - m.ang;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        const turn = TUNING.missileTurn * (0.6 + Math.min(1, m.age)) * dt; // svänger snabbare ju längre den flugit
+        m.ang += Math.sign(d) * Math.min(Math.abs(d), turn);
+      }
+      m.velTheta = (Math.cos(m.ang) * m.speed) / RADIUS; m.velY = Math.sin(m.ang) * m.speed;
+      m.theta = wrapAngle(m.theta + m.velTheta * dt);
+      m.y = Math.min(Y_MAX, Math.max(Y_MIN, m.y + m.velY * dt)); // glider längs tak och golv i stället för att försvinna
+      if (m.life <= 0) { m.alive = false; continue; }
+      for (const e of this.enemies) {
+        if (!e.alive || e.waiting) continue;
+        const dx = angleDiff(m.theta, e.theta) * RADIUS, dy = m.y - e.y;
+        if (dx * dx + dy * dy >= ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R + 0.4) * sc) ** 2) continue;
+        m.alive = false;
+        this.blast(m.theta, m.y, e, hooks); // starkt som bomben: träffen dödar målet oavsett liv, och allt runt omkring
+        break;
+      }
+      if (m.alive && this.boss.active && this.boss.enter <= 0 && !this.boss.burrow) {
+        const sh = bossShape(), dx = angleDiff(m.theta, this.boss.theta) * RADIUS, dy = m.y - this.boss.y;
+        if ((dx / (sh.rx + BULLET_R)) ** 2 + (dy / (sh.ry + BULLET_R)) ** 2 < 1) { m.alive = false; this.damageBoss(TUNING.bossHealth * BOMB_BOSS, false, hooks); } // lika mycket som en bomb
+      }
+    }
+  }
+
   /** Bomben: en chockvåg från skeppet. En i taget. */
   private useBomb(hooks: Hooks): void {
     const s = this.ship, w = this.wave;
@@ -714,7 +817,7 @@ export class Game {
   update(dt: number, input: Input, hooks: Hooks): void {
     if (this.introHold > 0 || this.ship.arrive > 0) input = { moveX: 0, moveY: 0, fire: false, fireDir: 0 }; // banintrot och entrén: ingenting du trycker styr skeppet, och du kan varken skjuta eller ta skada
     if (this.skepp2) this.runRail(dt, input, hooks); // skepp 2: Shift/LT laddar railgun (ingen roll, ingen slow motion)
-    if (input.bomb) { input.bomb = false; this.useBomb(hooks); } // bomben: samma på båda skeppen
+    if (input.bomb) { input.bomb = false; if (this.raptor) this.useMissiles(hooks); else this.useBomb(hooks); } // bomben: chockvåg på Phantom, målsökande robotar på Raptor
     this.time += dt;
     if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
     const ship = this.ship;
@@ -881,6 +984,7 @@ export class Game {
       }
     }
     this.updateWave(dt, hooks);
+    this.updateMissiles(dt, hooks);
     this.updatePulse(dt);
     this.updateCrystals(dt, hooks);
     this.collide(hooks);

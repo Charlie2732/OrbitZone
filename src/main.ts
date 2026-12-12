@@ -63,6 +63,7 @@ const BASE_SCALE = TUNING.shipScale, BASE_HIT = TUNING.shipHit;
 function applyShip(id: ShipModelId): void {
   const k = id === 'jakt' ? JAKT_SCALE / BASE_SCALE : 1;
   TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * k;
+  game.raptor = id === 'jakt'; // Raptor: robotar i stället för bomben
 }
 applyShip(startShip);
 if (PICKABLE.some((p) => p.id === startShip)) setShipPicker(PICKABLE, startShip, (id) => { applyShip(id as ShipModelId); renderer.setShipModel(id as ShipModelId); saveShip(id as ShipModelId); });
