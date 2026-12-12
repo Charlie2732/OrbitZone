@@ -20,6 +20,7 @@ export function lavaGroundHeight(theta: number, r: number, radius: number): numb
 
 /** Himlen: mörk med röd/orange glöd vid horisonten, askmoln och tre vulkaner som svarta silhuetter (ritade i shadern, platt bild). */
 const VOLCANO_SKY_GLSL = `
+  float vh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float angd(float a, float b) { return abs(mod(a - b + 3.14159265, 6.2831853) - 3.14159265); }
   vec3 volcanoSky(vec3 d, float t) {
     float h = d.y, az = atan(d.x, d.z);
@@ -50,6 +51,20 @@ const VOLCANO_SKY_GLSL = `
     }
     col += vec3(0.8, 0.2, 0.03) * back * 0.32 * uCrater; // glöd bakom bergen
     col += vec3(1.5, 0.45, 0.06) * glowTop * uCrater;
+    // åska i askmolnen: ungefär var femte sekund (slumpad) slår en grenad blixt ner, med flimrande ljus som lyser upp molnen en kort stund
+    float cell = floor(t / 5.0);
+    float bt = t - (cell * 5.0 + vh(vec2(cell, 1.7)) * 3.5);
+    float on = step(0.4, vh(vec2(cell, 4.1))) * step(0.0, bt) * step(bt, 0.6);
+    float benv = on * exp(-bt * 7.0) * (0.55 + 0.45 * step(0.0, sin(bt * 70.0)));
+    float az0 = vh(vec2(cell, 9.3)) * 6.2831853, bph = vh(vec2(cell, 2.9)) * 6.28;
+    float jag = 0.03 * sin(h * 37.0 + bph) + 0.015 * sin(h * 83.0 + bph * 2.0) + 0.006 * sin(h * 190.0);
+    float dA = angd(az, az0 + jag), dB = angd(az, az0 + jag + (0.2 - h) * 0.55);
+    float span = smoothstep(0.0, 0.03, h) * (1.0 - smoothstep(0.3, 0.38, h));
+    float bolt = (exp(-dA * dA * 60000.0) + 0.25 * exp(-dA * dA * 2500.0)) * span;
+    float branch = (exp(-dB * dB * 90000.0) + 0.2 * exp(-dB * dB * 3000.0)) * smoothstep(0.02, 0.05, h) * (1.0 - smoothstep(0.18, 0.2, h));
+    vec3 lc = vec3(0.7, 0.62, 1.0);
+    col += lc * (bolt + 0.7 * branch) * benv * 3.0 * uBolt;
+    col += lc * benv * uBolt * (0.05 + 0.5 * cloud) * smoothstep(0.0, 0.08, h) * 0.6;
     float sil = 1.0 - smoothstep(ridge - 0.003, ridge + 0.003, h); // svart silhuett under åsen
     vec3 rock = vec3(0.006, 0.003, 0.003) + vec3(1.0, 0.2, 0.02) * vein * 0.35 * (0.7 + 0.3 * sin(t * 0.8));
     col = mix(col, rock, sil);
@@ -60,9 +75,9 @@ const VOLCANO_SKY_GLSL = `
 function makeSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uTime: { value: 0 }, uCrater: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uCrater: { value: 1 }, uBolt: { value: 1 } },
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform float uTime; uniform float uCrater; varying vec3 vDir;
+    fragmentShader: `uniform float uTime; uniform float uCrater; uniform float uBolt; varying vec3 vDir;
       ${VOLCANO_SKY_GLSL}
       void main() {
         gl_FragColor = vec4(volcanoSky(normalize(vDir), uTime), 1.0);
@@ -323,6 +338,7 @@ export function makeVolcano(radius: number, flakes: number): VolcanoWorld {
   // fps-test: ?utankrater tar bort kraterglöden på himlen, ?utangnistor tar bort askan och gnistorna
   const q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
   if (q.has('utankrater')) sky.material.uniforms.uCrater.value = 0;
+  if (q.has('utanblixt')) sky.material.uniforms.uBolt.value = 0; // fps-test: ingen åska
   if (q.has('utangnistor')) ash.visible = false;
   return {
     group,
