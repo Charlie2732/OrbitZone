@@ -18,4 +18,12 @@ describe('bana 1: blinkande fönster', () => {
     expect(shader.fragmentShader).toContain('uBlink');
     expect(shader.fragmentShader).toContain('trasig lampa');
   });
+  it('husen har neonkanter och färgvariation i shadern, men inga skyltar (ingen ny geometri)', () => {
+    const mat = makeCityMaterial();
+    const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <common>#include <begin_vertex>', fragmentShader: '#include <common>#include <color_fragment>#include <roughnessmap_fragment>#include <metalnessmap_fragment>#include <emissivemap_fragment>' };
+    (mat.onBeforeCompile as unknown as (s: typeof shader) => void)(shader);
+    expect(shader.fragmentShader).not.toContain('neonskylt');
+    expect(shader.fragmentShader).toContain('neonkanter längs taket och husets lodräta hörn');
+    expect(shader.fragmentShader).toContain('variation i husens mörka färg');
+  });
 });

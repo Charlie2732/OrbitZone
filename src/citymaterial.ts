@@ -44,7 +44,10 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
           float v = vLocal.y + vDim.y * 0.5; // höjd över husets fot
           float face = alongX ? (vFaceN.z > 0.0 ? 1.0 : 2.0) : (vFaceN.x > 0.0 ? 3.0 : 4.0);
           float tint = 0.8 + 0.4 * hash31(vec3(seed, face, 3.0));
-          base = vec3(0.045, 0.055, 0.075) * tint * dim;
+          // variation i husens mörka färg: blåsvart, lila, grönaktigt eller grått, olika per hus (men samma runt hela huset)
+          float hv = hash31(vec3(seed, 1.0, 8.0));
+          vec3 tone = hv < 0.25 ? vec3(0.045, 0.055, 0.075) : hv < 0.5 ? vec3(0.07, 0.04, 0.09) : hv < 0.75 ? vec3(0.035, 0.065, 0.075) : vec3(0.06, 0.06, 0.07);
+          base = tone * tint * dim;
           // fönstrens rutnät
           float cw = 0.34, ch = 0.42;
           float nU = max(1.0, floor((extU - 0.12) / cw));
@@ -56,6 +59,7 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
           vec2 f = vec2(fract(gu), fract(gv));
           bool inside = gu >= 0.0 && gu < nU && gv >= 0.0 && gv < floor(topLimit);
           bool pane = inside && f.x > 0.18 && f.x < 0.82 && f.y > 0.2 && f.y < 0.8;
+          if (!pane) base *= (0.9 + 0.2 * hash31(vec3(floor(gu / 3.0), floor(gv / 2.0), seed + 31.0))) * (0.85 + 0.3 * smoothstep(0.0, vDim.y, v)); // fläckvis variation och lite ljusare uppåt, så väggen inte är platt
           if (pane) {
             float hh = hash31(vec3(iu, iv, seed + face * 13.0));
             float lit = hh < ${LIT_SHARE.toFixed(2)} ? 1.0 : 0.0;
@@ -83,11 +87,13 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
           base = mix(base, vec3(0.02, 0.008, 0.05) * dim, ground);
           gEmis = mix(gEmis, vec3(0.1, 0.03, 0.22), ground * 0.85);
           gRough = mix(gRough, 0.9, ground); gMetal = mix(gMetal, 0.0, ground);
-          // tunn neonlinje längs taket
+          // neonkanter längs taket och husets lodräta hörn, rosa eller cyan, på de flesta hus (de som saknade får det oftast här)
+          float nk = vInfo.y > 0.5 ? vInfo.y : (hash31(vec3(seed, 2.0, 9.0)) < 0.7 ? 1.0 + step(0.5, hash31(vec3(seed, 4.0, 1.0))) : 0.0);
           float lip = vDim.y - v;
-          if (vInfo.y > 0.5 && lip < 0.07) {
-            vec3 neon = vInfo.y < 1.5 ? vec3(0.1, 0.9, 1.2) : vec3(1.2, 0.15, 0.9);
-            gEmis = neon * (0.5 + 0.5 * dim);
+          float corner = extU * 0.5 - abs(u);
+          if (nk > 0.5 && (lip < 0.08 || (corner < 0.04 && ground < 0.5))) {
+            vec3 neon = nk < 1.5 ? vec3(0.1, 0.9, 1.2) : vec3(1.2, 0.15, 0.9);
+            gEmis = neon * (0.55 + 0.65 * dim) * (lip < 0.08 ? 1.0 : 1.0 - ground);
             base = vec3(0.0);
           }
         }`)
