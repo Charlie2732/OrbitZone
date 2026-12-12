@@ -18,5 +18,5 @@ export function parseParams(search: string): TestParams {
   }
   const s = q.get('skepp');
   const ship: ShipId = s === 'pil' || s === 'klinga' || s === 'vinge' ? s : DEFAULT_SHIP;
-  return { enemies, invincible: q.has('ododlig'), debug: q.has('debug'), ship, boss: [...q.keys()].some((k) => k.startsWith('boss')), level: q.get('bana')?.startsWith('2') ? 2 : q.get('bana')?.startsWith('3') ? 3 : 1, shipModel: s === '2' ? 'skepp2' : 'klinga' }; // ?skepp=2: testskeppet skepp2.glb
+  return { enemies, invincible: q.has('ododlig'), debug: q.has('debug'), ship, boss: [...q.keys()].some((k) => k.startsWith('boss')), level: q.get('bana')?.startsWith('2') ? 2 : q.get('bana')?.startsWith('3') ? 3 : q.get('bana')?.startsWith('4') ? 4 : 1, shipModel: s === '2' ? 'skepp2' : 'klinga' }; // ?skepp=2: testskeppet skepp2.glb
 }

@@ -36,12 +36,14 @@ function goToLevel(level: number): void {
   setMusicLevel(level);
   if (level === 2) announce('BANA 2: ÖKNEN');
   if (level === 3) announce('BANA 3: ISVÄRLDEN');
+  if (level === 4) announce('BANA 4: VULKANEN');
 }
 if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCount = 0; // ?flotta: bara krigsskeppen, för test
 if (new URLSearchParams(window.location.search).has('jagare')) { TUNING.hunterCount = 1; game.noFleet = true; } // ?bana=2&jagare: en enda jägare, för test
 if (new URLSearchParams(window.location.search).has('slow')) game.alwaysSlow = true; // ?slow: slow motion vid varje väjning, för test
 if (params.level === 2) goToLevel(2);
 if (params.level === 3) goToLevel(3); // ?bana=3: isvärlden, för test
+if (params.level === 4) goToLevel(4); // ?bana=4: vulkanvärlden, för test
 if (params.boss && params.level === 3) { game.targetEnemies = 0; game.fills = 2; game.startBoss(); } // ?bana=3&boss: tefatet, bana 3:s boss, för att se det
 if (params.boss && params.level === 2) { TUNING.hunterCount = 0; game.targetEnemies = 0; TUNING.stormStrength = 0; game.fills = 2; game.startBoss(); } // ?bana=2&boss: möt bana 2:s boss direkt, för att testa
 const quality = new Quality();

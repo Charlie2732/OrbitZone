@@ -19,3 +19,5 @@
 - Fiendemodell tefat bana 3: Meshy AI (`public/models/tefat.glb`)
 - Skeppsmodell skepp 2: Meshy AI (`public/models/skepp2.glb`)
 - Bossmodell tefat bana 3: Meshy AI (`public/models/ufoboss.glb`)
+- Basaltpelare bana 4: Meshy AI (`public/models/basalt.glb`)
+- Borrstation bana 4: Meshy AI (`public/models/borr.glb`)
