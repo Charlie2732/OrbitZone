@@ -492,16 +492,16 @@ export class Game {
     }
   }
 
-  /** Kamerans mittpunkt i sidled (theta) och tefatets fasta vinkelavstånd från den, båda sätts av huvudloopen. Tefatet sitter alltid på samma plats i bild (65 % av skärmbredden från vänster). */
-  camTheta = 0;
-  ufoArc = 0.3;
-  /** Glider bara upp och ner (±1,2 enheter, ca 9 s per varv). I sidled ligger det fast i bild: kamerans mitt + ufoArc. */
+  /** Tefatets fasta plats i banan (theta). Det står stilla: följer varken skeppet eller kameran. */
+  private ufoAnchor = 0;
+  /** Glider bara upp och ner (±1,2 enheter, ca 9 s per varv). I sidled står det helt stilla. */
   private moveUfoBoss(dt: number): void {
     const b = this.boss;
     b.swayT += dt;
-    b.theta = wrapAngle(this.camTheta + this.ufoArc);
+    b.theta = this.ufoAnchor;
     b.y = TUNING.ufoHeight + 1.2 * Math.sin((b.swayT * Math.PI * 2) / 9);
   }
+
   /** Bossen är på väg: skott och kristaller försvinner, fienderna flyr, och sedan möter du bara bossen. */
   startBoss(hooks?: Hooks): void {
     for (const b of this.enemyBullets) b.alive = false;
@@ -512,7 +512,7 @@ export class Game {
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
-    if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.camTheta + this.ufoArc); } // tefatet är framme direkt och svävar kring sin plats
+    if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
     hooks?.bossSpawned?.(b);
   }
 

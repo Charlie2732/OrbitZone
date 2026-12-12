@@ -364,17 +364,6 @@ export class Renderer {
     this.applyPixelRatio(true);
   }
 
-  /** Tefatets vinkelavstånd från kamerans mitt (radianer, positivt åt höger): det önskade, men aldrig större än att tefatets högra kant (halva bredden + 10 %, räknat i kamerans sidled med perspektiv) hamnar innanför 88 % av halva skärmbredden. */
-  ufoArcFit(want: number, size: number, y: number): number {
-    this.camera.updateMatrixWorld();
-    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0), v = new THREE.Vector3();
-    const edge = (a: number): number => v.set(RADIUS * Math.sin(this.camTheta + a), y, RADIUS * Math.cos(this.camTheta + a)).addScaledVector(right, size * 0.55).project(this.camera).x;
-    if (edge(want) <= 0.88) return want;
-    let lo = 0, hi = want;
-    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (edge(mid) <= 0.88) lo = mid; else hi = mid; }
-    return lo;
-  }
-
   /** Halva synliga bågen runt kamerans mitt, i radianer (kameran står ett cylinderradie ut). */
   get viewHalfArc(): number {
     // vinkeln θ där en punkt på banan hamnar vid skärmkanten: R·sinθ / (D − R·cosθ) = h
@@ -609,8 +598,7 @@ export class Renderer {
     g.visible = level === 3 && boss.active;
     if (!g.visible) return;
     const L = bossShape().size, u = L / 1.9; // modellen är 1,9 i diameter
-    const th = this.camTheta + this.ufoArcFit(TUNING.ufoDistance / RADIUS, bossShape().size, TUNING.ufoHeight); // vinkeln räknas om för varje bild från kamerans läge just nu, så att tefatet inte hoppar mot kameran när simuleringen kör 0, 1 eller 2 steg per bild
-    g.position.set(RADIUS * Math.sin(th), boss.y, RADIUS * Math.cos(th));
+    g.position.set(RADIUS * Math.sin(boss.theta), boss.y, RADIUS * Math.cos(boss.theta));
     // Lutningen räknas från kameran (så att kupolen syns), men tefatet vrids inte mot spelaren: det snurrar bara runt sin egen axel.
     const cam = this.camera.position, camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z);
     const sw = boss.swayT;

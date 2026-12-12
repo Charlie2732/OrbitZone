@@ -64,7 +64,7 @@ export interface Tuning {
   tefatSpeed: number; // tefatets fart mot spelaren (enheter/s)
   ufoSize: number; // bana 3:s boss, tefatet: diameter (enheter)
   ufoHeight: number; // höjd (mitten) över botten
-  ufoDistance: number; // avstånd i sidled från bildens mitt (där skeppet är) till tefatet, i enheter längs banan. Fast i bild.
+  ufoDistance: number; // avstånd i sidled från skeppet (åt höger) där tefatet står stilla när bossen dyker upp, i enheter längs banan
   ufoTilt: number; // lutning mot kameran (grader)
   ufoSpin: number; // snurrfart runt egen lodrät axel (grader per sekund)
   ufoDome: number; // glödstyrka: kupolen (isblå)
@@ -166,9 +166,9 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'moonCharge', group: 'Halvmåne (bana 3)', label: 'Uppladdningstid (s)', min: 0.3, max: 3, step: 0.1, value: 1 },
   { key: 'moonShots', group: 'Halvmåne (bana 3)', label: 'Antal skott per solfjäder', min: 1, max: 9, step: 1, value: 3 },
   { key: 'tefatSpeed', group: 'Tefat (bana 3)', label: 'Fart (enh/s)', min: 3, max: 30, step: 0.5, value: 10 },
-  { key: 'ufoSize', group: 'Tefat-boss (bana 3)', label: 'Storlek: diameter (enheter)', min: 6, max: 26, step: 0.5, value: 14 },
+  { key: 'ufoSize', group: 'Tefat-boss (bana 3)', label: 'Storlek: diameter (enheter)', min: 6, max: 26, step: 0.5, value: 10 },
   { key: 'ufoHeight', group: 'Tefat-boss (bana 3)', label: 'Höjd (mitten)', min: 4, max: 15, step: 0.1, value: 10.6 },
-  { key: 'ufoDistance', group: 'Tefat-boss (bana 3)', label: 'Avstånd från skeppet (enheter, fast i bild)', min: 0, max: 26, step: 0.5, value: 16 },
+  { key: 'ufoDistance', group: 'Tefat-boss (bana 3)', label: 'Avstånd från skeppet när bossen dyker upp (enheter)', min: 5, max: 40, step: 0.5, value: 20 },
   { key: 'ufoTilt', group: 'Tefat-boss (bana 3)', label: 'Lutning mot kameran (°)', min: -30, max: 40, step: 1, value: 15 },
   { key: 'ufoSpin', group: 'Tefat-boss (bana 3)', label: 'Snurrfart (°/s)', min: -60, max: 60, step: 1, value: 10 },
   { key: 'ufoDome', group: 'Tefat-boss (bana 3)', label: 'Glöd: kupol', min: 0, max: 20, step: 0.5, value: 3 },
