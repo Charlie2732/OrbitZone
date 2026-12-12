@@ -88,6 +88,8 @@ export interface Tuning {
   stormEvery: number; // sekunder från en sandstorm till nästa
   fleetSpeed: number; // krigsskeppens fart (enheter/s)
   fleetEvery: number; // sekunder från att en formation lämnat till nästa
+  windowBlink: number; // bana 1: andel av husens fönster som tänds och släcks långsamt (resten ändras aldrig)
+  windowBlinkSpeed: number; // bana 1: takten på de blinkande fönstren (1 = normal)
   musicVolume: number; // 0 = ingen musik
   camMobile: number; // telefon liggande: kamerans avstånd gånger det här (lägre = närmare, cylindern och allt i den blir större, men du ser mindre åt sidorna)
   camArc: number; // hur stor del av banan som syns: halva bågen i grader (45 = en fjärdedel av omkretsen). Lägre = närmare
@@ -201,6 +203,8 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'stormEvery', group: 'Sandstorm', label: 'Kommer var (s)', min: 20, max: 120, step: 5, value: 40 },
   { key: 'fleetSpeed', group: 'Krigsskepp (bana 2)', label: 'Fart (enh/s)', min: 6, max: 35, step: 1, value: 19 },
   { key: 'fleetEvery', group: 'Krigsskepp (bana 2)', label: 'Paus mellan formationer (s)', min: 3, max: 60, step: 1, value: 12 },
+  { key: 'windowBlink', group: 'Stad (bana 1)', label: 'Blinkande fönster (andel)', min: 0, max: 0.5, step: 0.01, value: 0.15 },
+  { key: 'windowBlinkSpeed', group: 'Stad (bana 1)', label: 'Blinkhastighet (x)', min: 0.2, max: 4, step: 0.1, value: 1 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
   { key: 'camMobile', group: 'Kamera', label: 'Närmare på telefon (x)', min: 0.6, max: 1.2, step: 0.01, value: 1 },
   { key: 'camArc', group: 'Kamera', label: 'Synlig båge (halv, grader)', min: 20, max: 60, step: 1, value: 38 },

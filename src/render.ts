@@ -1152,6 +1152,7 @@ export class Renderer {
       r.material.color.setRGB(desert ? 1.0 : ice ? 0.5 : lava ? 1.0 : 0.55, desert ? 0.55 : ice ? 1.25 : lava ? 0.28 : 0.26, desert ? 0.18 : ice ? 1.7 : lava ? 0.05 : 1.0);
       if (r.material.fog === ice) { r.material.fog = !ice; r.material.needsUpdate = true; } // isringen är självlysande och ska inte dimmas bort på bortre sidan
     }
+    this.rings[1].visible = desert || ice || lava; // nedre ringen är dold bara på bana 1; övriga banor oförändrade
     // bana 3: ringarna är lite tunnare (isblå och självlysande, så de tar bloom)
     this.rings.forEach((r, i) => {
       if (ice) { if (!this.ringFull[i]) this.ringFull[i] = r.geometry; r.geometry = new THREE.TorusGeometry(RADIUS, 0.07, 6, 256).rotateX(Math.PI / 2); }
@@ -1165,6 +1166,15 @@ export class Renderer {
     this.sun.color.set(desert ? 0xffa050 : ice ? 0xb8dcff : lava ? 0xff6a30 : 0xffffff);
     this.sun.intensity = desert ? 3 : ice ? 2.7 : lava ? 1.2 : 1.2;
     if (desert || ice || lava) this.sun.position.set(-10, 1.5, -7); else this.sun.position.set(-3, 5, 2);
+  }
+
+  /** Bana 1: de blinkande fönstrens tid, andel och takt (värdena kommer från panelen) skickas till stadens shader. */
+  private updateWindows(): void {
+    const u = ((this.city as THREE.Mesh | undefined)?.material as THREE.Material | undefined)?.userData.windowUniforms;
+    if (!u) return;
+    u.uTime.value = this.time;
+    u.uBlink.value = TUNING.windowBlink;
+    u.uBlinkSpeed.value = TUNING.windowBlinkSpeed;
   }
 
   /** Stormen räknar bara tid medan bana 2 spelas, så den står still på startsidan. */
@@ -1186,6 +1196,7 @@ export class Renderer {
     this.city = makeCityMesh(cityBuildings(RADIUS));
     this.scene.add(this.city);
     this.rings = [makeRing(RADIUS, HEIGHT, 0.11), makeRing(RADIUS, -0.55, 0.11)];
+    this.rings[1].visible = false; // bana 1 (så spelet startar): den nedre ringen under husen är dold; setLevel visar den igen på bana 2–4
     this.scene.add(...this.rings);
     this.cylinder = makeCylinder(RADIUS, HEIGHT);
     this.scene.add(this.cylinder);
@@ -1282,6 +1293,7 @@ export class Renderer {
       this.pulseFx.update(game.pulse, TUNING.shockRadius);
     }
     this.updateStorm(dt, game);
+    this.updateWindows();
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till

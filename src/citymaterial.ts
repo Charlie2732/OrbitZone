@@ -10,7 +10,11 @@ export const LIT_SHARE = 0.3; // andel tända fönster
 
 export function makeCityMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.6 });
+  // blinkande fönster: tid, andel (0–1) och takt. Renderaren uppdaterar värdena varje bild (se Renderer.draw).
+  const windowUniforms = { uTime: { value: 0 }, uBlink: { value: 0.15 }, uBlinkSpeed: { value: 1 } };
+  mat.userData.windowUniforms = windowUniforms;
   mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, windowUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aDim; attribute vec4 aInfo;
@@ -22,6 +26,7 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vLocal; varying vec3 vFaceN; varying vec3 vDim; varying vec4 vInfo;
+        uniform float uTime; uniform float uBlink; uniform float uBlinkSpeed;
         vec3 gEmis; float gRough; float gMetal;
         float hash31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         void facade(inout vec3 base) {
@@ -52,15 +57,25 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
           bool pane = inside && f.x > 0.18 && f.x < 0.82 && f.y > 0.2 && f.y < 0.8;
           if (pane) {
             float hh = hash31(vec3(iu, iv, seed + face * 13.0));
-            if (hh < ${LIT_SHARE.toFixed(2)}) {
-              float h2 = hash31(vec3(iu + 5.0, iv + 9.0, seed));
-              vec3 warm = vec3(1.25, 0.9, 0.5), cyan = vec3(0.2, 0.95, 1.25); // lyser, men inte så mycket att bloom flyter ihop
-              gEmis = (h2 < 0.62 ? warm : cyan) * dim * (0.8 + 0.5 * hash31(vec3(iv, iu, seed + 3.0)));
-              base = vec3(0.0);
-            } else {
-              base = vec3(0.012, 0.022, 0.04) * dim; // mörkt glas som speglar lite av omgivningen
-              gRough = 0.12; gMetal = 0.9;
+            float lit = hh < ${LIT_SHARE.toFixed(2)} ? 1.0 : 0.0;
+            // De flesta fönster (1 - uBlink) ändras aldrig. Resten tänds och släcks långsamt, var och en i egen takt och fas, så aldrig alla samtidigt.
+            float hb = hash31(vec3(iu + 17.0, iv + 3.0, seed + face * 7.0));
+            if (hb < uBlink) {
+              float hp = hash31(vec3(iv + 2.0, iu + 11.0, seed + face));
+              float hs = hash31(vec3(iu + 23.0, iv + 41.0, seed));
+              float ph = fract(uTime * uBlinkSpeed * (0.04 + 0.05 * hs) + hp); // en period på ungefär 10–25 s
+              lit = smoothstep(0.0, 0.12, ph) * (1.0 - smoothstep(0.5, 0.62, ph)); // tänds långsamt, lyser en stund, slocknar långsamt
+              if (hs > 0.875) { // ett fåtal flimrar kort som en trasig lampa, då och då
+                float burst = step(0.93, fract(uTime * uBlinkSpeed * 0.11 + hp * 7.0));
+                float fl = step(0.5, hash31(vec3(floor(uTime * 14.0), iu, iv + seed)));
+                lit = burst > 0.5 ? fl : lit;
+              }
             }
+            float h2 = hash31(vec3(iu + 5.0, iv + 9.0, seed));
+            vec3 warm = vec3(1.25, 0.9, 0.5), cyan = vec3(0.2, 0.95, 1.25); // lyser, men inte så mycket att bloom flyter ihop
+            gEmis = (h2 < 0.62 ? warm : cyan) * dim * (0.8 + 0.5 * hash31(vec3(iv, iu, seed + 3.0))) * lit;
+            base = vec3(0.012, 0.022, 0.04) * dim * (1.0 - lit); // mörkt glas som speglar lite av omgivningen; helt tänt: svart under ljuset
+            gRough = mix(0.12, 0.42, lit); gMetal = mix(0.9, 0.6, lit);
           }
           // tunn neonlinje längs taket
           float lip = vDim.y - v;
