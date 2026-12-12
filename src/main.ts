@@ -5,6 +5,7 @@ import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
+import { rumble } from './gamepad';
 import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu } from './hud';
@@ -90,21 +91,25 @@ window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic()
 const hooks: Hooks = {
   shot() {
     playShot();
+    rumble(0, 0.25, 40, TUNING.rumble); // lätt puls i kontrollen
     const s = game.ship;
     particles.emitMuzzle(gunTips(ship, s.facing, s.pitch, s.roll), s.theta, s.y, s.facing, s.velTheta, quality.level);
   },
   enemyShot(kind) { playEnemyShot(kind); },
   bomb(s) {
+    rumble(0.9, 0.6, 350, TUNING.rumble);
     renderer.addTrauma(0.3);
     renderer.addExplosionLight(s.theta, s.y, 24);
     playExplosion(true);
   },
   enemyKilled(e, byBomb) {
-    hitstop = Math.max(hitstop, TUNING.hitstop / 1000);
+    const w = KILL_WEIGHT[e.kind] ?? 1; // tunga fiender ger större skakning, längre hit-stop och starkare vibration
+    hitstop = Math.max(hitstop, (TUNING.hitstop * w) / 1000);
+    rumble(0.35 * w, 0.5 * w, 130, TUNING.rumble);
     const green = e.kind === 'jagare';
     // krigsskeppet är tungt: större eldexplosion
     particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, e.kind === 'krigsskepp' ? 1.6 : 1, green ? 'green' : e.kind !== 'krigsskepp');
-    if (!byBomb) renderer.addTrauma(0.35); // bomben skakar en gång, inte en gång per fiende
+    if (!byBomb) renderer.addTrauma(0.35 * w); // bomben skakar en gång, inte en gång per fiende
     renderer.addExplosionLight(e.theta, e.y, 8, green ? 0x50ff40 : undefined);
     playExplosion();
   },
@@ -118,6 +123,7 @@ const hooks: Hooks = {
   bossBeam(phase) { playBossBeam(phase === 'fire'); },
   bossSpawned() { playRift(); },
   bossArrived(b) {
+    rumble(0.6, 0.4, 400, TUNING.rumble);
     renderer.addTrauma(0.25);
     playExplosion(true);
     renderer.addExplosionLight(b.theta, b.y, 14);
@@ -130,6 +136,8 @@ const hooks: Hooks = {
     }
   },
   bossDied(b) {
+    bossSlowLeft = BOSS_SLOW_TIME; // slow motion medan bossen sprängs
+    rumble(1, 0.8, 1500, TUNING.rumble);
     const sh = bossShape();
     const t0 = performance.now() / 1000;
     for (let i = 0; i < 14; i++) { // många explosioner över kroppen, sedan en stor på slutet
@@ -141,6 +149,8 @@ const hooks: Hooks = {
   },
   shipKilled(s) {
     hitstop = Math.max(hitstop, (TUNING.hitstop * 3) / 1000);
+    renderer.flashEdge(); // röd blixt i skärmkanten
+    rumble(1, 1, 700, TUNING.rumble);
     // en stor första smäll, sedan fem mindre som följer efter över en halv sekund
     particles.spawnExplosion(ship.model, s.theta, s.y, s.facing, s.velTheta, quality.level, 3);
     renderer.addTrauma(0.8);
@@ -162,6 +172,10 @@ let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
 const SLOW_TIME = 2.8;
+const BOSS_SLOW_TIME = 2.4; // slow motion när bossen dör (s)
+let bossSlowLeft = 0;
+/** Hur tung en fiende känns när den dör: skakning, hit-stop och vibration skalas med den. */
+const KILL_WEIGHT: Record<string, number> = { krigsskepp: 1.6, dronare: 1.5, jagare: 1.3, halvmane: 1.1, fat: 1.1, spets: 0.8, tefat: 0.8 };
 let slowLeft = 0, saves = 0;
 function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
@@ -199,8 +213,10 @@ function frame(now: number): void {
   slowLeft = Math.max(0, slowLeft - dt);
   const ramp = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
   const slow = ramp((SLOW_TIME - slowLeft) / 0.18) * ramp(slowLeft / 0.8);
-  const scale = 1 - 0.88 * slow, step = STEP * scale; // kortare steg, så att rörelsen förblir mjuk
-  renderer.slow = slow;
+  bossSlowLeft = Math.max(0, bossSlowLeft - dt);
+  const bossSlow = ramp((BOSS_SLOW_TIME - bossSlowLeft) / 0.15) * ramp(bossSlowLeft / 0.8) * (bossSlowLeft > 0 ? 1 : 0);
+  const scale = Math.max(0.12, 1 - 0.88 * slow - 0.75 * bossSlow), step = STEP * scale; // kortare steg, så att rörelsen förblir mjuk
+  renderer.slow = Math.max(slow, bossSlow * 0.7);
   game.timeScale = scale;
   muffle(slow);
   if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare

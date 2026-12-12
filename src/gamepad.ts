@@ -32,6 +32,22 @@ export function mapPad(pad: { axes: readonly number[]; buttons: readonly { press
   };
 }
 
+let lastRumble = 0;
+/** Vibration i handkontrollen (Xbox): strong = den tunga motorn, weak = den lätta, båda 0–1, ms = längd. Gör inget utan kontroll eller stöd. */
+export function rumble(strong: number, weak: number, ms: number, level = 1): void {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads || level <= 0) return;
+  const now = performance.now();
+  if (now - lastRumble < 45 && ms < 200) return; // täta skott ger inte en ny vibration varje gång
+  for (const p of navigator.getGamepads()) {
+    if (!p || !p.connected) continue;
+    const act = (p as unknown as { vibrationActuator?: { playEffect?: (type: string, params: object) => Promise<unknown> } }).vibrationActuator;
+    if (!act?.playEffect) return;
+    lastRumble = now;
+    act.playEffect('dual-rumble', { startDelay: 0, duration: ms, strongMagnitude: Math.min(1, strong * level), weakMagnitude: Math.min(1, weak * level) }).catch(() => { /* stöds inte just nu */ });
+    return;
+  }
+}
+
 /** Den första anslutna kontrollen, eller NO_PAD. */
 export function readPad(): PadState {
   const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];

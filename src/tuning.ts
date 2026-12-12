@@ -18,6 +18,7 @@ export interface Tuning {
   explosionLife: number; // s
   shakeStrength: number;
   shakeDecay: number;
+  rumble: number; // vibration i handkontrollen, 0 = av
   hitstop: number; // korta stopp i spelet vid träff, millisekunder
   vignette: number; // mörka hörn, 0 = av
   chroma: number; // färgsplittring vid stora explosioner, 0 = av // 1/s
@@ -139,6 +140,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'explosionSpeed', group: 'Explosion', label: 'Spridningsfart', min: 1, max: 40, step: 0.5, value: 10 },
   { key: 'explosionLife', group: 'Explosion', label: 'Livslängd (s)', min: 0.2, max: 4, step: 0.05, value: 1.2 },
   { key: 'shakeStrength', group: 'Skakning', label: 'Styrka', min: 0, max: 4, step: 0.05, value: 1 },
+  { key: 'rumble', group: 'Skakning', label: 'Vibration i kontrollen', min: 0, max: 1, step: 0.05, value: 1 },
   { key: 'hitstop', group: 'Skakning', label: 'Hitstop (ms)', min: 0, max: 150, step: 5, value: 40 },
   { key: 'vignette', group: 'Grafik', label: 'Vinjett', min: 0, max: 1, step: 0.01, value: 0.45 },
   { key: 'chroma', group: 'Grafik', label: 'Färgsplittring (explosion)', min: 0, max: 2, step: 0.05, value: 0.12 },
