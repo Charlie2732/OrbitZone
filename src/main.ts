@@ -176,7 +176,7 @@ function frame(now: number): void {
   muffle(slow);
   if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare
   while (acc >= step) {
-    game.camTheta = renderer.camTheta; game.ufoArc = renderer.screenArc(0.3, TUNING.ufoHeight); // tefatet låst i bild: mitten på 65 % av skärmbredden från vänster (NDC 0,3)
+    game.camTheta = renderer.camTheta; game.ufoArc = renderer.ufoArcFit(TUNING.ufoDistance / RADIUS, bossShape().size, TUNING.ufoHeight); // tefatet låst i bild: ufoDistance enheter från kamerans mitt, men hela tefatet alltid inom skärmen
     game.update(step, input, hooks);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
       for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);

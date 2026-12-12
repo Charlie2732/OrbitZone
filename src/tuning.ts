@@ -64,6 +64,7 @@ export interface Tuning {
   tefatSpeed: number; // tefatets fart mot spelaren (enheter/s)
   ufoSize: number; // bana 3:s boss, tefatet: diameter (enheter)
   ufoHeight: number; // höjd (mitten) över botten
+  ufoDistance: number; // avstånd i sidled från bildens mitt (där skeppet är) till tefatet, i enheter längs banan. Fast i bild.
   ufoTilt: number; // lutning mot kameran (grader)
   ufoSpin: number; // snurrfart runt egen lodrät axel (grader per sekund)
   ufoDome: number; // glödstyrka: kupolen (isblå)
@@ -167,11 +168,12 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'tefatSpeed', group: 'Tefat (bana 3)', label: 'Fart (enh/s)', min: 3, max: 30, step: 0.5, value: 10 },
   { key: 'ufoSize', group: 'Tefat-boss (bana 3)', label: 'Storlek: diameter (enheter)', min: 6, max: 26, step: 0.5, value: 14 },
   { key: 'ufoHeight', group: 'Tefat-boss (bana 3)', label: 'Höjd (mitten)', min: 4, max: 15, step: 0.1, value: 10.6 },
+  { key: 'ufoDistance', group: 'Tefat-boss (bana 3)', label: 'Avstånd från skeppet (enheter, fast i bild)', min: 0, max: 26, step: 0.5, value: 16 },
   { key: 'ufoTilt', group: 'Tefat-boss (bana 3)', label: 'Lutning mot kameran (°)', min: -30, max: 40, step: 1, value: 15 },
   { key: 'ufoSpin', group: 'Tefat-boss (bana 3)', label: 'Snurrfart (°/s)', min: -60, max: 60, step: 1, value: 10 },
   { key: 'ufoDome', group: 'Tefat-boss (bana 3)', label: 'Glöd: kupol', min: 0, max: 20, step: 0.5, value: 3 },
   { key: 'ufoCore', group: 'Tefat-boss (bana 3)', label: 'Glöd: kärna under', min: 0, max: 40, step: 0.5, value: 12 },
-  { key: 'ufoLampSpeed', group: 'Tefat-boss (bana 3)', label: 'Lampor: löpljusets fart (lampor/s)', min: 0, max: 20, step: 0.5, value: 6 },
+  { key: 'ufoLampSpeed', group: 'Tefat-boss (bana 3)', label: 'Lampor: löpljusets fart (lampor/s, 0 = står still)', min: 0, max: 20, step: 0.5, value: 0 },
   { key: 'ufoLampStrength', group: 'Tefat-boss (bana 3)', label: 'Lampor: styrka', min: 0, max: 3, step: 0.1, value: 1.2 },
   { key: 'level3Pause', group: 'Turordning (bana 3)', label: 'Paus mellan stegen (s)', min: 0, max: 15, step: 0.5, value: 3 },
   { key: 'railCharge', group: 'Skepp 2', label: 'Railgun: laddtid (s)', min: 0.1, max: 4, step: 0.1, value: 0.6 },

@@ -364,17 +364,15 @@ export class Renderer {
     this.applyPixelRatio(true);
   }
 
-  /** Vinkeln (radianer, tecken som theta) från kamerans mitt till den plats på banan i höjd y som hamnar vid skärmens sidoposition ndcX (-1 vänster, 1 höger). */
-  screenArc(ndcX: number, y: number): number {
+  /** Tefatets vinkelavstånd från kamerans mitt (radianer, positivt åt höger): det önskade, men aldrig större än att tefatets högra kant (halva bredden + 10 %, räknat i kamerans sidled med perspektiv) hamnar innanför 88 % av halva skärmbredden. */
+  ufoArcFit(want: number, size: number, y: number): number {
     this.camera.updateMatrixWorld();
-    const v = new THREE.Vector3();
-    let lo = 0, hi = this.viewHalfArc * 1.3;
-    for (let i = 0; i < 30; i++) {
-      const mid = (lo + hi) / 2;
-      v.set(RADIUS * Math.sin(this.camTheta + mid), y, RADIUS * Math.cos(this.camTheta + mid)).project(this.camera);
-      if (v.x < ndcX) lo = mid; else hi = mid;
-    }
-    return (lo + hi) / 2;
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0), v = new THREE.Vector3();
+    const edge = (a: number): number => v.set(RADIUS * Math.sin(this.camTheta + a), y, RADIUS * Math.cos(this.camTheta + a)).addScaledVector(right, size * 0.55).project(this.camera).x;
+    if (edge(want) <= 0.88) return want;
+    let lo = 0, hi = want;
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (edge(mid) <= 0.88) lo = mid; else hi = mid; }
+    return lo;
   }
 
   /** Halva synliga bågen runt kamerans mitt, i radianer (kameran står ett cylinderradie ut). */
@@ -630,7 +628,7 @@ export class Renderer {
     for (let i = 0; i < this.ufoLamps.length; i++) {
       const m = this.ufoLamps[i].material as THREE.MeshBasicMaterial;
       const d = (((this.ufoHead - i) % UFO_LAMPS) + UFO_LAMPS) % UFO_LAMPS;
-      const run = Math.pow(Math.max(0, 1 - d / 4), 2); // 1 vid den som lyser just nu, tonar ut över fyra lampor
+      const run = TUNING.ufoLampSpeed > 0 ? Math.pow(Math.max(0, 1 - d / 4), 2) : 0; // 1 vid den som lyser just nu, tonar ut över fyra lampor
       if (red) m.color.setRGB(3, 0.3, 0.25); else m.color.setScalar(3 + 3 * run * k); // över 1 så att bloom tar dem; den mättade färgen ligger i texturen // över 1 så att bloom tar dem
     }
     if (this.ufoBand) (this.ufoBand.material as THREE.MeshBasicMaterial).color.setHex(red ? 0xff2010 : 0x30d0ff).multiplyScalar(red ? 4 : 2.5);
