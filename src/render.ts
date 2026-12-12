@@ -125,6 +125,39 @@ function glowVeins(m: THREE.MeshStandardMaterial): void {
   m.customProgramCacheKey = () => 'hunter';
 }
 
+const UFO_LAMPS = 14; // lampor på tefatets kant
+/** Tefatets glöd i själva ytan: bara kupolen (isblå inifrån), kärnan och en blå rim light från månens håll. Lamporna, kärnans sken och strålen är egna objekt. */
+type UfoUniforms = { uPulse: { value: number }; uMoon: { value: THREE.Vector3 }; uDomeK: { value: number }; uCoreK: { value: number } };
+function glowUfoBoss(m: THREE.MeshStandardMaterial, u: UfoUniforms): void {
+  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;\nuniform float uPulse, uDomeK, uCoreK;\nuniform vec3 uMoon;').replace('#include <map_fragment>', `#include <map_fragment>
+      float rr = length(vP.xz);
+      float domeZ = smoothstep(0.15, 0.2, vP.y) * smoothstep(0.58, 0.5, rr);
+`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      reflectedLight.directSpecular *= 1.0 - domeZ * 0.9; reflectedLight.indirectSpecular *= 1.0 - domeZ * 0.9; // inga vita reflexer av månen och snön i kupolens glas
+`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float core = smoothstep(-0.18, -0.23, vP.y) * smoothstep(0.52, 0.44, rr);
+      float nv = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+      float rimM = pow(1.0 - nv, 2.5) * clamp(dot(normalize(normal), uMoon) * 0.6 + 0.5, 0.0, 1.0); // blå rim light från månens håll: kanten lyser upp
+      vec3 domeCol = mix(vec3(0.1, 0.45, 1.0), vec3(0.5, 0.82, 1.0), pow(nv, 3.0) * 0.6) * uDomeK * 0.2 * (0.55 + 0.9 * nv) * (0.7 + 1.0 * emissiveColor.b); // isblå glas, ljusare i mitten, texturens nät syns
+      vec3 coreCol = mix(vec3(0.7, 0.3, 1.0), vec3(1.0, 0.85, 1.0), smoothstep(0.3, 0.0, rr)) * uCoreK * (0.85 + 0.3 * uPulse); // lila, vitglödande mitt
+      totalEmissiveRadiance = domeZ * domeCol + core * coreCol;`);
+  };
+  m.customProgramCacheKey = () => 'ufobossglod';
+}
+
+/** Mjuk rund ljusfläck som textur: stopp från mitten (0) till kanten (1). */
+function radialTexture(stops: [number, string][]): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d')!, g = x.createRadialGradient(64, 64, 1, 64, 64, 64);
+  for (const [t, col] of stops) g.addColorStop(t, col);
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
 /** Spelarskeppet skepp2: de gröna neonlinjerna i texturen glöder (så att bloom tar dem). Medan railgunen laddar lyser hela planet upp. */
 function glowNeon(m: THREE.MeshStandardMaterial, boost: { value: number }, charge: { value: number }): void {
   m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
@@ -331,6 +364,19 @@ export class Renderer {
     this.applyPixelRatio(true);
   }
 
+  /** Vinkeln (radianer, tecken som theta) från kamerans mitt till den plats på banan i höjd y som hamnar vid skärmens sidoposition ndcX (-1 vänster, 1 höger). */
+  screenArc(ndcX: number, y: number): number {
+    this.camera.updateMatrixWorld();
+    const v = new THREE.Vector3();
+    let lo = 0, hi = this.viewHalfArc * 1.3;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      v.set(RADIUS * Math.sin(this.camTheta + mid), y, RADIUS * Math.cos(this.camTheta + mid)).project(this.camera);
+      if (v.x < ndcX) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+
   /** Halva synliga bågen runt kamerans mitt, i radianer (kameran står ett cylinderradie ut). */
   get viewHalfArc(): number {
     // vinkeln θ där en punkt på banan hamnar vid skärmkanten: R·sinθ / (D − R·cosθ) = h
@@ -511,6 +557,84 @@ export class Renderer {
     for (const mm of this.bossMats) mm.emissiveIntensity = boss.enter > 0 ? 0.04 + 0.46 * out * out : blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5; // arg boss pulserar
     g.scale.setScalar((size / 1.9) * (0.2 + 0.8 * out));
     this.blinkEye(boss);
+  }
+
+  /** Bana 3:s boss, tefatet: svävar tungt framför dig (sker i spelets logik), snurrar långsamt runt sin lodräta axel och lutar mot kameran. */
+  private ufoBoss: THREE.Group | null = null;
+  private ufoBossInner: THREE.Object3D | null = null;
+  private ufoBossLoading = false;
+  private ufoBossSpin = 0;
+  private ufoU: UfoUniforms = { uPulse: { value: 0.5 }, uMoon: { value: new THREE.Vector3(0, 0, 1) }, uDomeK: { value: 3 }, uCoreK: { value: 12 } };
+  /** Riktiga objekt på tefatet: 14 lampor (sprites på kanten), kärnans sken (sprite under skrovet), ljusringen, och strålen (kon, fristående i scenen). */
+  private ufoLamps: THREE.Mesh[] = [];
+  private ufoBand: THREE.Mesh | null = null;
+  private ufoCore: THREE.Sprite | null = null;
+  private ufoHead = 0;
+  private ufoRedT = 0;
+  private ufoPrevFlash = 0;
+  private showUfoBoss(): void {
+    if (this.ufoBossLoading) return;
+    this.ufoBossLoading = true;
+    new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/ufoboss.glb').then((gltf) => {
+      gltf.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m && m.isMeshStandardMaterial) glowUfoBoss(m, this.ufoU);
+      });
+      const g = new THREE.Group();
+      g.add(gltf.scene);
+      hideLines(g);
+      g.visible = false;
+      g.rotation.order = 'YXZ';
+      this.scene.add(g);
+      this.ufoBoss = g; this.ufoBossInner = gltf.scene;
+      // Skrovet är som bredast i radie 0,95 vid höjd -0,08 (uppmätt på modellen). Ett tunt cyan streck (smal torus) ligger exakt på ytan där, och 14 små platta runda lampskivor ligger an mot skrovet på strecket. Barn till modellen: följer snurr, sväv och lutning.
+      const BAND_Y = -0.08, BAND_R = 0.948;
+      const band = new THREE.Mesh(new THREE.TorusGeometry(BAND_R, 0.006, 6, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x30d0ff).multiplyScalar(2.5), fog: false }));
+      band.position.y = BAND_Y; gltf.scene.add(band); this.ufoBand = band;
+      const lampTex = (col: string): THREE.CanvasTexture => { const t = radialTexture([[0, '#ffffff'], [0.3, '#ffffff'], [0.55, col], [0.85, col], [1, 'rgba(0,0,0,0)']]); t.colorSpace = THREE.SRGBColorSpace; return t; };
+      const texP = lampTex('#b040ff'), texC = lampTex('#30d0ff');
+      const disc = new THREE.CircleGeometry(0.015, 20); // en tredjedel av förra storleken
+      for (let i = 0; i < UFO_LAMPS; i++) {
+        const a = (i / UFO_LAMPS) * Math.PI * 2;
+        const lamp = new THREE.Mesh(disc, new THREE.MeshBasicMaterial({ map: i % 2 === 0 ? texP : texC, transparent: true, depthWrite: false, fog: false }));
+        lamp.position.set(Math.cos(a) * (BAND_R + 0.008), BAND_Y, Math.sin(a) * (BAND_R + 0.008)); lamp.rotation.y = Math.PI / 2 - a; // vänd rakt utåt, ligger an mot skrovet
+        gltf.scene.add(lamp); this.ufoLamps.push(lamp);
+      }
+      // kärnan: stor lila/vit glödande sprite strax under skrovet (nederkant -0,39), så att skivan inte döljer den. Barn till g: följer sväv och lutning.
+      this.ufoCore = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(220,160,255,0.85)'], [0.6, 'rgba(150,70,255,0.3)'], [1, 'rgba(100,40,230,0)']]), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+      this.ufoCore.position.set(0, -0.62, 0); this.ufoCore.scale.set(1.1, 1.1, 1); g.add(this.ufoCore);
+    }).catch((e) => console.warn('Tefatet gick inte att ladda', e));
+  }
+  private placeUfoBoss(boss: Boss, level: number, dt: number): void {
+    const g = this.ufoBoss;
+    if (!g) return;
+    g.visible = level === 3 && boss.active;
+    if (!g.visible) return;
+    const L = bossShape().size, u = L / 1.9; // modellen är 1,9 i diameter
+    g.position.set(RADIUS * Math.sin(boss.theta), boss.y, RADIUS * Math.cos(boss.theta));
+    // Lutningen räknas från kameran (så att kupolen syns), men tefatet vrids inte mot spelaren: det snurrar bara runt sin egen axel.
+    const cam = this.camera.position, camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z);
+    const sw = boss.swayT;
+    g.rotation.set((TUNING.ufoTilt * Math.PI) / 180 + 0.012 * Math.sin((sw * Math.PI * 2) / 9 + 1), camA, 0.018 * Math.sin((sw * Math.PI * 2) / 11)); // liten stamp och krängning: tungt
+    g.scale.setScalar(u);
+    this.ufoBossSpin += (dt * TUNING.ufoSpin * Math.PI) / 180;
+    if (this.ufoBossInner) this.ufoBossInner.rotation.y = this.ufoBossSpin;
+    const uu = this.ufoU, pulse = 0.5 + 0.5 * Math.sin(this.time * 2.2);
+    uu.uPulse.value = pulse; uu.uDomeK.value = TUNING.ufoDome; uu.uCoreK.value = TUNING.ufoCore;
+    uu.uMoon.value.copy(this.sun.position).normalize().transformDirection(this.camera.matrixWorldInverse); // åt månen (ljuset på bana 3) i kamerans rymd
+    // lamporna: en i taget lyser extra starkt och släcks i en svans; vid träff blinkar alla rött kort
+    this.ufoHead += dt * TUNING.ufoLampSpeed;
+    if (boss.flash > this.ufoPrevFlash + 0.05) this.ufoRedT = 0.35;
+    this.ufoPrevFlash = boss.flash; this.ufoRedT = Math.max(0, this.ufoRedT - dt);
+    const red = this.ufoRedT > 0 && Math.floor(this.ufoRedT * 24) % 2 === 0, k = TUNING.ufoLampStrength;
+    for (let i = 0; i < this.ufoLamps.length; i++) {
+      const m = this.ufoLamps[i].material as THREE.MeshBasicMaterial;
+      const d = (((this.ufoHead - i) % UFO_LAMPS) + UFO_LAMPS) % UFO_LAMPS;
+      const run = Math.pow(Math.max(0, 1 - d / 4), 2); // 1 vid den som lyser just nu, tonar ut över fyra lampor
+      if (red) m.color.setRGB(3, 0.3, 0.25); else m.color.setScalar(3 + 3 * run * k); // över 1 så att bloom tar dem; den mättade färgen ligger i texturen // över 1 så att bloom tar dem
+    }
+    if (this.ufoBand) (this.ufoBand.material as THREE.MeshBasicMaterial).color.setHex(red ? 0xff2010 : 0x30d0ff).multiplyScalar(red ? 4 : 2.5);
+    if (this.ufoCore) (this.ufoCore.material as THREE.SpriteMaterial).opacity = Math.min(1, (0.75 + 0.25 * pulse) * Math.min(1, TUNING.ufoCore / 12 + 0.3));
   }
 
   private boss2: THREE.Mesh | null = null;
@@ -929,6 +1053,7 @@ export class Renderer {
   setLevel(level: number): void {
     const desert = level === 2, ice = level === 3;
     if (desert) this.showBoss2();
+    if (ice) this.showUfoBoss();
     if (ice && !this.ice) { this.ice = makeIce(RADIUS, IS_MOBILE ? 400 : 1000); this.scene.add(this.ice.group); }
     if (this.ice) this.ice.group.visible = ice;
     if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
@@ -1050,6 +1175,7 @@ export class Renderer {
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
     this.placeBoss(game.boss, ship.theta, game.level);
     this.placeBoss2(game.boss, game.level, ship.theta, dt);
+    this.placeUfoBoss(game.boss, game.level, dt);
     if (game.level === 1) this.rift.update(game.boss, this.camera, this.time); else this.rift.mesh.visible = false; // bana 2 kommer ur sanden
     this.sand.update(game.boss, game.level, this.time);
     if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);

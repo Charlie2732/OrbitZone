@@ -42,6 +42,7 @@ if (new URLSearchParams(window.location.search).has('jagare')) { TUNING.hunterCo
 if (new URLSearchParams(window.location.search).has('slow')) game.alwaysSlow = true; // ?slow: slow motion vid varje väjning, för test
 if (params.level === 2) goToLevel(2);
 if (params.level === 3) goToLevel(3); // ?bana=3: isvärlden, för test
+if (params.boss && params.level === 3) { game.targetEnemies = 0; game.fills = 2; game.startBoss(); } // ?bana=3&boss: tefatet, bana 3:s boss, för att se det
 if (params.boss && params.level === 2) { TUNING.hunterCount = 0; game.targetEnemies = 0; TUNING.stormStrength = 0; game.fills = 2; game.startBoss(); } // ?bana=2&boss: möt bana 2:s boss direkt, för att testa
 const quality = new Quality();
 // På telefon backar kameran långt ut, så samma fart ser långsammare ut på skärmen: upp/ner får 1,5 gånger så hög fart (reglaget visar värdet).
@@ -175,6 +176,7 @@ function frame(now: number): void {
   muffle(slow);
   if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare
   while (acc >= step) {
+    game.camTheta = renderer.camTheta; game.ufoArc = renderer.screenArc(0.3, TUNING.ufoHeight); // tefatet låst i bild: mitten på 65 % av skärmbredden från vänster (NDC 0,3)
     game.update(step, input, hooks);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
       for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);

@@ -18,3 +18,4 @@
 - Fiendemodell halvmåne bana 3: Meshy AI (`public/models/halvmane.glb`)
 - Fiendemodell tefat bana 3: Meshy AI (`public/models/tefat.glb`)
 - Skeppsmodell skepp 2: Meshy AI (`public/models/skepp2.glb`)
+- Bossmodell tefat bana 3: Meshy AI (`public/models/ufoboss.glb`)

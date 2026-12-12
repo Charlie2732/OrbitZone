@@ -62,6 +62,14 @@ export interface Tuning {
   moonHp: number; // träffar en halvmåne tål
   moonShots: number; // antal skott per solfjäder
   tefatSpeed: number; // tefatets fart mot spelaren (enheter/s)
+  ufoSize: number; // bana 3:s boss, tefatet: diameter (enheter)
+  ufoHeight: number; // höjd (mitten) över botten
+  ufoTilt: number; // lutning mot kameran (grader)
+  ufoSpin: number; // snurrfart runt egen lodrät axel (grader per sekund)
+  ufoDome: number; // glödstyrka: kupolen (isblå)
+  ufoCore: number; // kärnan under (lila)
+  ufoLampSpeed: number; // lamporna på kanten: hur många lampor per sekund löpljuset springer
+  ufoLampStrength: number; // och styrka
   level3Pause: number; // bana 3: pausen mellan stegen i turordningen (s)
   railCharge: number; // skepp 2: railgunens laddtid (s)
   railDamage: number; // skepp 2: strålens skada, i vanliga skott (halvmånen tål 3, bossen räknar likadant)
@@ -157,6 +165,14 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'moonCharge', group: 'Halvmåne (bana 3)', label: 'Uppladdningstid (s)', min: 0.3, max: 3, step: 0.1, value: 1 },
   { key: 'moonShots', group: 'Halvmåne (bana 3)', label: 'Antal skott per solfjäder', min: 1, max: 9, step: 1, value: 3 },
   { key: 'tefatSpeed', group: 'Tefat (bana 3)', label: 'Fart (enh/s)', min: 3, max: 30, step: 0.5, value: 10 },
+  { key: 'ufoSize', group: 'Tefat-boss (bana 3)', label: 'Storlek: diameter (enheter)', min: 6, max: 26, step: 0.5, value: 14 },
+  { key: 'ufoHeight', group: 'Tefat-boss (bana 3)', label: 'Höjd (mitten)', min: 4, max: 15, step: 0.1, value: 10.6 },
+  { key: 'ufoTilt', group: 'Tefat-boss (bana 3)', label: 'Lutning mot kameran (°)', min: -30, max: 40, step: 1, value: 15 },
+  { key: 'ufoSpin', group: 'Tefat-boss (bana 3)', label: 'Snurrfart (°/s)', min: -60, max: 60, step: 1, value: 10 },
+  { key: 'ufoDome', group: 'Tefat-boss (bana 3)', label: 'Glöd: kupol', min: 0, max: 20, step: 0.5, value: 3 },
+  { key: 'ufoCore', group: 'Tefat-boss (bana 3)', label: 'Glöd: kärna under', min: 0, max: 40, step: 0.5, value: 12 },
+  { key: 'ufoLampSpeed', group: 'Tefat-boss (bana 3)', label: 'Lampor: löpljusets fart (lampor/s)', min: 0, max: 20, step: 0.5, value: 6 },
+  { key: 'ufoLampStrength', group: 'Tefat-boss (bana 3)', label: 'Lampor: styrka', min: 0, max: 3, step: 0.1, value: 1.2 },
   { key: 'level3Pause', group: 'Turordning (bana 3)', label: 'Paus mellan stegen (s)', min: 0, max: 15, step: 0.5, value: 3 },
   { key: 'railCharge', group: 'Skepp 2', label: 'Railgun: laddtid (s)', min: 0.1, max: 4, step: 0.1, value: 0.6 },
   { key: 'railDamage', group: 'Skepp 2', label: 'Railgun: skada (skott)', min: 1, max: 30, step: 1, value: 5 },
