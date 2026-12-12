@@ -11,7 +11,7 @@ void main() {
   float t = 0.5 - position.y;                       // 0 vid utblåset, 1 i spetsen
   float angle = atan(position.z, position.x);
   float profile = (0.82 + 0.35 * sin(min(t * 3.4, 3.14159))) * pow(max(1.0 - t, 0.0001), 0.75);
-  float wobble = uSpeed * t * 0.35 * sin(t * 11.0 - uTime * 34.0 + uSeed);
+  float wobble = uSpeed * t * 0.15 * sin(t * 11.0 - uTime * 34.0 + uSeed); // stadig låga: lite vågor
   vec3 radial = vec3(0.0, cos(angle), sin(angle));
   vec3 p = vec3(-t * uLen, 0.0, 0.0) + radial * uRad * profile;
   p.y += wobble * uRad;
@@ -24,7 +24,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
-uniform float uTime, uSpeed, uSeed, uCore, uPower;
+uniform float uTime, uSpeed, uSeed, uCore, uPower, uBlue;
 uniform vec3 uTail, uRoot, uMid;
 varying float vT, vFacing, vAngle;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -36,11 +36,13 @@ float noise(vec2 p) {
 void main() {
   float t = clamp(vT, 0.0, 1.0);
   float gas = noise(vec2(t * 9.0 - uTime * (14.0 + 12.0 * uSpeed) + uSeed, vAngle * 2.0 + uSeed));
-  gas = mix(1.0, 0.45 + 1.1 * gas, smoothstep(0.05, 0.7, t)); // lugn vid hålet, trasig mot spetsen
+  gas = mix(1.0, 0.7 + 0.6 * gas, smoothstep(0.05, 0.7, t)); // lugn vid hålet, bara lätt ojämn mot spetsen
 
   // vitgul vid hålet, sedan orange, sedan skeppets lila/magenta längst bak
-  vec3 colour = mix(uMid, uTail, smoothstep(0.3, 0.62, t));
-  colour = mix(uRoot, colour, smoothstep(0.04, 0.3, t));
+  // vid hög gas blir lågan blåvit (hetare), med orange kvar längst bak
+  vec3 midC = mix(uMid, vec3(0.2, 0.55, 1.0), uBlue), rootC = mix(uRoot, vec3(0.8, 0.92, 1.0), uBlue);
+  vec3 colour = mix(midC, uTail, smoothstep(0.3, 0.62, t));
+  colour = mix(rootC, colour, smoothstep(0.04, 0.3, t));
   colour = mix(colour, vec3(1.0, 0.96, 0.8), uCore * (1.0 - smoothstep(0.05, 0.4, t)));
 
   // ringarna bakom en efterbrännare: syns i fart och bleknar bakåt
@@ -95,7 +97,7 @@ export class JetFlames {
       for (const [core, len, rad] of [[0, 1, 1], [1, 0.5, 0.55]]) {
         const mat = new THREE.ShaderMaterial({
           vertexShader: VERT, fragmentShader: FRAG, ...additive,
-          uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core }, uPower: { value: 1 }, uTail: { value: this.tail }, uRoot: { value: this.root }, uMid: { value: this.mid } },
+          uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core }, uPower: { value: 1 }, uBlue: { value: 0 }, uTail: { value: this.tail }, uRoot: { value: this.root }, uMid: { value: this.mid } },
         });
         this.add(new THREE.Mesh(tube, mat), -0.498, side);
         this.flames.push({ mat, len, rad });
@@ -126,11 +128,13 @@ export class JetFlames {
     const kick = Math.max(0, thrust - s); // extra långt just när gasen slås på
     this.tail.setHSL((this.fixedHue ?? TUNING.flameHue) / 360, 1, 0.5);
     const power = TUNING.flamePower * (1 + 0.35 * s + 0.5 * kick);
-    const flicker = 1 + 0.05 * Math.sin(time * 47) + 0.04 * Math.sin(time * 83) + s * 0.07 * Math.sin(time * 29);
+    const flicker = 1 + 0.02 * Math.sin(time * 47) + 0.015 * Math.sin(time * 83) + s * 0.03 * Math.sin(time * 29); // stadigare låga
+    const blue = this.fixedHue === null ? 0.75 * s : 0; // Raptor har redan blå låga
     for (const f of this.flames) {
       f.mat.uniforms.uTime.value = time;
       f.mat.uniforms.uSpeed.value = s;
       f.mat.uniforms.uPower.value = power;
+      f.mat.uniforms.uBlue.value = blue;
       f.mat.uniforms.uLen.value = (0.24 + 0.12 * s + 0.08 * kick) * TUNING.flameLength * f.len * flicker * this.length;
       f.mat.uniforms.uRad.value = 0.052 * (1 - 0.2 * s) * f.rad * this.length;
     }
