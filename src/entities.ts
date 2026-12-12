@@ -115,7 +115,7 @@ export const SWERVE_TIME = 0.7;
 const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
 const SWERVE_LIFT = 2; // det lilla lyftet när du flyger rakt fram
 const SWERVE_DISTANCE = 6; // så långt ur skottlinjen planet går
-const ARRIVE_FROM = 24; // så långt bakifrån (enheter) planet kommer
+const ARRIVE_FROM = 40; // så långt bakifrån (enheter) planet kommer: utanför bildens vänstra kant, så det flyger in i full fart
 /** Hur långt (i vinkel) planet ritas från sin riktiga plats under entrén: swishar in bakifrån och bromsar in. */
 export const arriveOffset = (s: Ship): number => (-s.facing * ARRIVE_FROM * (Math.max(0, s.arrive) / ARRIVE_TIME) ** 3) / RADIUS;
 /** 0–1: hur fort planet flyger (för motorlågan). 0 = står still, 1 = full fart eller entrén. */
@@ -270,6 +270,18 @@ export class Game {
   /** 1 = vanlig fart. Mindre i slow motion: då går allt segt utom din eld, som håller full fart. */
   timeScale = 1;
 
+  /**
+   * Banintrot: i så här många sekunder finns inga fiender (inte heller turordningar eller jägare). När tiden är slut placeras de
+   * som vid banstart. Skeppet och banan kör som vanligt under tiden.
+   */
+  introHold = 0;
+  private heldTarget = 0;
+  holdIntro(seconds: number): void {
+    if (this.introHold <= 0) this.heldTarget = this.targetEnemies;
+    this.introHold = seconds; this.targetEnemies = 0;
+    for (const e of this.enemies) e.alive = false;
+  }
+
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
     this.level = level;
@@ -291,6 +303,13 @@ export class Game {
     this.rail.charging = false; this.rail.charge = 0; this.rail.fireT = -1; this.pulse.active = false; this.pulse.rest = 0;
     this.hunterPause = 2;
     this.fleetPause = 8;
+    this.placeLevelEnemies();
+  }
+
+  /**
+   * Placerar banans fiender (och startar turordningar och jägare enligt banan). Anropas av reset() och när banintrot är slut.
+   */
+  private placeLevelEnemies(): void {
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
     this.l3Step = L3_ORDER.length - 1; this.l3Timer = TUNING.level3Pause; this.l3Busy = false; // bana 3:s turordning börjar om (med en paus)
     if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; else if (i < MOON_MAX + TEFAT_MAX) e.kind = 'tefat'; });
@@ -693,9 +712,11 @@ export class Game {
   }
 
   update(dt: number, input: Input, hooks: Hooks): void {
+    if (this.introHold > 0 || this.ship.arrive > 0) input = { moveX: 0, moveY: 0, fire: false, fireDir: 0 }; // banintrot och entrén: ingenting du trycker styr skeppet, och du kan varken skjuta eller ta skada
     if (this.skepp2) this.runRail(dt, input, hooks); // skepp 2: Shift/LT laddar railgun (ingen roll, ingen slow motion)
     if (input.bomb) { input.bomb = false; this.useBomb(hooks); } // bomben: samma på båda skeppen
     this.time += dt;
+    if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
     const ship = this.ship;
     if (ship.alive && ship.shield > 0) ship.shield -= dt;
     if (ship.alive && this.triple > 0) this.triple -= dt;
@@ -716,7 +737,7 @@ export class Game {
         else this.killShip(hooks); // krock med husen: skyddet hjälper inte
       }
     }
-    if (ship.arrive > 0) ship.arrive -= dt;
+    if (ship.arrive > 0 && this.introHold <= 0) ship.arrive -= dt; // under banintrot står skeppet still: entrén börjar först när texten är borta
     if (ship.alive && ship.arrive <= 0) {
       ship.fireCooldown -= dt / this.timeScale;
       if (input.fire && ship.fireCooldown <= 0 && ship.turning <= 0) {

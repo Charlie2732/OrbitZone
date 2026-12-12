@@ -11,6 +11,7 @@ import { updateHud, announce, padMenu } from './hud';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
+import { showStageIntro, STAGE_TOTAL } from './stageintro';
 import { titleVisible, dismissTitle } from './titlescreen';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
@@ -29,7 +30,9 @@ if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); } // 
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, params.shipModel);
 
 const particles = new Particles();
+let pendingStage = params.level; // banintrot visas först när startbilden är borta (och vid varje ny bana)
 function goToLevel(level: number): void {
+  pendingStage = level;
   game.startLevel(level);
   game.ship.arrive = ARRIVE_TIME;
   renderer.setLevel(level);
@@ -148,6 +151,7 @@ function frame(now: number): void {
   const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
   if (!title && !entered) { entered = true; game.ship.arrive = ARRIVE_TIME; }
   const holding = intro || title || needsRotate(); // spelet står still under studiobilden och startbilden, och när telefonen är stående
+  if (pendingStage && !holding) { showStageIntro(pendingStage); game.holdIntro(STAGE_TOTAL); pendingStage = 0; } // banintro: STAGE N och namnet; inga fiender förrän texten är borta
   if (!musicTried && !introVisible()) { musicTried = true; startMusic(); } // direkt när spelet börjar; blockerar webbläsaren det startar den vid första trycket
 
   for (let i = blasts.length - 1; i >= 0; i--) {
@@ -161,8 +165,9 @@ function frame(now: number): void {
   }
 
   const pad = pollInput();
-  if (holding) input.dodge = false;
-  if (holding) input.bomb = false; // tryck på start- eller vridsidan ska inte följa med in i spelet
+  const frozen = holding || game.introHold > 0 || game.ship.arrive > 0; // banintrot och skeppets entré
+  if (frozen) input.dodge = false; // inget som trycks under dem följer med in i spelet
+  if (frozen) input.bomb = false; // tryck på start- eller vridsidan ska inte följa med in i spelet
   if (pad.any && !introVisible()) { initAudio(); startMusic(); }
   if (pad.start && !introVisible() && !title) toggleMusic();
   padMenu(pad.nav, pad.ok);

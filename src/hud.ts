@@ -83,6 +83,9 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
   if (!bar.isConnected) document.body.append(alarm, lives, bombs, bar, count, end);
+  // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
+  const hideBar = game.introHold > 0;
+  set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
   set('bombs', game.bombs, () => { bombs.textContent = `BOMB ${'●'.repeat(game.bombs)}`; });
   const left = game.state === 'play' && game.triple > 0 ? Math.ceil(game.triple) : 0;

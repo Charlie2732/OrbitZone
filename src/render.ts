@@ -28,7 +28,7 @@ import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymaterial';
 import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
-import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
+import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
@@ -1214,8 +1214,9 @@ export class Renderer {
     let n = 0;
     const ship = game.ship;
     // skyddet efter att du dykt upp syns som en sköld runt skeppet (se writeShield)
-    if (this.shipMesh) this.shipMesh.visible = ship.alive;
-    if (ship.alive) {
+    const introHidden = game.introHold > 0; // banintrot: skeppet syns inte förrän texten är borta
+    if (this.shipMesh) this.shipMesh.visible = ship.alive && !introHidden;
+    if (ship.alive && !introHidden) {
       // När skeppsmodellen har laddats tas reservskeppets lysande kuber bort, annars hänger de kvar på banan.
       if (this.shipMesh) { const turnTo = ship.facing > 0 ? 0 : 1;
         const step = Math.max(-dt / TURN_TIME, Math.min(dt / TURN_TIME, turnTo - this.shipTurn));
@@ -1387,6 +1388,7 @@ export class Renderer {
     n = this.writeBeamFlare(n, m, col, e, game);
     this.updateBeam(game);
     if (game.ship.arrive <= 0) n = this.writeBlinker(n, m, col, e, game);
+    else n = this.writeArrivalStreaks(n, m, col, e, game);
     n = this.writeTracers(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     this.placeShield(game);
@@ -1411,6 +1413,24 @@ export class Renderer {
   }
 
   /** Liten röd varningslampa under buken som tänds mjukt en gång varannan sekund. */
+  /** Skeppets entré: tre ljusa fartstreck bakom skeppet (gnistor på rad) som är långa när det kommer in i full fart och krymper när det bromsar. */
+  private writeArrivalStreaks(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const ship = game.ship;
+    if (!ship.alive || ship.arrive <= 0 || game.introHold > 0) return n;
+    const k = Math.min(1, ship.arrive / ARRIVE_TIME) ** 2; // 1 vid start, 0 när det är framme
+    const th0 = ship.theta + arriveOffset(ship);
+    const len = 1 + 15 * k, COUNT = 26;
+    for (const dy of [-0.5, 0, 0.5]) {
+      for (let i = 0; i < COUNT; i++) {
+        if (n + 1 > MAX_PARTICLES) return n;
+        const f = i / COUNT, fade = (1 - f) * (1 - f) * (0.25 + 0.75 * k); // ljusast närmast skeppet
+        const th = th0 - (ship.facing * (1.6 + f * len)) / RADIUS;
+        n = this.puff(n, m, col, e, (RADIUS + 0.25) * Math.sin(th), ship.y + dy * (0.6 + 0.5 * (1 - f)), (RADIUS + 0.25) * Math.cos(th), 0.28 * TUNING.modelScale * (1 - 0.5 * f), 0.7 * fade, 1.5 * fade, 2.2 * fade);
+      }
+    }
+    return n;
+  }
+
   private writeBlinker(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
     const ship = game.ship, t = this.time % 2.2;
     if (!ship.alive || n + 2 > MAX_PARTICLES || t > 0.4) return n;
