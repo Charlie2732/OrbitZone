@@ -152,7 +152,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'bossRingGap', group: 'Boss', label: 'Lucka i ringen (kulor)', min: 0, max: 8, step: 1, value: 3 },
   { key: 'bossDodge', group: 'Boss', label: 'Bossen väjer (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'crystalLife', group: 'Boss', label: 'Kristallen ligger kvar (s)', min: 2, max: 20, step: 0.5, value: 4 },
-  { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 4.5 },
+  { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 6 },
   { key: 'tripleTime', group: 'Skott', label: 'Trippelskottet varar (s)', min: 3, max: 60, step: 1, value: 15 },
   { key: 'bombRange', group: 'Skott', label: 'Bombens räckvidd', min: 10, max: 60, step: 1, value: 28 },
   { key: 'shipHit', group: 'Skepp', label: 'Träffyta ditt plan', min: 0.1, max: 1, step: 0.05, value: 0.6 },

@@ -170,6 +170,6 @@ describe('svårare att träffa och samla', () => {
     expect(TUNING.bulletLife).toBe(0.6);
     expect(TUNING.enemyDodge).toBe(0.7);
     expect(TUNING.crystalLife).toBe(4);
-    expect(TUNING.crystalMagnet).toBe(4.5);
+    expect(TUNING.crystalMagnet).toBe(6);
   });
 });

@@ -569,7 +569,7 @@ export class Game {
           if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3) { this.startBoss(hooks); return; }
         }
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
-        const pull = (1 - d / TUNING.crystalMagnet) * 16 * dt;
+        const pull = (1 - d / TUNING.crystalMagnet) * 20 * dt;
         c.theta = wrapAngle(c.theta + ((dx / d) * pull) / RADIUS);
         c.y += (dy / d) * pull;
       }
