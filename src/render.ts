@@ -179,6 +179,17 @@ function glowNeon(m: THREE.MeshStandardMaterial, boost: { value: number }, charg
   m.customProgramCacheKey = () => 'neon';
 }
 
+/** Spelarskeppet jakt (?skepp=3): de blå linjerna och cockpiten i texturen (de ljusblå bildpunkterna) glöder starkt, så att bloom tar dem. Skrovet är oförändrat. */
+function glowBlue(m: THREE.MeshStandardMaterial): void {
+  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float blueZ = smoothstep(0.1, 0.45, emissiveColor.b - emissiveColor.r); // grått skrov ger ~0, blå linjer och cockpit ger högt
+      totalEmissiveRadiance = blueZ * (emissiveColor.b * 9.0 + 1.0) * vec3(0.2, 0.6, 1.0);`);
+  };
+  m.customProgramCacheKey = () => 'jaktglod';
+}
+
 /** Halvmånens röda kula och röda linjer glöder (de röda bildpunkterna i texturen); aGlow styr styrkan per skepp: laddning och träffblänk. */
 function glowRed(m: THREE.MeshStandardMaterial): void {
   m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1; m.metalness = Math.min(m.metalness, 0.4);
@@ -485,16 +496,30 @@ export class Renderer {
     return { y: -Math.sin(t * 9) * 0.39 * fade, nose: -Math.sin(t * 9) * 0.044 * fade, roll: Math.sin(t * 7) * 0.061 * fade };
   }
 
+  private shipLoadId = 0;
+
+  /** Byter skeppsmodell (valet i startmenyn): tar bort det gamla skeppet och laddar det nya. */
+  setShipModel(id: ShipModelId): void {
+    if (id === this.shipModel) return;
+    this.shipModel = id;
+    if (this.shipMesh) this.scene.remove(this.shipMesh);
+    this.shipMesh = null; this.jets = null;
+    this.loadShip();
+  }
+
   private loadShip(): void {
+    const loadId = ++this.shipLoadId; // ett äldre skepp som laddar klart efter ett byte ska inte läggas in
     this.shipMeshUnit = modelUnit();
     const length = this.shipDef.length * this.shipMeshUnit; // samma längd som voxelskeppet
     const def = SHIP_MODELS[this.shipModel];
     loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length).then((g) => {
+      if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
       if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
+      else if (def.blue) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowBlue(m); });
       hideLines(g); // före motorlågorna, som är genomskinliga
       this.shipMesh = g;
-      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide);
+      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue });
       g.add(this.jets.group);
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));

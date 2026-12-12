@@ -109,7 +109,7 @@ const down = (codes: string[]) => codes.some((c) => keys.has(c));
 let prevPad: PadState = readPad();
 
 /** Knapptryck på handkontrollen sedan förra bildrutan (för bomb, musik och menyer). */
-export interface PadPress { any: boolean; start: boolean; ok: boolean; nav: -1 | 0 | 1 }
+export interface PadPress { any: boolean; start: boolean; ok: boolean; nav: -1 | 0 | 1; side: -1 | 0 | 1 } // side: ett tryck vänster/höger (spak eller kryss), för menyer
 
 /** Läser av tangenter, handkontroll och touch till `input`. Anropas en gång per bildruta. */
 export function pollInput(): PadPress {
@@ -130,5 +130,6 @@ export function pollInput(): PadPress {
   input.fireDir = left && !right ? -1 : right && !left ? 1 : 0;
 
   const start = pad.start && !was.start, ok = pad.ok && !was.ok;
-  return { any: start || ok || (pad.bomb && !was.bomb) || (pad.fire && !was.fire), start, ok, nav: pad.nav !== was.nav ? pad.nav : 0 };
+  const side = pad.moveX > 0.5 ? 1 : pad.moveX < -0.5 ? -1 : 0, wasSide = was.moveX > 0.5 ? 1 : was.moveX < -0.5 ? -1 : 0;
+  return { any: start || ok || (pad.bomb && !was.bomb) || (pad.fire && !was.fire), start, ok, nav: pad.nav !== was.nav ? pad.nav : 0, side: side !== wasSide ? side : 0 };
 }

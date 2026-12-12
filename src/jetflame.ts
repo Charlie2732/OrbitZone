@@ -25,7 +25,7 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform float uTime, uSpeed, uSeed, uCore, uPower;
-uniform vec3 uTail;
+uniform vec3 uTail, uRoot, uMid;
 varying float vT, vFacing, vAngle;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -39,8 +39,8 @@ void main() {
   gas = mix(1.0, 0.45 + 1.1 * gas, smoothstep(0.05, 0.7, t)); // lugn vid hålet, trasig mot spetsen
 
   // vitgul vid hålet, sedan orange, sedan skeppets lila/magenta längst bak
-  vec3 colour = mix(vec3(1.0, 0.42, 0.04), uTail, smoothstep(0.3, 0.62, t));
-  colour = mix(vec3(1.0, 0.86, 0.45), colour, smoothstep(0.04, 0.3, t));
+  vec3 colour = mix(uMid, uTail, smoothstep(0.3, 0.62, t));
+  colour = mix(uRoot, colour, smoothstep(0.04, 0.3, t));
   colour = mix(colour, vec3(1.0, 0.96, 0.8), uCore * (1.0 - smoothstep(0.05, 0.4, t)));
 
   // ringarna bakom en efterbrännare: syns i fart och bleknar bakåt
@@ -55,11 +55,12 @@ void main() {
 
 const GLOW_FRAG = /* glsl */ `
 uniform float uSpeed, uTime, uPower;
+uniform vec3 uGlowCol;
 varying vec2 vUv;
 void main() {
   float d = length(vUv - 0.5) * 2.0;
   float a = pow(max(0.0, 1.0 - d), 1.6) * (0.9 + 0.5 * uSpeed + 0.08 * sin(uTime * 53.0));
-  gl_FragColor = vec4(vec3(1.0, 0.62, 0.28) * a * 0.8 * uPower, 1.0);
+  gl_FragColor = vec4(uGlowCol * a * 0.8 * uPower, 1.0);
 }
 `;
 
@@ -73,7 +74,20 @@ export class JetFlames {
   private tail = new THREE.Color();
 
   /** `length` = planets längd i modellens egna mått. `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på klinga.glb). */
-  constructor(private length: number, private side = 0.147) {
+  /** Motorlågans färger: orange som standard (svansen styrs av reglaget i ?debug), blå för jakt. */
+  private fixedHue: number | null = null;
+  private root = new THREE.Color(1.0, 0.86, 0.45);
+  private mid = new THREE.Color(1.0, 0.42, 0.04);
+  private glowCol = new THREE.Color(1.0, 0.62, 0.28);
+
+  /**
+   * `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på klinga.glb). `opts.y` = utblåsens höjd över mitten som andel av
+   * längden (0 = i mitten), `opts.blue` = blå låga i stället för orange/rosa.
+   */
+  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean } = {}) {
+    if (opts.blue) {
+      this.fixedHue = 215; this.root.set(0.75, 0.93, 1.0); this.mid.set(0.12, 0.5, 1.0); this.glowCol.set(0.25, 0.6, 1.0);
+    }
     const tube = new THREE.CylinderGeometry(1, 1, 1, 24, 48, true);
     const disc = new THREE.PlaneGeometry(1, 1);
     for (const side of [1, -1]) {
@@ -81,7 +95,7 @@ export class JetFlames {
       for (const [core, len, rad] of [[0, 1, 1], [1, 0.5, 0.55]]) {
         const mat = new THREE.ShaderMaterial({
           vertexShader: VERT, fragmentShader: FRAG, ...additive,
-          uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core }, uPower: { value: 1 }, uTail: { value: this.tail } },
+          uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core }, uPower: { value: 1 }, uTail: { value: this.tail }, uRoot: { value: this.root }, uMid: { value: this.mid } },
         });
         this.add(new THREE.Mesh(tube, mat), -0.498, side);
         this.flames.push({ mat, len, rad });
@@ -89,7 +103,7 @@ export class JetFlames {
       // glöden inne i utblåset
       const glow = new THREE.ShaderMaterial({
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: GLOW_FRAG, ...additive, uniforms: { uSpeed: { value: 0 }, uTime: { value: 0 }, uPower: { value: 1 } },
+        fragmentShader: GLOW_FRAG, ...additive, uniforms: { uSpeed: { value: 0 }, uTime: { value: 0 }, uPower: { value: 1 }, uGlowCol: { value: this.glowCol } },
       });
       const mesh = new THREE.Mesh(disc, glow);
       mesh.rotation.y = -Math.PI / 2;
@@ -100,7 +114,7 @@ export class JetFlames {
   }
 
   private add(mesh: THREE.Mesh, x: number, side: number): void {
-    mesh.position.set(x * this.length, 0, side * this.side * this.length);
+    mesh.position.set(x * this.length, (this.opts.y ?? 0) * this.length, side * this.side * this.length);
     mesh.frustumCulled = false; // formen byggs i shadern
     this.group.add(mesh);
   }
@@ -110,7 +124,7 @@ export class JetFlames {
     this.speed += (thrust - this.speed) * Math.min(1, dt * 10); // gasen svarar snabbt men hoppar inte
     const s = this.speed;
     const kick = Math.max(0, thrust - s); // extra långt just när gasen slås på
-    this.tail.setHSL(TUNING.flameHue / 360, 1, 0.5);
+    this.tail.setHSL((this.fixedHue ?? TUNING.flameHue) / 360, 1, 0.5);
     const power = TUNING.flamePower * (1 + 0.35 * s + 0.5 * kick);
     const flicker = 1 + 0.05 * Math.sin(time * 47) + 0.04 * Math.sin(time * 83) + s * 0.07 * Math.sin(time * 29);
     for (const f of this.flames) {

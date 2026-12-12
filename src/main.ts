@@ -12,7 +12,9 @@ import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { showStageIntro, STAGE_TOTAL } from './stageintro';
-import { titleVisible, dismissTitle } from './titlescreen';
+import { titleVisible, titleStage, advanceTitle, dismissTitle, setShipPicker, cycleShip } from './titlescreen';
+import { PICKABLE, savedShip, saveShip } from './shipchoice';
+import type { ShipModelId } from './shipmodel';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
@@ -21,13 +23,15 @@ import { RADIUS, angleDiff } from './world';
 import { TUNING } from './tuning';
 
 const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bildhastighet
+const JAKT_SCALE = 1.2; // standardstorleken för skepp 3 (jakt)
+const startShip: ShipModelId = new URLSearchParams(window.location.search).has('skepp') ? parseParams(window.location.search).shipModel : savedShip(); // adressen går före det sparade valet
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
 if (params.shipModel === 'skepp2') { game.skepp2 = true; game.rail.left = Math.max(0, Math.round(TUNING.railCount)); } // ?skepp=2: railgun på Shift/LT
 if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
 if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
-const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, params.shipModel);
+const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, startShip);
 
 const particles = new Particles();
 let pendingStage = params.level; // banintrot visas först när startbilden är borta (och vid varje ny bana)
@@ -54,6 +58,14 @@ const quality = new Quality();
 if (IS_MOBILE) TUNING.shipSpeedVertical = Math.min(20, TUNING.shipSpeedVertical * 1.5);
 // Fingerstyrning: kameran närmare (allt större) och halv träffyta, eftersom elden och styrningen är enklare att hantera då.
 if (IS_MOBILE) { TUNING.camMobile = 0.8; TUNING.shipHit /= 2; }
+// Skeppsvalet: jakt har standardstorlek 1,2 (klinga 1,1) och träffytan växer med samma andel. Byts valet i menyn räknas båda om från klingas värden.
+const BASE_SCALE = TUNING.shipScale, BASE_HIT = TUNING.shipHit;
+function applyShip(id: ShipModelId): void {
+  const k = id === 'jakt' ? JAKT_SCALE / BASE_SCALE : 1;
+  TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * k;
+}
+applyShip(startShip);
+if (PICKABLE.some((p) => p.id === startShip)) setShipPicker(PICKABLE, startShip, (id) => { applyShip(id as ShipModelId); renderer.setShipModel(id as ShipModelId); saveShip(id as ShipModelId); });
 if (IS_MOBILE) quality.level = 0.7; // telefoner börjar lägre i stället för att behöva ramla ner först
 const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
@@ -61,8 +73,15 @@ initInput(IS_MOBILE);
 createPanel(params.debug, stats);
 preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan starta direkt när spelet börjar
 startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
-for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { if (introVisible()) return; initAudio(); startMusic(); });
-for (const ev of ['keydown', 'pointerup'] as const) window.addEventListener(ev, () => { if (!introVisible()) dismissTitle(); }); // startbilden: tangent, klick eller tryck
+for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { if (introVisible()) return; initAudio(); if (musicOn) startMusic(); });
+window.addEventListener('keydown', (e) => { // namnbilden: valfri tangent går vidare. Skeppsvalet: vänster/höger (och A/D) byter skepp, Enter bekräftar
+  if (introVisible()) return;
+  if (titleStage() === 'title') { advanceTitle(); return; }
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') cycleShip(-1);
+  else if (e.code === 'ArrowRight' || e.code === 'KeyD') cycleShip(1);
+  else if (e.code === 'Enter' || e.code === 'NumpadEnter') dismissTitle();
+});
+window.addEventListener('pointerup', () => { if (!introVisible()) advanceTitle(); }); // klick på namnbilden går vidare (i skeppsvalet gör det inget) // startbilden: tangent, klick eller tryck
 window.addEventListener('pointerup', () => { if (!introVisible()) tryLandscape(); }); // helskärm godkänns bara när fingret släpps, inte när det trycks ner
 addFullscreenButton();
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
@@ -137,7 +156,7 @@ let stormOn = false;
 let acc = 0;
 let statTimer = 0;
 const blasts: { at: number; theta: number; y: number; amount?: number; trauma?: number; light?: number; red?: boolean }[] = []; // fördröjda explosioner: när du dör och när bossen går under
-let musicTried = false;
+let musicOn = false; // musiken är av i menyn och startar när banan visar sitt namn (banintrot)
 let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
@@ -151,8 +170,7 @@ function frame(now: number): void {
   const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
   if (!title && !entered) { entered = true; game.ship.arrive = ARRIVE_TIME; }
   const holding = intro || title || needsRotate(); // spelet står still under studiobilden och startbilden, och när telefonen är stående
-  if (pendingStage && !holding) { showStageIntro(pendingStage); game.holdIntro(STAGE_TOTAL); pendingStage = 0; } // banintro: STAGE N och namnet; inga fiender förrän texten är borta
-  if (!musicTried && !introVisible()) { musicTried = true; startMusic(); } // direkt när spelet börjar; blockerar webbläsaren det startar den vid första trycket
+  if (pendingStage && !holding) { showStageIntro(pendingStage); game.holdIntro(STAGE_TOTAL); pendingStage = 0; musicOn = true; startMusic(); } // banintro: STAGE N och namnet; inga fiender förrän texten är borta
 
   for (let i = blasts.length - 1; i >= 0; i--) {
     const bl = blasts[i];
@@ -168,10 +186,13 @@ function frame(now: number): void {
   const frozen = holding || game.introHold > 0 || game.ship.arrive > 0; // banintrot och skeppets entré
   if (frozen) input.dodge = false; // inget som trycks under dem följer med in i spelet
   if (frozen) input.bomb = false; // tryck på start- eller vridsidan ska inte följa med in i spelet
-  if (pad.any && !introVisible()) { initAudio(); startMusic(); }
+  if (pad.any && !introVisible()) { initAudio(); if (musicOn) startMusic(); }
   if (pad.start && !introVisible() && !title) toggleMusic();
   padMenu(pad.nav, pad.ok);
-  if (title && !introVisible() && (pad.start || pad.ok)) { dismissTitle(); input.bomb = false; }
+  if (title && !introVisible()) { // handkontrollen: valfri knapp på namnbilden; i skeppsvalet byter vänster/höger skepp och Start/A bekräftar
+    if (titleStage() === 'title') { if (pad.any) advanceTitle(); }
+    else { if (pad.side) cycleShip(pad.side); if (pad.start || pad.ok) { dismissTitle(); input.bomb = false; } }
+  }
   // slow motion vid en riktig räddning: nästan stillastående, glider mjukt in och ännu mjukare ut
   if (game.ship.saves !== saves) { saves = game.ship.saves; slowLeft = SLOW_TIME; }
   slowLeft = Math.max(0, slowLeft - dt);

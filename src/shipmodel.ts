@@ -5,15 +5,17 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /** Rotation som lägger modellens nos längs +x, uppåt längs +y (radianer, Euler XYZ). Hittas genom att titta på modellen. */
 export const MODEL_ROT: [number, number, number] = [0, Math.PI, 0];
-/** Spelarskeppets modell. ?skepp=2 väljer skepp2.glb (bara utseendet: samma rörelse, vapen och storlek som Klinga). */
-export type ShipModelId = 'klinga' | 'skepp2';
+/** Spelarskeppets modell. ?skepp=2 väljer skepp2.glb och ?skepp=3 jakt.glb (bara utseendet: samma rörelse, vapen och storlek som Klinga). */
+export type ShipModelId = 'klinga' | 'skepp2' | 'jakt';
 /**
  * Per modell: fil, motorernas avstånd ut från mitten som andel av längden (uppmätt på modellens akter) och om de gröna
  * neonlinjerna i texturen ska glöda. Båda ligger med nosen längs -x i filen, så MODEL_ROT gäller båda.
  */
-export const SHIP_MODELS: Record<ShipModelId, { file: string; engineSide: number; neon: boolean }> = {
+export const SHIP_MODELS: Record<ShipModelId, { file: string; engineSide: number; neon: boolean; blue?: boolean; engineY?: number }> = {
   klinga: { file: 'klinga.glb', engineSide: 0.147, neon: false },
   skepp2: { file: 'skepp2.glb', engineSide: 0.104, neon: true }, // motorerna på z = ±0,198 av längden 1,905
+  // jakt: motorerna på z = ±0,15 och y = −0,066 (längden 1,905, uppmätt på modellens akter); blå linjer och cockpit glöder, blå motorlåga
+  jakt: { file: 'jakt.glb', engineSide: 0.079, engineY: -0.035, neon: false, blue: true },
 };
 
 /** Motorerna i den färdiga gruppen, som andel av skeppets längd (x) och bredd (z) från mitten. */

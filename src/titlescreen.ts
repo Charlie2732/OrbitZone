@@ -1,10 +1,57 @@
-// Startsidan efter studiointrot: en egen sida med spelets namn och sedan "PRESS START TO PLAY". Spelet syns inte förrän du trycker.
-// Start eller A på handkontrollen, valfri tangent, klick eller tryck på skärmen börjar spelet.
+// Startsidan efter studiointrot, i två steg:
+// 1. Bara spelets namn, PHANTOM STRIKE. Valfri tangent, klick eller handkontrollsknapp går vidare till skeppsvalet.
+// 2. Skeppsvalet: det valda skeppet stort med namnet under. Vänster/höger byter, Enter eller Start/A på handkontrollen bekräftar och startar spelet.
+// Spelet syns inte förrän skeppet är bekräftat.
 import { pixelText, pixelWidth, INTRO } from './studiointro';
 import { makeTitlePlane } from './titleplane';
 
 let el: HTMLDivElement | null = null;
 let done = false;
+let stage: 'title' | 'select' = 'title';
+let planeSetShip: ((id: string) => void) | null = null; // byter skeppet som visas i skeppsvalet
+let headerSet: ((id: string) => void) | null = null; // byter rubriken (namn, linje, undertext) i skeppsvalet
+
+/** Skeppsvalet (satt av main.ts innan startsidan byggs). */
+let picker: { options: { id: string; label: string }[]; current: string; onPick: (id: string) => void } | null = null;
+
+export function setShipPicker(options: { id: string; label: string }[], current: string, onPick: (id: string) => void): void { picker = { options, current, onPick }; }
+
+function choose(id: string): void {
+  if (!picker || done || stage !== 'select' || picker.current === id) return;
+  picker.current = id;
+  planeSetShip?.(id);
+  headerSet?.(id);
+  picker.onPick(id);
+}
+
+/** Pil vänster/höger (eller handkontrollens vänster/höger): nästa skepp i listan. Bara i skeppsvalet. */
+export function cycleShip(dir: 1 | -1): void {
+  if (!picker || done || stage !== 'select') return;
+  const i = picker.options.findIndex((o) => o.id === picker!.current);
+  choose(picker.options[(i + dir + picker.options.length) % picker.options.length].id);
+}
+
+/** Namn, undertext och färger per skepp i skeppsvalet. */
+const SHIP_STYLE: Record<string, { sub: string; colour: string; glow: string; subColour: string }> = {
+  klinga: { sub: 'ALIEN INTERCEPTOR', colour: '#f6dcff', glow: '#d94dff', subColour: '#e6b8ff' }, // PHANTOM: lila/rosa
+  jakt: { sub: 'STEALTH FIGHTER', colour: '#dcefff', glow: '#3a9bff', subColour: '#a9d4ff' }, // RAPTOR: blå
+};
+
+/** Rubriken över skeppet: namnet stort i pixelfonten med glöd, en tunn glödande linje och en liten undertext. */
+function shipHeader(id: string, label: string): HTMLDivElement {
+  const st = SHIP_STYLE[id] ?? SHIP_STYLE.klinga;
+  const h = document.createElement('div');
+  Object.assign(h.style, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.6vh' });
+  const name = line(label, 0.5, 9, st.colour, st.glow);
+  const rule = document.createElement('div');
+  Object.assign(rule.style, {
+    width: `${Math.round(name.width * 1.1)}px`, maxWidth: '80vw', height: '2px',
+    background: `linear-gradient(90deg, transparent, ${st.glow} 20%, ${st.colour} 50%, ${st.glow} 80%, transparent)`, boxShadow: `0 0 8px ${st.glow}, 0 0 18px ${st.glow}`,
+  });
+  const sub = line(st.sub, 0.3, 3, st.subColour, st.glow);
+  h.append(name, rule, sub);
+  return h;
+}
 
 function line(value: string, widest: number, maxSize: number, colour: string, glow: string): HTMLCanvasElement {
   const size = Math.max(2, Math.min(maxSize, Math.floor((window.innerWidth * widest) / pixelWidth(value))));
@@ -34,23 +81,59 @@ function build(): HTMLDivElement {
     position: 'fixed', inset: '0', zIndex: '25', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
     gap: '5vh', background: 'radial-gradient(ellipse at 50% 42%, #10204a 0%, #070b1e 45%, #02030a 100%)', pointerEvents: 'none',
   });
-  const prompt = line('PRESS START TO PLAY', 0.5, 4, '#ffffff', '#9b3dff');
-  const w = Math.round(Math.min(window.innerWidth * 0.7, window.innerHeight * 1.2, 760));
-  const plane = makeTitlePlane(w);
   const name = line('PHANTOM STRIKE', 0.8, 11, '#e9d4ff', '#9b3dff');
-  d.append(stars(), plane.el, name, prompt);
-  // Plan och namn kommer fram samtidigt, när planet är färdigladdat. Uppmaningen en stund senare, sedan blinkar den.
-  const parts = [plane.el, name, prompt];
-  for (const p of parts) p.style.opacity = '0';
-  const builtAt = performance.now();
-  void plane.ready.then(() => {
-    for (const p of [plane.el, name]) { p.style.transition = 'opacity 0.4s'; p.style.opacity = '1'; }
-    const introLeft = Math.max(0, (INTRO.splash + INTRO.fade) * 1000 - (performance.now() - builtAt));
-    prompt.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: introLeft + 800, fill: 'forwards' })
-      .finished.then(() => prompt.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], { duration: 1500, iterations: Infinity }));
-  });
+  name.style.opacity = '0';
+  name.style.transition = 'opacity 0.4s';
+  const prompt = line('PRESS START', 0.3, 4, '#ffffff', '#9b3dff');
+  prompt.style.opacity = '0';
+  d.append(stars(), name, prompt);
+  requestAnimationFrame(() => { name.style.opacity = '1'; });
+  // PRESS START kommer en stund efter namnet (när studiobilden har tonat bort) och blinkar sedan, som i riktiga spel
+  const introLeft = (INTRO.splash + INTRO.fade) * 1000;
+  prompt.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: introLeft + 800, fill: 'forwards' })
+    .finished.then(() => prompt.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], { duration: 1500, iterations: Infinity }));
   document.body.appendChild(d);
   return d;
+}
+
+/** Steg 2: skeppsvalet. Byter ut spelets namn mot det valda skeppet (stort) med namnet under. */
+function showSelect(): void {
+  if (!el) return;
+  stage = 'select';
+  for (const child of [...el.children]) if (!(child instanceof HTMLCanvasElement && child.style.zIndex === '-1')) child.remove(); // stjärnorna står kvar
+  const cur = picker?.current ?? 'klinga';
+  const w = Math.round(Math.min(window.innerWidth * 0.92, window.innerHeight * 2.1, 1200));
+  const plane = makeTitlePlane(w, cur, {}, 0); // namnet står i rubriken ovanför, inte i bilden
+  planeSetShip = plane.setShip;
+  const labelOf = (id: string): string => picker?.options.find((o) => o.id === id)?.label ?? id.toUpperCase();
+  const slot = document.createElement('div'); // rubriken byts här: den gamla tonas ut, den nya tonas in och glider in från sidan
+  let header = shipHeader(cur, labelOf(cur));
+  slot.append(header);
+  let swap = 0;
+  headerSet = (id: string): void => {
+    const mine = ++swap;
+    header.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).finished.then(() => {
+      if (mine !== swap) return;
+      header.remove();
+      header = shipHeader(id, labelOf(id));
+      slot.append(header);
+      header.animate([{ opacity: 0, transform: 'translateX(48px)' }, { opacity: 1, transform: 'translateX(0)' }], { duration: 380, easing: 'ease-out' });
+    });
+  };
+  slot.style.opacity = '0';
+  const arrow = (text: string, dir: 1 | -1): HTMLDivElement => {
+    const a = document.createElement('div');
+    a.textContent = text;
+    Object.assign(a.style, {
+      position: 'absolute', top: '50%', [dir === -1 ? 'left' : 'right']: '2vw', transform: 'translateY(-50%)', font: 'bold 40px monospace', color: '#c79bff',
+      textShadow: '0 0 10px #9b3dff', cursor: 'pointer', userSelect: 'none', pointerEvents: 'auto', padding: '16px',
+    });
+    a.addEventListener('pointerup', (e) => { e.stopPropagation(); cycleShip(dir); });
+    return a;
+  };
+  plane.el.style.opacity = '0';
+  el.append(slot, plane.el, arrow('\u25C0', -1), arrow('\u25B6', 1));
+  void plane.ready.then(() => { for (const p of [plane.el, slot]) { p.style.transition = 'opacity 0.4s'; p.style.opacity = '1'; } });
 }
 
 /** Sant så länge startsidan ligger uppe (då står spelet still). Anropas varje bildruta; sidan ligger under studiobilden från början. */
@@ -60,9 +143,18 @@ export function titleVisible(): boolean {
   return true;
 }
 
-/** Spelaren har tryckt: ta bort startbilden. Gör inget om den inte visas än. */
+/** Vilket steg startsidan är i: spelets namn eller skeppsvalet. */
+export function titleStage(): 'title' | 'select' { return stage; }
+
+/** Valfri tangent, klick eller knapp på namnbilden: vidare till skeppsvalet. Gör inget i skeppsvalet. */
+export function advanceTitle(): void {
+  if (!el || done || stage !== 'title') return;
+  showSelect();
+}
+
+/** Bekräftar skeppet i skeppsvalet och tar bort startsidan. Gör inget på namnbilden. */
 export function dismissTitle(): void {
-  if (!el || done) return;
+  if (!el || done || stage !== 'select') return;
   done = true;
   el.remove();
 }
