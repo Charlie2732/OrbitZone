@@ -48,6 +48,8 @@ const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
 export const HUNTER_CHARGE = 1; // sekunder nosen lyser innan spjutskottet går
 const HUNTER_FLEE = 2.5; // så länge flyr jägaren minst innan den kan vända igen
 export const MOON_MAX = 2; // två i taget: en uppe och en nere
+export const L4_UFOS: EnemyKind[] = ['skold', 'tvilling', 'fat']; // bana 4: tre UFO:n
+export const L4_FIGHTERS = 6; // och sex av den nya fienden
 export const TEFAT_MAX = 6; // högst så många samtidigt
 const TEFAT_SPIN = 26; // rad/s runt egen axel
 const TEFAT_ENTER = 42; // så långt framför dig (utom bild) en svärm kommer in
@@ -279,11 +281,18 @@ export class Game {
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
     this.l3Step = L3_ORDER.length - 1; this.l3Timer = TUNING.level3Pause; this.l3Busy = false; // bana 3:s turordning börjar om (med en paus)
     if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; else if (i < MOON_MAX + TEFAT_MAX) e.kind = 'tefat'; });
-    const n = this.boss.active || this.level === 3 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? 8 : MAX_ENEMIES); // bana 4: högst 8 av nya fienden
-    this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
+    const n = this.boss.active || this.level === 3 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
+    // bana 4: först tre UFO:n (skold, tvilling, fat), sedan de nya fienderna (typen spets: snabba skyttar, ritas som fiende4)
+    this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
+    // bana 4: en jägare (efter de andra), som väntar utom bild och släpps in då och då, som på bana 2
+    if (this.level === 4 && this.targetEnemies > 0) {
+      const h = this.enemies[L4_FIGHTERS + L4_UFOS.length];
+      h.kind = 'jagare';
+      this.placeEnemy(h, 0.9 + Math.random() * (Math.PI * 2 - 1.8));
+    }
     // bana 3: en enda jägare (efter halvmånarnas och tefatens platser). Den väntar utom bild, anfaller och kommer tillbaka när den skjutits ner.
     if (this.level === 3 && !this.boss.active && this.targetEnemies > 0) {
       const h = this.enemies[MOON_MAX + TEFAT_MAX];
@@ -714,6 +723,7 @@ export class Game {
 
     this.assignGuards();
     if (this.level === 2 && ship.alive) { this.sendHunter(dt); this.sendFleet(dt); }
+    if (this.level === 4 && ship.alive) this.sendHunter(dt); // bana 4: jägaren släpps in som på bana 2
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
     for (const e of this.enemies) {

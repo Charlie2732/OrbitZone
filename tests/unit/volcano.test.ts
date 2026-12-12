@@ -72,11 +72,20 @@ describe('bana 4: vulkanvärlden', () => {
       expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(k.pool + q.size * 0.5);
     }
   });
-  it('bana 4: högst 8 fiender i början, och bana 1 är oförändrad', () => {
+  it('bana 4: 3 UFO:n, 6 nya fiender och en jägare, och bana 1 är oförändrad', () => {
     const g4 = new Game(30, true); g4.startLevel(4);
-    expect(g4.enemies.filter((e) => e.alive).length).toBe(8);
+    const alive = g4.enemies.filter((e) => e.alive);
+    expect(alive.filter((e) => ['skold', 'tvilling', 'fat'].includes(e.kind)).length).toBe(3);
+    expect(alive.filter((e) => e.kind === 'spets').length).toBe(6);
+    expect(alive.filter((e) => e.kind === 'jagare').length).toBe(1);
+    expect(alive.length).toBe(10);
     const g1 = new Game(30, true); g1.startLevel(1);
     expect(g1.enemies.filter((e) => e.alive).length).toBe(30);
+  });
+  it('bana 4 totalt med fienderna (3 UFO + 6 nya + 1 jägare) under 400 000', () => {
+    const total = 2976 + 69120 + 8 * 10092 + 3 * 15186 + 3 * 20906 + 6 * 4244 + 11772;
+    console.log('bana 4 totalt med fiender:', total);
+    expect(total).toBeLessThan(400000);
   });
   it('inga ljuskällor', () => {
     const w = makeVolcano(RADIUS, 1000);

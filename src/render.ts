@@ -29,7 +29,7 @@ import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
-import { getEnemyModel, ENEMY_SIZE, ENEMY_KINDS, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
+import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 
 const BODY_CAPACITY = 40000;
@@ -40,7 +40,7 @@ const smooth = (a: number, b: number, x: number): number => { const t = Math.min
 
 /** Tefatens färger följer skotten: rött = laser, lila = sidostrålar, grönt = droppar. */
 /** Bana 4:s fiende: högst så många samtidigt, och vridningen (X, Y, Z) som lägger nosen längs +x och breda sidan mot kameran. */
-export const FIENDE4_MAX = 8;
+export const FIENDE4_MAX = 6;
 const FIENDE4_ROT: [number, number, number] = [0, 0, 0];
 const UFO_TINTS: Record<string, [number, number, number]> = { skold: [1.0, 0.1, 0.06], tvilling: [0.6, 0.16, 1.0], fat: [0.12, 1.0, 0.22] };
 
@@ -1176,7 +1176,7 @@ export class Renderer {
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
-      if (game.level === 4 && this.f4 && ENEMY_KINDS.includes(en.kind)) { if (f4 < FIENDE4_MAX) this.writeTriangle(f4++, en, e, dt, this.f4); continue; } // bana 4: den nya fienden ersätter UFO:n och triangeln
+      if (game.level === 4 && this.f4 && en.kind === 'spets') { if (f4 < FIENDE4_MAX) this.writeTriangle(f4++, en, e, dt, this.f4); continue; } // bana 4: den nya fienden ersätter triangeln (typen spets); UFO:na ritas som vanligt
       if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
