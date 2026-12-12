@@ -94,10 +94,12 @@ const hooks: Hooks = {
     rumble(0, 0.25, 40, TUNING.rumble); // lätt puls i kontrollen
     renderer.kick(); // rekyl
     const s = game.ship;
-    particles.emitMuzzle(gunTips(ship, s.facing, s.pitch, s.roll), s.theta, s.y, s.facing, s.velTheta, quality.level);
+    const now = performance.now(), first = now - lastShotAt > 300; // första skottet i en serie får en större blixt
+    lastShotAt = now;
+    particles.emitMuzzle(gunTips(ship, s.facing, s.pitch, s.roll), s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : 1);
   },
   enemyShot(kind) { playEnemyShot(kind); },
-  hit(theta, y) { particles.emitHitSparks(theta, y, quality.level); },
+  hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },
   bomb(s) {
     rumble(0.9, 0.6, 350, TUNING.rumble);
     renderer.addTrauma(0.3);
@@ -174,6 +176,7 @@ let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
 const SLOW_TIME = 2.8;
+let lastShotAt = 0;
 const BOSS_SLOW_TIME = 2.4; // slow motion när bossen dör (s)
 let bossSlowLeft = 0;
 /** Hur tung en fiende känns när den dör: skakning, hit-stop och vibration skalas med den. */

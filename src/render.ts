@@ -32,6 +32,7 @@ import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOff
 import { JetFlames } from './jetflame';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
+const STREAKS = 256; // högst så många spårljusstreck samtidigt (128 skott x 2 kanoner)
 
 const BODY_CAPACITY = 40000;
 const TURN_TIME = 0.55; // så länge tar den branta svängen
@@ -239,6 +240,7 @@ export class Renderer {
   private triBank = new Float32Array(MAX_ENEMIES);
   /** Grönt ljus (jägarens laddning, stråle och explosion). Täcker bakgrunden i stället för att adderas, annars blir det gult mot solnedgången. */
   private greens: THREE.InstancedMesh;
+  private streaks: THREE.InstancedMesh; // dina skott som spårljusstreck
   private greenCount = 0;
   /** Jägarmodellen (bana 2). Riktning, lutning och rullning delar fälten ovan: slagen blandas aldrig på en bana. */
   private hunters: THREE.InstancedMesh | null = null;
@@ -329,6 +331,9 @@ export class Renderer {
       map: (this.debris.material as THREE.MeshBasicMaterial).map, transparent: true, depthWrite: false, fog: false,
     }), MAX_PARTICLES);
     this.greens.renderOrder = 1;
+    this.streaks = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: makeTracerTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    }), STREAKS);
     this.updateLook();
     this.writeTrack();
     this.loadShip();
@@ -1506,26 +1511,41 @@ export class Renderer {
   }
 
   /**
-   * Dina skott: ett lysande stråk med vit spets och orange svans. Svansen är aldrig längre än skottet har flugit,
-   * så stråket växer ut ur nosen i stället för att dyka upp framför den.
+   * Dina skott som spårljus: ett enda skarpt, långt streck per kanon (vit het kärna, orange kant, svans som
+   * bleknar), plus en liten het spets. Strecket är en plan som sträcks längs flygriktningen och vänds mot kameran.
+   * Svansen är aldrig längre än skottet har flugit, så strecket växer ut ur nosen.
    */
   private writeTracers(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
-    const PARTS = 12;
+    const sm = this.streaks.instanceMatrix.array as Float32Array, sc = this.streaks.instanceColor!.array as Float32Array;
+    const view = [-e[8], -e[9], -e[10]]; // kamerans blickriktning
+    let s = 0;
     for (const b of game.bullets) {
-      if (!b.alive || n + 2 * PARTS + 2 > MAX_PARTICLES) continue;
+      if (!b.alive || n + 4 > MAX_PARTICLES || s + b.guns.length > STREAKS) continue;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
-      const length = Math.min(3.2, (TUNING.bulletLife - b.life) * speed + 0.2);
-      for (const gun of b.guns) for (let i = PARTS - 1; i >= 0; i--) {
-        const f = i / PARTS, back = f * length;
-        const th = b.theta + gun.theta - ((vt / speed) * back) / RADIUS, y = b.y + gun.y - (b.velY / speed) * back, k = 1 - f;
-        if (n >= MAX_PARTICLES) break;
-        n = this.puff(n, m, col, e, (RADIUS + gun.out) * Math.sin(th), y, (RADIUS + gun.out) * Math.cos(th), (0.18 + 0.42 * k) * TUNING.modelScale, 2.4 * k + 0.4, 1.7 * k * k, 0.8 * k * k * k);
-      }
+      const length = Math.min(3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
+      const width = 0.3 * TUNING.modelScale;
+      let gi = 0;
       for (const gun of b.guns) {
-        const th = b.theta + gun.theta;
-        if (n < MAX_PARTICLES) n = this.puff(n, m, col, e, (RADIUS + gun.out) * Math.sin(th), b.y + gun.y, (RADIUS + gun.out) * Math.cos(th), 0.36 * TUNING.modelScale, 3, 2.9, 2.4);
+        const len = gi++ === 0 ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
+        const th = b.theta + gun.theta, y = b.y + gun.y, r = RADIUS + gun.out;
+        const sn = Math.sin(th), cs = Math.cos(th);
+        const dx = (vt / speed) * cs, dy = b.velY / speed, dz = -(vt / speed) * sn; // flygriktningen i världen
+        let sx = dy * view[2] - dz * view[1], sy = dz * view[0] - dx * view[2], sz = dx * view[1] - dy * view[0]; // sidled: vinkelrätt mot flygriktning och blick
+        const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+        const hx = r * sn, hz = r * cs, o = s * 16;
+        sm[o] = dx * len; sm[o + 1] = dy * len; sm[o + 2] = dz * len; sm[o + 3] = 0;
+        sm[o + 4] = sx * width; sm[o + 5] = sy * width; sm[o + 6] = sz * width; sm[o + 7] = 0;
+        sm[o + 8] = view[0]; sm[o + 9] = view[1]; sm[o + 10] = view[2]; sm[o + 11] = 0;
+        sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
+        sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; // över 1, så att bloom tar strecket
+        s++;
+        n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, 1.5, 0.6, 0.1); // varm glöd runt spetsen
+        n = this.puff(n, m, col, e, hx, y, hz, 0.34 * TUNING.modelScale, 4.4, 4.0, 3.2); // het vit spets
       }
     }
+    this.streaks.count = s;
+    this.streaks.instanceMatrix.needsUpdate = true;
+    this.streaks.instanceColor!.needsUpdate = true;
     return n;
   }
 
@@ -1822,6 +1842,28 @@ function makeStars(): THREE.Points {
 
 /** Genomskinlig cylinderyta som ger banan en kropp. */
 /** Mjuk rund glöd: mitten ljus, kanten genomskinlig. Används för eld och gnistor. */
+/** Spårljusstreck: ljust i spetsen (höger) och bleknar bakåt (vänster), tunn vit kärna med orange kant. */
+function makeTracerTexture(): THREE.Texture {
+  const W = 256, H = 32;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (x + 0.5) / W, v = ((y + 0.5) / H) * 2 - 1;
+    const ramp = Math.pow(u, 1.5); // svansen bleknar långsammare
+    const cap = Math.min(1, (1 - u) * 14 + 0.0) ; // rundad främre ände
+    const core = Math.exp(-Math.pow(v / 0.32, 2)), rim = Math.exp(-Math.pow(v / 0.7, 2));
+    const a = Math.min(1, (core + rim * 0.55) * ramp) * (u > 0.93 ? Math.max(0, 1 - Math.pow(Math.abs(v), 2) * (1 + (u - 0.93) * 40)) * cap + (1 - cap) : 1);
+    const i = (y * W + x) * 4;
+    img.data[i] = 255; img.data[i + 1] = Math.round(150 + 105 * core); img.data[i + 2] = Math.round(40 + 190 * core); img.data[i + 3] = Math.round(255 * Math.max(0, Math.min(1, a)));
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function makePuff(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;

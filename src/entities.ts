@@ -178,7 +178,7 @@ export interface Hooks {
   enemyKilled(e: Enemy, byBomb?: boolean): void;
   bomb?(s: Ship): void;
   /** Ett skott träffade något (en fiende eller bossens kropp): här kommer gnistorna. */
-  hit?(theta: number, y: number): void;
+  hit?(theta: number, y: number, kind?: string): void;
   /** En jägare börjar ladda sitt spjutskott. */
   enemyCharge?(e: Enemy): void;
   shipKilled(s: Ship): void;
@@ -1552,7 +1552,7 @@ export class Game {
       const eye = ex * ex + ey * ey < (sh.eyeR + BULLET_R) ** 2;
       if (!eye && (dx / (sh.rx + BULLET_R)) ** 2 + (dy / (sh.ry + BULLET_R)) ** 2 >= 1) continue;
       b.alive = false;
-      if (!eye) hooks.hit?.(b.theta, b.y); // ögat har egna gnistor
+      if (!eye) hooks.hit?.(b.theta, b.y, 'boss'); // ögat har egna gnistor
       this.damageBoss(eye ? EYE_DAMAGE : 1, eye, hooks);
     }
   }
@@ -1582,7 +1582,7 @@ export class Game {
         const dy = b.y - e.y;
         if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
           b.alive = false;
-          hooks.hit?.(b.theta, b.y);
+          hooks.hit?.(b.theta, b.y, e.kind);
           if ((e.kind === 'halvmane' || e.kind === 'dronare') && --e.hp > 0) { e.hitFlash = 0.25; break; } // halvmånen tål två träffar, drönaren fyra
           this.killEnemy(e, hooks);
           break;

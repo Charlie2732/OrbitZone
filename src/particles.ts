@@ -86,9 +86,9 @@ export class Particles {
 
   /** Snabba, små, ljusa gnistor som sprutar åt alla håll. Används för röda och gröna explosioner. */
   /** Några få gnistor där ett skott träffar (fienden dör inte alltid av det). */
-  emitHitSparks(theta: number, y: number, quality: number): void {
+  emitHitSparks(theta: number, y: number, quality: number, weight = 1): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    this.emitSparks(theta, y, Math.max(2, Math.round(7 * quality)), false, 0.55);
+    this.emitSparks(theta, y, Math.max(2, Math.round(7 * quality * weight)), false, 0.55 * Math.sqrt(weight)); // tunga fiender ger fler och kraftigare gnistor
   }
 
   private emitSparks(theta: number, y: number, count: number, green = false, speedMul = 1): void {
@@ -116,7 +116,7 @@ export class Particles {
   /**
    * Mynningsflamma: en mycket kort rosa låga vid varje spjutspets (nästan vit i roten), som följer med skeppet.
    */
-  emitMuzzle(tips: GunTip[], theta: number, y: number, facing: number, velTheta: number, quality: number): void {
+  emitMuzzle(tips: GunTip[], theta: number, y: number, facing: number, velTheta: number, quality: number, boost = 1): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
     const along = velTheta * RADIUS;
     const flicker = 0.85 + Math.random() * 0.3;
@@ -127,8 +127,8 @@ export class Particles {
         const th = theta + at.angle + (facing * i * 0.7 * flicker * modelUnit()) / RADIUS;
         this.emit(
           r * Math.sin(th), y + tip.up, r * Math.cos(th), Math.cos(th) * along, 0, -Math.sin(th) * along,
-          3.2 - f * 0.6, 0.7 - f * 0.6, 2.8 - f * 0.8,
-          0.06, (0.9 - f * 0.5) * flicker,
+          (3.4 - f * 0.6) * Math.sqrt(boost), (2.4 - f * 1.4) * Math.sqrt(boost), (1.2 - f * 0.9) * Math.sqrt(boost), // vitgul vid mynningen, orange i spetsen (som skotten)
+          0.06, (0.9 - f * 0.5) * flicker * boost,
         );
       }
     }
