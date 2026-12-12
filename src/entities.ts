@@ -440,25 +440,54 @@ export class Game {
   }
 
   /**
-   * Tefatets plasmaspiral: kärnan skjuter 3 (4 när den är arg) armar av lila och cyan energiklot mot dig, i en solfjäder som gungar från sida till sida så att armarna slingrar sig.
-   * Man väjer mellan armarna. Gungningens riktning byter varje gång. Kärnan lyser upp en stund innan (se renderingen).
+   * Tefatets hjärna. Den läser av dig och väljer attack:
+   * - Förutseende: siktar inte där du är utan där du kommer att vara när klotet når dig (din fart × flygtiden, ufoLead i panelen).
+   * - Nära (under 14 enheter): en plasmaring runt hela kärnan med en lucka åt ditt håll, så det inte lönar sig att trycka mot tefatet.
+   * - Långt borta: plasmaspiralen, en solfjäder av 3 (4 när den är arg) armar som gungar, riktad mot din förutsagda plats.
+   * - Står du still mer än en och en halv sekund laddar den tätare salvor.
+   * - Den anpassar sig (ufoAdapt): klarar du salvor utan att dö blir den snabbare, dör du blir den lugnare. Aldrig tätare än att man kan glida mellan klotten.
+   * Kärnan lyser upp en stund innan varje attack (se renderingen).
    */
   private plasmaSpiral(dt: number, hooks: Hooks): void {
-    const b = this.boss, sh = bossShape();
+    const b = this.boss, sh = bossShape(), ship = this.ship;
+    const sp = TUNING.enemyBulletSpeed * 0.9, coreY = b.y + sh.eyeDy;
+    const dx0 = angleDiff(ship.theta, b.theta) * RADIUS, dy0 = ship.y - coreY, dist = Math.hypot(dx0, dy0);
+    // håller reda på om du står still
+    const speed = Math.hypot(ship.velTheta * RADIUS, ship.velY);
+    b.stillT = speed < 2 && ship.alive ? b.stillT + dt : 0;
+    const adapt = Math.max(0, TUNING.ufoAdapt) * b.pressure; // -0,5 (lugnare) till 1 (hårdare), gånger reglaget
+    // siktpunkt: dit du hinner flyga medan klotet är på väg (högst 8 enheter framåt)
+    const aimAt = (): number => {
+      const lead = Math.max(0, Math.min(1.5, TUNING.ufoLead + 0.3 * Math.max(0, adapt)));
+      const t = (dist / sp) * lead;
+      const px = dx0 + Math.max(-8, Math.min(8, ship.velTheta * RADIUS * t)), py = dy0 + Math.max(-8, Math.min(8, ship.velY * t));
+      return Math.atan2(py, px);
+    };
     b.spiralTimer -= dt;
     if (b.spiralLeft <= 0 && b.spiralTimer <= 0) {
-      b.spiralLeft = 3; b.spiralTimer += TUNING.ufoSpiralEvery * (b.rage ? 0.7 : 1);
-      b.spiralDir = b.spiralDir === 1 ? -1 : 1; b.spiralAngle = Math.random() * Math.PI * 2; b.volleyT = 0;
+      if (ship.alive) b.pressure = Math.min(1, b.pressure + 0.2); // överlevde förra salvan: den blir lite hårdare
+      b.spiralTimer += TUNING.ufoSpiralEvery * (b.rage ? 0.7 : 1) * (1 - 0.3 * adapt);
       hooks.enemyShot('plasma');
+      if (dist < 14) { // nära: en ring runt kärnan med en lucka (3 av 14 platser) åt ditt håll, plus lite slump så den inte alltid ligger rätt
+        b.spiralLeft = 0.4; // bara så att kärnan lyser en stund
+        const N = 14, gapAt = Math.atan2(dy0, dx0) + (Math.random() - 0.5) * 1.0;
+        for (let i = 0; i < N; i++) {
+          const a = (i / N) * Math.PI * 2, d = Math.abs(((a - gapAt + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+          if (d < (Math.PI * 2 * 1.5) / N) continue; // luckan
+          const nb = this.spawnEnemyBullet('plasma', b.theta, coreY, Math.cos(a) * sp, Math.sin(a) * sp, 4.5);
+          if (nb) nb.tint = i % 2;
+        }
+        return;
+      }
+      b.spiralLeft = 3; b.spiralDir = b.spiralDir === 1 ? -1 : 1; b.spiralAngle = Math.random() * Math.PI * 2; b.volleyT = 0;
     }
     if (b.spiralLeft <= 0) return;
     b.spiralLeft -= dt; b.volleyT -= dt;
     b.spiralAngle += TUNING.ufoSpiralSpin * 3 * (b.rage ? 1.4 : 1) * b.spiralDir * dt; // gungningens fart
-    if (b.volleyT > 0) return;
-    b.volleyT += TUNING.ufoSpiralGap * (b.rage ? 0.85 : 1); // klotens avstånd längs en arm = fart × den här tiden: minst ca 3 enheter så att man kan glida mellan dem
-    // Riktad mot dig: varje salva siktar dit du är just nu, och armarna sprids i en solfjäder kring det hållet. Solfjädern gungar (spiralAngle) så att armarna snurrar ihop sig som en spiral.
-    const arms = b.rage ? 4 : 3, sp = TUNING.enemyBulletSpeed * 0.9, coreY = b.y + sh.eyeDy;
-    const aim = Math.atan2(this.ship.y - coreY, angleDiff(this.ship.theta, b.theta) * RADIUS);
+    if (b.volleyT > 0 || dist < 14) return;
+    // tiden mellan salvor: klotens avstånd längs en arm = fart × tiden, aldrig under 0,3 s (ca 2,2 enheter) så att man alltid kan glida mellan dem
+    b.volleyT += Math.max(0.3, TUNING.ufoSpiralGap * (b.rage ? 0.85 : 1) * (b.stillT > 1.5 ? 0.7 : 1) * (1 - 0.2 * adapt));
+    const arms = b.rage ? 4 : 3, aim = aimAt();
     for (let k = 0; k < arms; k++) {
       const a = aim + 0.5 * Math.sin(b.spiralAngle) + (k - (arms - 1) / 2) * 0.5;
       const nb = this.spawnEnemyBullet('plasma', b.theta, coreY, Math.cos(a) * sp, Math.sin(a) * sp, 4.5);
@@ -546,7 +575,7 @@ export class Game {
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
-    if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; b.ringTimer = 1e9; b.spiralTimer = 3; b.spiralLeft = 0; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
+    if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; b.ringTimer = 1e9; b.spiralTimer = 3; b.spiralLeft = 0; b.pressure = 0; b.stillT = 0; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
     hooks?.bossSpawned?.(b);
   }
 
@@ -1197,6 +1226,7 @@ export class Game {
   private killShip(hooks: Hooks): void {
     const ship = this.ship;
     ship.alive = false;
+    if (this.level === 3) this.boss.pressure = -0.5; // tefatet blir lugnare när du dött
     ship.respawnTimer = RESPAWN_DELAY;
     hooks.shipKilled(ship);
     if (--this.lives <= 0) { this.lives = 0; this.state = 'over'; hooks.gameOver?.(); }

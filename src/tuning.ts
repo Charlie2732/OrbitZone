@@ -69,6 +69,8 @@ export interface Tuning {
   ufoSpin: number; // snurrfart runt egen lodrät axel (grader per sekund)
   ufoDome: number; // glödstyrka: kupolen (isblå)
   ufoCore: number; // kärnan under (lila)
+  ufoLead: number; // tefatets förutseende: 0 = siktar där du är, 1 = där du kommer att vara
+  ufoAdapt: number; // hur mycket tefatet anpassar sig efter hur du klarar dig (0 = inte alls)
   ufoSpiralSpin: number; // hur snabbt spiralens solfjäder gungar (tre gånger detta i radianer/s)
   ufoSpiralGap: number; // tid mellan klotsalvorna (s): glesare = bredare luckor
   ufoSpiralEvery: number; // sekunder mellan tefatets plasmaspiral
@@ -177,6 +179,8 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'ufoSpin', group: 'Tefat-boss (bana 3)', label: 'Snurrfart (°/s)', min: -60, max: 60, step: 1, value: 10 },
   { key: 'ufoDome', group: 'Tefat-boss (bana 3)', label: 'Glöd: kupol', min: 0, max: 20, step: 0.5, value: 3 },
   { key: 'ufoCore', group: 'Tefat-boss (bana 3)', label: 'Glöd: kärna under', min: 0, max: 40, step: 0.5, value: 12 },
+  { key: 'ufoLead', group: 'Tefat-boss (bana 3)', label: 'Förutseende (0 = där du är, 1 = där du blir)', min: 0, max: 1.5, step: 0.1, value: 0.7 },
+  { key: 'ufoAdapt', group: 'Tefat-boss (bana 3)', label: 'Anpassar sig efter dig (0 = nej)', min: 0, max: 1.5, step: 0.1, value: 0.7 },
   { key: 'ufoSpiralSpin', group: 'Tefat-boss (bana 3)', label: 'Plasmaspiral: svepfart (1 = lugn)', min: 0.1, max: 2.5, step: 0.1, value: 0.6 },
   { key: 'ufoSpiralGap', group: 'Tefat-boss (bana 3)', label: 'Plasmaspiral: tid mellan klot (s, större = luckrare)', min: 0.1, max: 1, step: 0.05, value: 0.45 },
   { key: 'ufoSpiralEvery', group: 'Tefat-boss (bana 3)', label: 'Plasmaspiral var (s)', min: 3, max: 20, step: 0.5, value: 7 },

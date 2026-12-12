@@ -27,6 +27,8 @@ export class Boss {
   trackY = 0;
   /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */
   spiralTimer = 3; spiralLeft = 0; spiralDir: 1 | -1 = 1; spiralAngle = 0; volleyT = 0;
+  /** Bana 3: hur hårt tefatet trycker på (-0,5 lugn … 1 hård, följer hur du klarar dig) och hur länge du stått still (s). */
+  pressure = 0; stillT = 0;
   /** Under halva livet blir bossen arg: den rör sig och attackerar fortare. */
   get rage(): boolean { return this.active && this.hp < this.maxHp * 0.5; }
 }
