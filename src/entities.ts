@@ -703,7 +703,12 @@ export class Game {
     if (ship.alive) {
       const faced = ship.facing;
       ship.hurry = this.timeScale < 1;
+      // bana 4 (test): skeppet kan bara flyga och vända sig framåt, aldrig åt andra hållet, så att alla fiender kommer framifrån
+      // (indata ändras tillfälligt på själva objektet och återställs, så att stepShip kan nollställa input.dodge som vanligt)
+      const keepX = input.moveX, keepDir = input.fireDir;
+      if (this.level === 4) { input.moveX = Math.max(0, keepX); input.fireDir = 1; }
       stepShip(ship, input, dt);
+      if (this.level === 4) { input.moveX = keepX; input.fireDir = keepDir; ship.facing = 1; }
       if (ship.turning > 0) ship.turning -= dt;
       if (ship.facing !== faced) ship.turning = TURN_FIRE_HOLD;
       if (ship.y <= crashY()) {
@@ -761,7 +766,7 @@ export class Game {
         const dist = 16 + (e.role % 3) * 3.5 + 2 * Math.sin(this.time * 0.4 * e.wander + e.phase); // olika avstånd per skytt, 16–25 enheter
         const d = angleDiff(ship.theta + (side * dist) / RADIUS, e.theta);
         wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * 1.6 * e.speedMul * behind) / RADIUS, Math.abs(d) * 3);
-        const height = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + 4.5 * Math.sin(this.time * 0.7 * e.wander + e.phase * 2)));
+        const height = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + (e.role % 2 === 0 ? 3 : -3) + 2.5 * Math.sin(this.time * 0.7 * e.wander + e.phase * 2))); // varannan ovanför, varannan under din nos
         wantY = (height - e.y) * 0.9;
       } else if (TRIANGLE_KINDS.includes(e.kind)) {
         // Trianglar gör anfall: de flyger rakt mot spelaren, siktar in sig på spelarens höjd, skjuter rakt fram,
@@ -779,6 +784,10 @@ export class Game {
         const drift = Math.sin(this.time * 0.35 * e.wander + e.phase) * 0.25;
         let spot: number, height: number;
         if (e.guard) { spot = e.guard.theta; height = e.guard.y + (e.role === 1 ? -1.2 : 1.2); }
+        else if (this.level === 4) { // bana 4: alla håller sig framför dig, varannan ovanför och varannan under din nos
+          spot = ship.theta + ship.facing * (0.25 + Math.abs(e.orbit) * 0.45) + drift * 0.4;
+          height = ship.y + (e.role % 2 === 0 ? 4.5 : -4.5);
+        }
         else if (e.role === 2) {
           spot = ship.theta - ship.facing * (0.2 + Math.abs(e.orbit) * 0.3) + drift * 0.4;
           // Först förbi dig över eller under, sedan in bakom dig på din höjd. Aldrig rakt igenom dig.
@@ -944,7 +953,7 @@ export class Game {
     this.l4Timer = L4_PAUSE;
   }
 
-  /** Släpper in UFO:n och skyttar utom bild, bara på lediga platser och så att högst L4_MAX_OUT är ute. Skyttarna kommer från båda sidor, UFO:na från en slumpad sida, och ingen skjuter de första sekunderna. */
+  /** Släpper in UFO:n, skyttar och drönare framifrån utom bild, bara på lediga platser och så att högst L4_MAX_OUT är ute. Ingen skjuter de första sekunderna. */
   private spawnL4(ufos: number, fighters: number, drones = 0): void {
     const ship = this.ship;
     let room = L4_MAX_OUT - this.l4Out();
@@ -954,22 +963,21 @@ export class Game {
       e.hitFlash = 0; e.dodgeTime = 0; e.guard = null;
       e.fireTimer = 2.5 + Math.random() * 1.5; // ingen skjuter första stunden efter att de kommit in
     };
-    const firstSide: 1 | -1 = Math.random() < 0.5 ? -1 : 1;
+    const firstSide: 1 | -1 = ship.facing; // alla kommer in framifrån, åt det håll du flyger
     const freeUfos = this.enemies.slice(0, L4_UFOS.length).filter((e) => !e.alive);
     for (let i = 0; i < ufos && i < freeUfos.length && room > 0; i++, room--) { put(freeUfos[i], firstSide, i * 4); freeUfos[i].role = i % 3; }
     const freeFighters = this.enemies.slice(L4_UFOS.length, L4_UFOS.length + L4_FIGHTERS).filter((e) => !e.alive);
     for (let i = 0; i < fighters && i < freeFighters.length && room > 0; i++, room--) {
       const e = freeFighters[i];
-      const side: 1 | -1 = i % 2 === 0 ? firstSide : (firstSide === 1 ? -1 : 1); // varannan från varje sida: de tar dig i kläm
-      put(e, side, Math.floor(i / 2) * 5);
-      e.orbit = side * 0.5;
-      e.role = Math.floor(i / 2) + (i % 2 === 0 ? 0 : 1); // olika avstånd, så att de inte flyger i hop
+      put(e, firstSide, i * 4);
+      e.orbit = firstSide * 0.5; // de håller sig framför dig
+      e.role = i; // olika avstånd, och varannan ovanför och varannan under din nos, så att de inte flyger i hop
     }
     // tunga drönare: långsamma (som flocken, men med låg fart), tål fler träffar
     const freeDrones = this.enemies.slice(L4_HUNTER + 1, L4_HUNTER + 1 + L4_DRONES).filter((e) => !e.alive);
     for (let i = 0; i < drones && i < freeDrones.length && room > 0; i++, room--) {
       const e = freeDrones[i];
-      put(e, i % 2 === 0 ? firstSide : (firstSide === 1 ? -1 : 1), Math.floor(i / 2) * 6);
+      put(e, firstSide, i * 6);
       e.hp = L4_DRONE_HP; e.speedMul = 0.45; e.role = i % 3;
     }
   }

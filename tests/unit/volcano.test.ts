@@ -130,6 +130,45 @@ describe('bana 4: vulkanvärlden', () => {
     expect(hp).toBe(4);
     expect(speedMul).toBeLessThan(0.5);
   });
+  it('bana 4: alla vågor kommer in framifrån (åt det håll skeppet flyger)', () => {
+    for (const facing of [1] as const) { // skeppet kan på bana 4 bara flyga framåt (facing 1)
+      const g = new Game(30, true); g.startLevel(4); g.ship.facing = facing;
+      const none = { moveX: 0, moveY: 0, fire: false };
+      const hooks = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() {} };
+      const seen = new Set<number>(); let behind = 0, ahead = 0;
+      for (let i = 0; i < 60 * 12; i++) {
+        g.update(1 / 60, none, hooks as never);
+        for (const [idx, e] of g.enemies.entries()) if (e.alive && e.kind !== 'jagare' && !seen.has(idx)) {
+          seen.add(idx);
+          const a = ((e.theta - g.ship.theta + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          if (a * facing > 0) ahead++; else behind++;
+        }
+      }
+      expect(ahead).toBeGreaterThan(0);
+      expect(behind).toBe(0);
+    }
+  });
+  it('bana 4: skeppet kan inte vända eller flyga bakåt, men kan flyga framåt', () => {
+    const g = new Game(30, true); g.startLevel(4);
+    const hooks = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() {} };
+    const t0 = g.ship.theta;
+    for (let i = 0; i < 60 * 2; i++) g.update(1 / 60, { moveX: -1, moveY: 0, fire: true, fireDir: -1 } as never, hooks as never);
+    expect(g.ship.facing).toBe(1);
+    expect(g.ship.velTheta).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(g.ship.theta - t0)).toBeLessThan(0.05);
+    for (let i = 0; i < 60 * 2; i++) g.update(1 / 60, { moveX: 1, moveY: 0, fire: false } as never, hooks as never);
+    expect(g.ship.velTheta).toBeGreaterThan(0);
+  });
+  it('bana 4: en Shift-tryckning ger en enda väjning (indata nollställs), upp/ner utlöser den inte', () => {
+    const g = new Game(30, true); g.startLevel(4);
+    const hooks = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() {} };
+    const inp = { moveX: 0, moveY: 1, fire: false, dodge: true } as { moveX: number; moveY: number; fire: boolean; dodge: boolean };
+    g.update(1 / 60, inp as never, hooks as never);
+    expect(inp.dodge).toBe(false); // förbrukad
+    let starts = 0, was = g.ship.dodgeLeft > 0;
+    for (let i = 0; i < 60 * 6; i++) { g.update(1 / 60, inp as never, hooks as never); const now = g.ship.dodgeLeft > 0; if (now && !was) starts++; was = now; }
+    expect(starts).toBe(0);
+  });
   it('inga ljuskällor', () => {
     const w = makeVolcano(RADIUS, 1000);
     let lights = 0;
