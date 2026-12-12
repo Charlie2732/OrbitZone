@@ -428,6 +428,11 @@ export class Renderer {
     this.edgeFlashEl.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
   }
 
+  private recoil = 0; // skeppet nuddas bakåt av varje skott (bara i bilden)
+
+  /** Rekyl: ett litet ryck bakåt, som klingar av på en tiondels sekund. */
+  kick(): void { this.recoil = Math.min(0.28, this.recoil + 0.13); }
+
   addTrauma(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
   }
@@ -1244,6 +1249,7 @@ export class Renderer {
 
   draw(dt: number, game: Game, particles: Particles, quality: number): void {
     this.time += dt;
+    this.recoil *= Math.exp(-dt * 22);
     this.applyPixelRatio(false, quality);
 
     // kroppar
@@ -1271,7 +1277,7 @@ export class Renderer {
         const way = Math.abs(rise) > 3 ? Math.sign(rise) : 0; // nosen följer bara en stor båge; i det lilla lyftet hålls den plan
         const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * SWERVE_NOSE : 0; // pekar ut på vägen dit och in på vägen hem
         const jolt = this.landing(ship);
-        this.placeShipMesh(ship.theta + arriveOffset(ship), ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + sway + jolt.roll + Math.PI * 2 * smooth(0, 1, done));
+        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + sway + jolt.roll + Math.PI * 2 * smooth(0, 1, done));
         this.jets!.update(this.time, dt, shipThrust(ship)); if (this.glow.count) this.setGlow(0); }
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }

@@ -92,10 +92,12 @@ const hooks: Hooks = {
   shot() {
     playShot();
     rumble(0, 0.25, 40, TUNING.rumble); // lätt puls i kontrollen
+    renderer.kick(); // rekyl
     const s = game.ship;
     particles.emitMuzzle(gunTips(ship, s.facing, s.pitch, s.roll), s.theta, s.y, s.facing, s.velTheta, quality.level);
   },
   enemyShot(kind) { playEnemyShot(kind); },
+  hit(theta, y) { particles.emitHitSparks(theta, y, quality.level); },
   bomb(s) {
     rumble(0.9, 0.6, 350, TUNING.rumble);
     renderer.addTrauma(0.3);
