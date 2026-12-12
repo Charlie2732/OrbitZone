@@ -3,6 +3,7 @@
 //   flyga:   WASD (↑/↓ går också för höjd), på mobil: dra var som helst (en osynlig joystick under fingret)
 //   skjuta:  ← skjuter åt vänster, → åt höger (Z/X likadant), oavsett hur du flyger
 //            Mellanslag/Enter/J/K/mus skjuter åt det håll skeppet tittar
+//   överdrift (Phantom): V / X på kontrollen
 //   bomb:    B, dubbeltryck på mobil (där går elden dessutom av sig själv)
 //   väja:    Shift (bara dator), upp/ner väljer håll
 import type { Input } from './entities';
@@ -30,7 +31,7 @@ const LEFT_FIRE_KEYS = ['KeyZ'];
 const RIGHT_FIRE_KEYS = ['KeyX'];
 const GAME_KEYS = new Set([
   ...FACING_FIRE_KEYS, ...LEFT_FIRE_KEYS, ...RIGHT_FIRE_KEYS,
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB', 'ShiftLeft', 'ShiftRight',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB', 'KeyV', 'ShiftLeft', 'ShiftRight',
 ]);
 
 /**
@@ -58,6 +59,7 @@ export function initInput(touch = false): void {
     if (el instanceof HTMLElement && el !== document.body) el.blur();
     e.preventDefault();
     keys.add(e.code);
+    if (e.code === 'KeyV' && !e.repeat) input.power = true; // Phantoms överdrift
     if (e.code === 'KeyB' && !e.repeat) input.bomb = true; // ett tryck, en bomb (spelet nollar den)
     if (e.code.startsWith('Shift') && !e.repeat) input.dodge = true;
   }, true);
@@ -116,6 +118,7 @@ export function pollInput(): PadPress {
   const pad = readPad(), was = prevPad;
   prevPad = pad;
   if (pad.bomb && !was.bomb) input.bomb = true;
+  if (pad.power && !was.power) input.power = true;
   if (pad.dodge && !was.dodge) input.dodge = true;
   input.dodgeHeld = down(['ShiftLeft', 'ShiftRight']) || pad.dodge; // hålls väja-knappen in (skepp 2 laddar railgun så länge)
   const kx = (down(['KeyD', 'ArrowRight']) ? 1 : 0) - (down(['KeyA', 'ArrowLeft']) ? 1 : 0);

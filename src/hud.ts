@@ -1,5 +1,6 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
 import { FILL_GOAL, LIVES, type Game } from './entities';
+import { TUNING } from './tuning';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
 const lives = document.createElement('div');
@@ -39,6 +40,9 @@ const memo: Record<string, string | number> = {};
 const bombs = document.createElement('div');
 css(bombs, { position: 'fixed', top: '42px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '3px', color: '#ffd27a', textShadow: '0 0 8px #ff8a20' });
 
+const burstEl = document.createElement('div');
+css(burstEl, { position: 'fixed', top: '64px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '2px', display: 'none' });
+
 // Rött pulserande sken i kanterna medan bossen är på väg.
 const alarm = document.createElement('div');
 css(alarm, { position: 'fixed', inset: '0', zIndex: '4', pointerEvents: 'none', opacity: '0', background: 'radial-gradient(ellipse at center, transparent 45%, rgba(255,20,20,0.5) 100%)' });
@@ -72,9 +76,9 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
   const h = document.createElement('div'); h.textContent = title; h.style.color = color;
   const s = document.createElement('div'); s.textContent = sub; css(s, { font: '16px monospace', letterSpacing: '2px', color: '#c9c2e8', maxWidth: '80vw' });
   // Ny omgång utan testparametrar; efter game over på bana 2 börjar du om på bana 2.
-  const again = button('SPELA IGEN', () => { window.location.href = window.location.pathname + (level >= 2 && !next && title === 'GAME OVER' ? '?bana=' + level : ''); });
+  const again = button('PLAY AGAIN', () => { window.location.href = window.location.pathname + (level >= 2 && !next && title === 'GAME OVER' ? '?bana=' + level : ''); });
   end.append(h, s);
-  if (next) end.append(button('NÄSTA BANA', () => { end.style.display = 'none'; next(); }));
+  if (next) end.append(button('NEXT LEVEL', () => { end.style.display = 'none'; next(); }));
   end.append(again);
   end.style.display = 'flex';
   endShownAt = performance.now();
@@ -82,14 +86,24 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(alarm, lives, bombs, bar, count, end);
+  if (!bar.isConnected) document.body.append(alarm, lives, bombs, burstEl, bar, count, end);
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
   const hideBar = game.introHold > 0;
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
   set('bombs', game.bombs, () => { bombs.textContent = `BOMB ${'●'.repeat(game.bombs)}`; });
+  // Phantoms överdrift: åtta rutor som töms medan den är på och fylls medan den laddar; hel och blå när den är redo
+  const ticks = 8, active = game.burstT > 0, ready = game.burstCool <= 0;
+  const filled = !game.burst ? 0 : active ? Math.ceil((game.burstT / TUNING.burstTime) * ticks) : ready ? ticks : Math.floor((1 - game.burstCool / (TUNING.burstCooldown + TUNING.burstTime)) * ticks);
+  const bstate = !game.burst ? 'off' : `${active ? 'a' : ready ? 'r' : 'c'}${filled}`;
+  set('burst', bstate, () => {
+    burstEl.style.display = game.burst ? 'block' : 'none';
+    burstEl.textContent = `OVERDRIVE ${'▮'.repeat(filled)}${'▯'.repeat(ticks - filled)}${ready && !active ? ' [V]' : ''}`;
+    burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#8a7aa8';
+    burstEl.style.textShadow = active ? '0 0 10px #ffb020' : ready ? '0 0 8px #30b8ff' : 'none';
+  });
   const left = game.state === 'play' && game.triple > 0 ? Math.ceil(game.triple) : 0;
-  set('triple', left, () => { count.textContent = `TRIPPELSKOTT ${left}`; count.style.display = left ? 'block' : 'none'; });
+  set('triple', left, () => { count.textContent = `TRIPLE SHOT ${left}`; count.style.display = left ? 'block' : 'none'; });
   const boss = game.boss;
   const pulse = boss.active && boss.enter > 0 ? Math.round((0.35 + 0.65 * Math.abs(Math.sin(boss.enter * 4))) * 20) / 20 : 0;
   set('alarm', pulse, () => { alarm.style.opacity = String(pulse); });
@@ -106,12 +120,12 @@ export function updateHud(game: Game, nextLevel: () => void): void {
       track.style.borderColor = c[0]; track.style.boxShadow = `0 0 10px ${c[1]}`; fill.style.background = c[2]; label.style.color = c[3]; bar.style.display = 'block';
     });
     const p = Math.min(FILL_GOAL, Math.round(game.crystalPoints));
-    set('fill', `${game.fills}:${p}`, () => { fill.style.transform = `scaleX(${p / FILL_GOAL})`; label.textContent = `KRISTALLER ${p} / ${FILL_GOAL}   (${game.fills + 1} av 2)`; });
+    set('fill', `${game.fills}:${p}`, () => { fill.style.transform = `scaleX(${p / FILL_GOAL})`; label.textContent = `CRYSTALS ${p} / ${FILL_GOAL}   (${game.fills + 1} of 2)`; });
   }
-  if (game.state === 'over') set('end', 'over', () => showEnd('GAME OVER', 'Alla liv är slut.', '#ff4d7a', game.level));
+  if (game.state === 'over') set('end', 'over', () => showEnd('GAME OVER', 'All lives lost.', '#ff4d7a', game.level));
   else if (game.state === 'won') {
     set('end', 'won', () => (game.level === 1
-      ? showEnd('DU VANN!', 'Bossen är besegrad. Bana 2: öknen.', '#7dfcff', 1, nextLevel)
-      : showEnd('DU VANN!', 'Du har klarat båda banorna.', '#7dfcff', 2)));
+      ? showEnd('YOU WIN!', 'The boss is defeated. Level 2: the desert.', '#7dfcff', 1, nextLevel)
+      : showEnd('YOU WIN!', 'You have cleared both levels.', '#7dfcff', 2)));
   } else set('end', 'play', () => { end.style.display = 'none'; });
 }

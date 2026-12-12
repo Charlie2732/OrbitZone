@@ -82,6 +82,9 @@ export interface Tuning {
   railCharge: number; // skepp 2: railgunens laddtid (s)
   railDamage: number; // skepp 2: strålens skada, i vanliga skott (halvmånen tål 3, bossen räknar likadant)
   missileCount: number; // Raptor: antal robotar per salva (bomb-knappen)
+  burstTime: number; // Phantom: så länge överdriften varar (s)
+  burstMul: number; // Phantom: eldhastigheten under överdriften (gånger)
+  burstCooldown: number; // Phantom: tid tills den kan användas igen (s)
   missileBlast: number; // Raptor: explosionens radie runt en träff (enheter); allt inom den dör
   missileSpeed: number; // Raptor: robotarnas toppfart (enheter/s)
   missileTurn: number; // Raptor: hur snabbt robotarna svänger mot sitt mål (rad/s)
@@ -202,6 +205,9 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'railCharge', group: 'Skepp 2', label: 'Railgun: laddtid (s)', min: 0.1, max: 4, step: 0.1, value: 0.6 },
   { key: 'railDamage', group: 'Skepp 2', label: 'Railgun: skada (skott)', min: 1, max: 30, step: 1, value: 5 },
   { key: 'missileCount', group: 'Raptor', label: 'Robotar: antal per salva', min: 1, max: 12, step: 1, value: 2 },
+  { key: 'burstTime', group: 'Phantom', label: 'Överdrift: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
+  { key: 'burstMul', group: 'Phantom', label: 'Överdrift: eldhastighet (x)', min: 1, max: 5, step: 0.1, value: 2.2 },
+  { key: 'burstCooldown', group: 'Phantom', label: 'Överdrift: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
   { key: 'missileBlast', group: 'Raptor', label: 'Robotar: explosionens radie', min: 0, max: 15, step: 0.5, value: 5 },
   { key: 'missileSpeed', group: 'Raptor', label: 'Robotar: fart', min: 10, max: 60, step: 1, value: 30 },
   { key: 'missileTurn', group: 'Raptor', label: 'Robotar: styrning', min: 1, max: 12, step: 0.5, value: 5 },

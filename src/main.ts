@@ -42,9 +42,9 @@ function goToLevel(level: number): void {
   game.ship.arrive = ARRIVE_TIME;
   renderer.setLevel(level);
   setMusicLevel(level);
-  if (level === 2) announce('BANA 2: ÖKNEN');
-  if (level === 3) announce('BANA 3: ISVÄRLDEN');
-  if (level === 4) announce('BANA 4: VULKANEN');
+  if (level === 2) announce('LEVEL 2: DESERT');
+  if (level === 3) announce('LEVEL 3: ICE WORLD');
+  if (level === 4) announce('LEVEL 4: VOLCANO');
 }
 if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCount = 0; // ?flotta: bara krigsskeppen, för test
 if (new URLSearchParams(window.location.search).has('jagare')) { TUNING.hunterCount = 1; game.noFleet = true; } // ?bana=2&jagare: en enda jägare, för test
@@ -65,6 +65,7 @@ function applyShip(id: ShipModelId): void {
   const k = id === 'jakt' ? JAKT_SCALE / BASE_SCALE : 1;
   TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * k;
   game.raptor = id === 'jakt'; // Raptor: robotar i stället för bomben
+  game.burst = id === 'klinga'; // Phantom: överdrift på V/X (bomben är kvar)
 }
 applyShip(startShip);
 if (PICKABLE.some((p) => p.id === startShip)) setShipPicker(PICKABLE, startShip, (id) => { applyShip(id as ShipModelId); renderer.setShipModel(id as ShipModelId); saveShip(id as ShipModelId); });
@@ -96,10 +97,15 @@ const hooks: Hooks = {
     const s = game.ship;
     const now = performance.now(), first = now - lastShotAt > 300; // första skottet i en serie får en större blixt
     lastShotAt = now;
-    particles.emitMuzzle(gunTips(ship, s.facing, s.pitch, s.roll), s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : 1);
+    particles.emitMuzzle(gunTips(ship, s.facing, s.pitch, s.roll), s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1);
   },
   enemyShot(kind) { playEnemyShot(kind); },
   hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },
+  burst(s) {
+    rumble(0.4, 0.8, 300, TUNING.rumble);
+    renderer.addTrauma(0.12);
+    renderer.addExplosionLight(s.theta, s.y, 8);
+  },
   bomb(s) {
     rumble(0.9, 0.6, 350, TUNING.rumble);
     renderer.addTrauma(0.3);
@@ -120,7 +126,7 @@ const hooks: Hooks = {
   crystal() { playPickup(); },
   weapon(fills) {
     const triple = fills === (game.level === 1 ? 1 : 2);
-    announce(triple ? `TRIPPELSKOTT I ${TUNING.tripleTime} SEKUNDER` : game.level === 1 ? 'BOSSEN KOMMER' : 'EN EXTRA BOMB');
+    announce(triple ? `TRIPLE SHOT FOR ${TUNING.tripleTime} SECONDS` : game.level === 1 ? 'BOSS INCOMING' : 'EXTRA BOMB');
     playPickup();
   },
   enemyCharge() { playBossBeam(false); },

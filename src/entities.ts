@@ -9,7 +9,7 @@ import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, typ
 import { Boss, bossShape, setScorpion, setUfoBoss, SINK_TIME, BURROW_EVERY, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
-export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean; dodge?: boolean; dodgeHeld?: boolean }
+export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean; power?: boolean; dodge?: boolean; dodgeHeld?: boolean }
 
 export const MAX_ENEMIES = 500;
 const MAX_BULLETS = 128;
@@ -177,6 +177,8 @@ export interface Hooks {
   enemyShot(kind: BulletKind): void;
   enemyKilled(e: Enemy, byBomb?: boolean): void;
   bomb?(s: Ship): void;
+  /** Phantoms överdrift startade. */
+  burst?(s: Ship): void;
   /** Ett skott träffade något (en fiende eller bossens kropp): här kommer gnistorna. */
   hit?(theta: number, y: number, kind?: string): void;
   /** En jägare börjar ladda sitt spjutskott. */
@@ -259,6 +261,10 @@ export class Game {
   skepp2 = false;
   /** Raptor (valt i menyn): bomb-knappen avfyrar målsökande robotar (samma antal som bomberna) i stället för chockvågen. */
   raptor = false;
+  /** Phantom: överdrift på V/X (kort tid med mycket högre eldhastighet, laddar om sig själv). */
+  burst = false;
+  burstT = 0; // kvarvarande tid av överdriften
+  burstCool = 0; // kvarvarande laddtid
   missiles: Missile[] = Array.from({ length: 24 }, () => new Missile());
   /** Railgun: laddning (s), om knappen hålls in, och strålen som syns (fireT = sekunder sedan skottet, -1 = ingen). */
   rail = { charge: 0, charging: false, fireT: -1, theta: 0, y: 0, dir: 1 as 1 | -1, power: 1, left: 0 };
@@ -313,6 +319,7 @@ export class Game {
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
     for (const mi of this.missiles) mi.alive = false;
+    this.burstT = 0; this.burstCool = 0;
     this.rail.charging = false; this.rail.charge = 0; this.rail.fireT = -1; this.pulse.active = false; this.pulse.rest = 0;
     this.hunterPause = 2;
     this.fleetPause = 8;
@@ -645,6 +652,18 @@ export class Game {
     return targets.slice(0, Math.max(1, Math.round(TUNING.missileCount)));
   }
 
+  /** Phantoms överdrift: V/X ger en kort tid med mycket högre eldhastighet. Laddar om sig själv, kostar ingen bomb. */
+  private updateBurst(dt: number, input: Input, hooks: Hooks): void {
+    const press = !!input.power;
+    input.power = false;
+    this.burstT = Math.max(0, this.burstT - dt / this.timeScale);
+    this.burstCool = Math.max(0, this.burstCool - dt / this.timeScale);
+    if (!press || !this.burst || !this.ship.alive || this.state !== 'play' || this.burstCool > 0) return;
+    this.burstT = TUNING.burstTime;
+    this.burstCool = TUNING.burstCooldown + TUNING.burstTime;
+    hooks.burst?.(this.ship);
+  }
+
   /** Bomb-knappen på Raptor: kostar en bomb och avfyrar robotarna mot de närmaste fienderna. */
   private useMissiles(hooks: Hooks): void {
     if (!this.ship.alive || this.state !== 'play' || this.bombs <= 0) return;
@@ -848,7 +867,7 @@ export class Game {
       if (input.fire && ship.fireCooldown <= 0 && ship.turning <= 0) {
         this.spawnBullet();
         hooks.shot();
-        ship.fireCooldown += 1 / TUNING.fireRate;
+        ship.fireCooldown += 1 / (TUNING.fireRate * (this.burstT > 0 ? TUNING.burstMul : 1));
         if (ship.fireCooldown < 0) ship.fireCooldown = 0;
       } else if (!input.fire && ship.fireCooldown < 0) {
         ship.fireCooldown = 0;
@@ -987,6 +1006,7 @@ export class Game {
     }
     this.updateWave(dt, hooks);
     this.updateMissiles(dt, hooks);
+    this.updateBurst(dt, input, hooks);
     this.updatePulse(dt);
     this.updateCrystals(dt, hooks);
     this.collide(hooks);

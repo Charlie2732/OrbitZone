@@ -20,8 +20,8 @@ function build(): HTMLElement {
       <rect x="30" y="8" width="36" height="64" rx="6" transform="rotate(-90 48 40)"/>
       <path d="M18 78c10 10 30 12 46 4M64 82l-8-1M64 82l1-8"/>
     </svg>
-    <div style="color:#ffb030">VRID TELEFONEN</div>
-    <div style="font-size:14px;font-weight:normal">Phantom Strike spelas liggande</div>`;
+    <div style="color:#ffb030">ROTATE YOUR PHONE</div>
+    <div style="font-size:14px;font-weight:normal">Phantom Strike is played in landscape</div>`;
   document.body.appendChild(el);
   return el;
 }
@@ -59,7 +59,7 @@ export function addFullscreenButton(): void {
   if (!IS_MOBILE || !document.documentElement.requestFullscreen) return;
   const b = document.createElement('button');
   b.textContent = '⛶';
-  b.setAttribute('aria-label', 'Helskärm');
+  b.setAttribute('aria-label', 'Fullscreen');
   Object.assign(b.style, {
     position: 'fixed', top: '8px', right: '8px', zIndex: '30', width: '44px', height: '44px', fontSize: '24px',
     color: '#c9c2e8', background: 'rgba(13,11,26,0.55)', border: '1px solid rgba(201,194,232,0.4)', borderRadius: '8px',
