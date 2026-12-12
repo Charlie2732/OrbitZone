@@ -138,6 +138,8 @@ export class Enemy {
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false; kind: BulletKind = 'klot'; age = 0;
+  /** Färgvariant (plasma: 0 = lila, 1 = cyan). */
+  tint = 0;
 }
 export class Crystal {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
@@ -394,6 +396,7 @@ export class Game {
    */
   private updateBossAttacks(dt: number, hooks: Hooks): void {
     if (this.level === 2) { this.stingBoss(dt, hooks); return; } // bana 2:s boss har sitt eget skott
+    if (this.level === 3) this.plasmaSpiral(dt, hooks); // bana 3:s boss: plasmaspiral i stället för skottring (och stråle om den är på i panelen)
     const b = this.boss, sh = bossShape(), ship = this.ship;
     const dir = angleDiff(ship.theta, b.theta) >= 0 ? 1 : -1;
     b.ringTimer -= dt;
@@ -418,8 +421,9 @@ export class Game {
     }
     b.laserTimer -= dt; // tickar hela tiden, så lasern kommer exakt var 10:e sekund
     if (b.beam === 'off') {
-      if (TUNING.bossLaserEvery > 0 && b.laserTimer <= 0) { // varningen börjar: strålen går från ögat åt ditt håll, och siktar på din höjd
-        b.laserTimer += TUNING.bossLaserEvery * (b.rage ? 0.6 : 1);
+      const laserEvery = this.level === 3 ? TUNING.ufoLaserEvery : TUNING.bossLaserEvery; // tefatet har egen tid, bana 1:s är av som förut
+      if (laserEvery > 0 && b.laserTimer <= 0) { // varningen börjar: strålen går från ögat åt ditt håll, och siktar på din höjd
+        b.laserTimer += laserEvery * (b.rage ? 0.6 : 1);
         b.beam = 'warn'; b.beamT = 0; b.beamDir = dir;
         b.beamTheta = wrapAngle(b.theta + (b.beamDir * sh.eyeDx) / RADIUS);
         b.beamSlope = this.aimSlope();
@@ -432,6 +436,33 @@ export class Game {
         if (b.beamT < BEAM_WARN * 0.6 && ship.alive) b.beamSlope += (this.aimSlope() - b.beamSlope) * Math.min(1, dt * 4); // siktar på dig först, låses sedan
         if (b.beamT >= BEAM_WARN) { b.beam = 'fire'; hooks.bossBeam?.('fire'); }
       } else if (b.beamT >= BEAM_WARN + BEAM_FIRE) b.beam = 'off';
+    }
+  }
+
+  /**
+   * Tefatets plasmaspiral: kärnan skjuter 3 (4 när den är arg) armar av lila och cyan energiklot mot dig, i en solfjäder som gungar från sida till sida så att armarna slingrar sig.
+   * Man väjer mellan armarna. Gungningens riktning byter varje gång. Kärnan lyser upp en stund innan (se renderingen).
+   */
+  private plasmaSpiral(dt: number, hooks: Hooks): void {
+    const b = this.boss, sh = bossShape();
+    b.spiralTimer -= dt;
+    if (b.spiralLeft <= 0 && b.spiralTimer <= 0) {
+      b.spiralLeft = 3; b.spiralTimer += TUNING.ufoSpiralEvery * (b.rage ? 0.7 : 1);
+      b.spiralDir = b.spiralDir === 1 ? -1 : 1; b.spiralAngle = Math.random() * Math.PI * 2; b.volleyT = 0;
+      hooks.enemyShot('plasma');
+    }
+    if (b.spiralLeft <= 0) return;
+    b.spiralLeft -= dt; b.volleyT -= dt;
+    b.spiralAngle += TUNING.ufoSpiralSpin * 3 * (b.rage ? 1.4 : 1) * b.spiralDir * dt; // gungningens fart
+    if (b.volleyT > 0) return;
+    b.volleyT += TUNING.ufoSpiralGap * (b.rage ? 0.85 : 1); // klotens avstånd längs en arm = fart × den här tiden: minst ca 3 enheter så att man kan glida mellan dem
+    // Riktad mot dig: varje salva siktar dit du är just nu, och armarna sprids i en solfjäder kring det hållet. Solfjädern gungar (spiralAngle) så att armarna snurrar ihop sig som en spiral.
+    const arms = b.rage ? 4 : 3, sp = TUNING.enemyBulletSpeed * 0.9, coreY = b.y + sh.eyeDy;
+    const aim = Math.atan2(this.ship.y - coreY, angleDiff(this.ship.theta, b.theta) * RADIUS);
+    for (let k = 0; k < arms; k++) {
+      const a = aim + 0.5 * Math.sin(b.spiralAngle) + (k - (arms - 1) / 2) * 0.5;
+      const nb = this.spawnEnemyBullet('plasma', b.theta, coreY, Math.cos(a) * sp, Math.sin(a) * sp, 4.5);
+      if (nb) nb.tint = k % 2;
     }
   }
 
@@ -499,7 +530,10 @@ export class Game {
     const b = this.boss;
     b.swayT += dt;
     b.theta = this.ufoAnchor;
-    b.y = TUNING.ufoHeight + 1.2 * Math.sin((b.swayT * Math.PI * 2) / 9);
+    // Följer försiktigt din höjd (högst ±2 enheter, mjukt) så att kärnan inte hamnar långt ifrån dig, ovanpå den lugna gungningen.
+    const track = Math.max(-2, Math.min(2, (this.ship.y - TUNING.ufoHeight) * 0.25));
+    b.trackY += (track - b.trackY) * (1 - Math.exp(-1.2 * dt));
+    b.y = TUNING.ufoHeight + b.trackY + 1.2 * Math.sin((b.swayT * Math.PI * 2) / 9);
   }
 
   /** Bossen är på väg: skott och kristaller försvinner, fienderna flyr, och sedan möter du bara bossen. */
@@ -512,7 +546,7 @@ export class Game {
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
-    if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
+    if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; b.ringTimer = 1e9; b.spiralTimer = 3; b.spiralLeft = 0; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
     hooks?.bossSpawned?.(b);
   }
 
@@ -748,8 +782,8 @@ export class Game {
         bs.burrowT += dt; bs.velT = 0; bs.velY = 0;
         if (bs.burrowT >= SINK_TIME + bs.goneFor) this.surface();
       } else {
-        if (this.level === 3) this.moveUfoBoss(dt); // bana 3:s boss: bara tung svävning, inga attacker än
-        else { this.moveBoss(dt); this.updateBossAttacks(dt, hooks); }
+        if (this.level === 3) this.moveUfoBoss(dt); else this.moveBoss(dt); // bana 3:s boss står stilla i sidled
+        this.updateBossAttacks(dt, hooks); // tefatet använder samma skottring och stråle som bana 1:s boss, men från kärnan under
         if (this.level === 2) { bs.nextBurrow -= dt; if (bs.nextBurrow <= 0) { bs.burrow = true; bs.burrowT = 0; this.stingLeft = 0; bs.goneFor = 2 + Math.random() * 2.5; } }
       }
     }
@@ -1091,11 +1125,12 @@ export class Game {
     return TUNING.enemyFireInterval * ENEMY_DEFS[kind].fireMul * (0.7 + Math.random() * 0.6);
   }
 
-  private spawnEnemyBullet(kind: BulletKind, theta: number, y: number, vx: number, vy: number, life: number): void {
+  private spawnEnemyBullet(kind: BulletKind, theta: number, y: number, vx: number, vy: number, life: number): EnemyBullet | null {
     const b = this.enemyBullets.find((x) => !x.alive);
-    if (!b) return;
-    b.alive = true; b.kind = kind; b.theta = theta; b.y = y;
+    if (!b) return null;
+    b.alive = true; b.kind = kind; b.theta = theta; b.y = y; b.tint = 0;
     b.velTheta = vx / RADIUS; b.velY = vy; b.life = life; b.age = 0;
+    return b;
   }
 
   /** Varje typ har sitt eget vapen. Står fienden utom räckhåll väntar den med timern på noll. */

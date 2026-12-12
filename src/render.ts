@@ -226,7 +226,7 @@ export class Renderer {
   /** Laserskott i bilden just nu, ritas som glödande strålar. */
   private lasers: { theta: number; y: number; velTheta: number; velY: number }[] = [];
   /** Övriga fiendeskott i bilden: minor, långa skott och droppar. */
-  private shots: { theta: number; y: number; velTheta: number; velY: number; age: number; kind: string }[] = [];
+  private shots: { theta: number; y: number; velTheta: number; velY: number; age: number; kind: string; tint: number }[] = [];
   /** Kamerans fart i sidled (rad/s) och höjdled, utjämnad. Det ögat ser är fiendens fart minus kamerans. */
   private camVelTheta = 0; private camVelY = 0;
   /** Vändningen: 0 = nosen åt höger, 1 = åt vänster. Glider mellan lägena i stället för att hoppa. */
@@ -558,6 +558,7 @@ export class Renderer {
   private ufoCore: THREE.Sprite | null = null;
   private ufoHead = 0;
   private ufoRedT = 0;
+  private ufoCharge = 0;
   private ufoPrevFlash = 0;
   private showUfoBoss(): void {
     if (this.ufoBossLoading) return;
@@ -621,7 +622,13 @@ export class Renderer {
       if (red) m.color.setRGB(3, 0.3, 0.25); else m.color.setScalar(3 + 3 * run * k); // över 1 så att bloom tar dem; den mättade färgen ligger i texturen // över 1 så att bloom tar dem
     }
     if (this.ufoBand) (this.ufoBand.material as THREE.MeshBasicMaterial).color.setHex(red ? 0xff2010 : 0x30d0ff).multiplyScalar(red ? 4 : 2.5);
-    if (this.ufoCore) (this.ufoCore.material as THREE.SpriteMaterial).opacity = Math.min(1, (0.75 + 0.25 * pulse) * Math.min(1, TUNING.ufoCore / 12 + 0.3));
+    // kärnan laddar före varje attack: den växer och lyser starkare under stråle-varningen och de sista sekunderna före en skottring
+    const charge = boss.beam === 'warn' ? 1 : boss.spiralLeft > 0 ? 0.8 : boss.spiralTimer < 0.9 ? 1 - boss.spiralTimer / 0.9 : 0;
+    this.ufoCharge += (charge - this.ufoCharge) * Math.min(1, dt * 10);
+    if (this.ufoCore) {
+      (this.ufoCore.material as THREE.SpriteMaterial).opacity = Math.min(1, (0.75 + 0.25 * pulse) * Math.min(1, TUNING.ufoCore / 12 + 0.3) + 0.5 * this.ufoCharge);
+      const cs = 1.1 * (1 + 0.9 * this.ufoCharge); this.ufoCore.scale.set(cs, cs, 1);
+    }
   }
 
   private boss2: THREE.Mesh | null = null;
@@ -1380,6 +1387,12 @@ export class Renderer {
         tail(0, 1.9 * pulse, 0.2, 1.7, 0.2);
         tail(0, 1.1, 0.7, 3, 0.5);
         tail(0, 0.5, 2.6, 3, 2.4);
+      } else if (b.kind === 'plasma') { // tefatets plasmaklot: lila eller cyan (som lamporna) med het vit kärna och en kort, mjuk svans
+        const [cr, cg, cb] = b.tint === 0 ? [0.7, 0.25, 1.0] : [0.2, 0.8, 1.0];
+        const length = Math.min(2.2, b.age * speed + 0.2), pulse = 1 + 0.15 * Math.sin(this.time * 14 + b.age * 9);
+        for (let i = 6; i >= 1; i--) { const f = i / 7, k = 1 - f; tail(f * length, 0.25 + 0.6 * k, cr * 1.4 * k, cg * 1.4 * k, cb * 1.4 * k); }
+        tail(0, 1.25 * pulse, cr * 1.7, cg * 1.7, cb * 1.7);
+        tail(0, 0.5, 2.6, 2.6, 3);
       } else if (b.kind === 'mina') {
         const pulse = 1 + 0.22 * Math.sin(this.time * 12 + b.velY * 3);
         tail(0, 1.15 * pulse, 1.8, 0.22, 0.04);

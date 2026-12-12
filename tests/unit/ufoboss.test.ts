@@ -31,11 +31,21 @@ describe('bana 3: tefat-bossen', () => {
     expect(maxY - minY).toBeGreaterThan(1.5); expect(maxY - minY).toBeLessThan(3);
     expect(maxT).toBe(minT); // fast i sidled i bild, bara upp och ner
   });
-  it('har inga attacker', () => {
+  it('skjuter en plasmaspiral från kärnan under tefatet', () => {
     const g = boss();
-    for (let i = 0; i < 60 * 20; i++) g.update(1 / 60, idle(), hooks);
-    expect(g.enemyBullets.some((b) => b.alive)).toBe(false);
-    expect(g.boss.beam).toBe('off');
+    let bullets = 0;
+    for (let i = 0; i < 60 * 25; i++) {
+      g.update(1 / 60, idle(), hooks);
+      const n = g.enemyBullets.filter((x) => x.alive).length; bullets = Math.max(bullets, n);
+    }
+    expect(bullets).toBeGreaterThan(8);
+    expect(g.enemyBullets.filter((x) => x.alive).every((x) => x.kind === 'plasma')).toBe(true);
+  });
+  it('kärnan är svag punkt: ett skott i kärnan tar mer än ett i skrovet', () => {
+    boss();
+    const sh = bossShape();
+    expect(sh.eyeR).toBeGreaterThan(0);
+    expect(sh.eyeDy).toBeLessThan(-sh.ry); // under skrovets träffyta
   });
   it('storlek och höjd följer panelen', () => {
     TUNING.ufoSize = 10; TUNING.ufoHeight = 9;

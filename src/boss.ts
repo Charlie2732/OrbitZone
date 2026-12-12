@@ -23,6 +23,10 @@ export class Boss {
   velT = 0; velY = 0;
   /** Klocka för det lugna slingrandet, och vila mellan väjningar. */
   swayT = 0; dodgeRest = 0;
+  /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
+  trackY = 0;
+  /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */
+  spiralTimer = 3; spiralLeft = 0; spiralDir: 1 | -1 = 1; spiralAngle = 0; volleyT = 0;
   /** Under halva livet blir bossen arg: den rör sig och attackerar fortare. */
   get rage(): boolean { return this.active && this.hp < this.maxHp * 0.5; }
 }
@@ -45,12 +49,12 @@ let scorpion = false;
 /** Bana 2:s boss är en femtedel större och har sin svaga punkt i mitten (kärnan), inte i ett öga. */
 export function setScorpion(on: boolean): void { scorpion = on; }
 
-/** Bana 3:s boss, tefatet: en stor skiva (modellen är 1,9 i diameter och 0,72 hög). size = diametern i enheter (panelen). Kärnan under är svag punkt senare, än så länge ingen. */
+/** Bana 3:s boss, tefatet: en stor skiva (modellen är 1,9 i diameter och 0,72 hög). size = diametern i enheter (panelen). Kärnan under är svag punkt och skotten och strålen utgår från den. */
 let ufoBoss = false;
 export function setUfoBoss(on: boolean): void { ufoBoss = on; }
 
 export function bossShape(): { size: number; rx: number; ry: number; eyeDx: number; eyeDy: number; eyeR: number } {
-  if (ufoBoss) { const L = TUNING.ufoSize; return { size: L, rx: L * 0.5, ry: L * 0.2, eyeDx: 0, eyeDy: 0, eyeR: 0 }; } // måtten uppskattade från modellens mått
+  if (ufoBoss) { const L = TUNING.ufoSize; return { size: L, rx: L * 0.5, ry: L * 0.2, eyeDx: 0, eyeDy: -L * 0.27, eyeR: L * 0.14 }; } // kärnan under är svag punkt (träff där tar tre gånger så mycket) och skotten och strålen utgår från den // måtten uppskattade från modellens mått
   const size = 13 * modelUnit() * ENEMY_SIZE * 0.55 * 2.5 * (scorpion ? 1.25 : 1);
   // Ögat sitter på sidan mot skeppet (bossen är vriden mot dig), lite över mitten. Måtten är uppskattade från bilden.
   return { size, rx: size * 0.38, ry: size * 0.3, eyeDx: scorpion ? 0 : size * 0.18, eyeDy: scorpion ? 0 : size * 0.04, eyeR: size * 0.09 };

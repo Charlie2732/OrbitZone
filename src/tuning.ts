@@ -69,6 +69,10 @@ export interface Tuning {
   ufoSpin: number; // snurrfart runt egen lodrät axel (grader per sekund)
   ufoDome: number; // glödstyrka: kupolen (isblå)
   ufoCore: number; // kärnan under (lila)
+  ufoSpiralSpin: number; // hur snabbt spiralens solfjäder gungar (tre gånger detta i radianer/s)
+  ufoSpiralGap: number; // tid mellan klotsalvorna (s): glesare = bredare luckor
+  ufoSpiralEvery: number; // sekunder mellan tefatets plasmaspiral
+  ufoLaserEvery: number; // sekunder mellan tefatets stråle (0 = av)
   ufoLampSpeed: number; // lamporna på kanten: hur många lampor per sekund löpljuset springer
   ufoLampStrength: number; // och styrka
   level3Pause: number; // bana 3: pausen mellan stegen i turordningen (s)
@@ -173,6 +177,10 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'ufoSpin', group: 'Tefat-boss (bana 3)', label: 'Snurrfart (°/s)', min: -60, max: 60, step: 1, value: 10 },
   { key: 'ufoDome', group: 'Tefat-boss (bana 3)', label: 'Glöd: kupol', min: 0, max: 20, step: 0.5, value: 3 },
   { key: 'ufoCore', group: 'Tefat-boss (bana 3)', label: 'Glöd: kärna under', min: 0, max: 40, step: 0.5, value: 12 },
+  { key: 'ufoSpiralSpin', group: 'Tefat-boss (bana 3)', label: 'Plasmaspiral: svepfart (1 = lugn)', min: 0.1, max: 2.5, step: 0.1, value: 0.6 },
+  { key: 'ufoSpiralGap', group: 'Tefat-boss (bana 3)', label: 'Plasmaspiral: tid mellan klot (s, större = luckrare)', min: 0.1, max: 1, step: 0.05, value: 0.45 },
+  { key: 'ufoSpiralEvery', group: 'Tefat-boss (bana 3)', label: 'Plasmaspiral var (s)', min: 3, max: 20, step: 0.5, value: 7 },
+  { key: 'ufoLaserEvery', group: 'Tefat-boss (bana 3)', label: 'Stråle var (s, 0 = av)', min: 0, max: 30, step: 1, value: 0 },
   { key: 'ufoLampSpeed', group: 'Tefat-boss (bana 3)', label: 'Lampor: löpljusets fart (lampor/s, 0 = står still)', min: 0, max: 20, step: 0.5, value: 0 },
   { key: 'ufoLampStrength', group: 'Tefat-boss (bana 3)', label: 'Lampor: styrka', min: 0, max: 3, step: 0.1, value: 1.2 },
   { key: 'level3Pause', group: 'Turordning (bana 3)', label: 'Paus mellan stegen (s)', min: 0, max: 15, step: 0.5, value: 3 },
