@@ -14,12 +14,13 @@ export function makeCitySky(): { mesh: THREE.Mesh<THREE.SphereGeometry, THREE.Sh
     fragmentShader: `varying vec3 vDir; uniform float uTime; uniform float uGlow;
       float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
       // stjärnor: en punkt i varje ruta i ett tredimensionellt rutnät, jämnt fördelade över himlen utan skarv
-      float stars(vec3 d, float scale, float density, float size) {
+      vec3 stars(vec3 d, float scale, float density, float size) {
         vec3 q = d * scale, cell = floor(q);
         float on = step(1.0 - density, h31(cell));
         vec3 pos = cell + 0.2 + 0.6 * vec3(h31(cell + 1.3), h31(cell + 2.7), h31(cell + 5.1));
-        float tw = 0.65 + 0.35 * sin(uTime * (0.8 + 2.4 * h31(cell + 9.9)) + h31(cell + 4.4) * 40.0); // tindrar svagt
-        return on * tw * smoothstep(size, size * 0.3, length(q - pos));
+        float tw = 0.7 + 0.3 * sin(uTime * (0.25 + 0.6 * h31(cell + 9.9)) + h31(cell + 4.4) * 40.0); // tindrar svagt och långsamt: mjuk ljusvariation över 7–25 s
+        vec3 c = mix(vec3(1.0), vec3(0.72, 0.82, 1.0), h31(cell + 6.6)); // bara vita och blåvita, aldrig rosa eller rött (förväxlas inte med fiendeskott)
+        return c * on * tw * smoothstep(size, size * 0.3, length(q - pos));
       }
       void main() {
         vec3 d = normalize(vDir);
@@ -37,8 +38,9 @@ export function makeCitySky(): { mesh: THREE.Mesh<THREE.SphereGeometry, THREE.Sh
         col += vec3(0.30, 0.07, 0.26) * glow * 0.28 * uGlow * (0.85 + 0.15 * sin(az * 2.0 + 1.0));
         // fler stjärnor, mest högst upp (två storlekar)
         float up = smoothstep(0.08, 0.7, h);
-        float st = stars(d, 70.0, 0.05, 0.14) + 0.7 * stars(d, 130.0, 0.06, 0.16);
-        col += vec3(0.75, 0.8, 1.0) * st * up * 0.9;
+        float hw = mix(0.6, 1.6, smoothstep(0.05, 0.8, h)); // något fler i övre halvan
+        vec3 st = stars(d, 70.0, 0.075 * hw, 0.17) + 0.7 * stars(d, 130.0, 0.085 * hw, 0.18);
+        col += st * up * 1.35; // ljusare än förut
         col = mix(col, vec3(0.004, 0.004, 0.012), smoothstep(0.0, -0.06, h)); // under horisonten: samma mörka färg som marken tonar mot
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>

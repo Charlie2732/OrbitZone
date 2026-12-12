@@ -26,6 +26,6 @@ describe('bana 1: himmel', () => {
     const f = makeCitySky().mesh.material.fragmentShader;
     expect(f).toContain('shipBand');
     expect(f).toContain('uGlow');
-    expect(f).toContain('stars(d, 70.0, 0.05, 0.14)'); // stjärnorna är oförändrade
+    expect(f).toContain('stars(d, 70.0, 0.075 * hw, 0.17)');
   });
 });
