@@ -72,21 +72,27 @@ describe('bana 4: vulkanvärlden', () => {
       expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(k.pool + q.size * 0.5);
     }
   });
-  it('bana 4: vågor, bara jägaren väntar i början, sedan 2 UFO:n, aldrig skyttar samtidigt med dem, och bana 1 är oförändrad', () => {
+  it('bana 4: vågor, bara jägaren väntar i början, sedan 3 UFO:n, sedan skyttar som överlappar, högst 5 ute, och bana 1 är oförändrad', () => {
     const g4 = new Game(30, true); g4.startLevel(4);
     const none = { moveX: 0, moveY: 0, fire: false };
     const hooks = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() {} };
     expect(g4.enemies.filter((e) => e.alive).map((e) => e.kind)).toEqual(['jagare']);
-    let maxOut = 0;
-    for (let i = 0; i < 60 * 60; i++) { g4.update(1 / 60, none, hooks as never); maxOut = Math.max(maxOut, g4.enemies.filter((e) => e.alive && e.kind !== 'jagare').length); }
-    expect(g4.enemies.filter((e) => e.alive && ['skold', 'tvilling', 'fat'].includes(e.kind)).length).toBe(2);
-    expect(g4.enemies.filter((e) => e.alive && e.kind === 'spets').length).toBe(0);
-    expect(maxOut).toBeLessThanOrEqual(3);
+    let maxOut = 0, ufoCount = 0, strikers = 0;
+    for (let i = 0; i < 60 * 40; i++) {
+      g4.update(1 / 60, none, hooks as never);
+      const out = g4.enemies.filter((e) => e.alive && e.kind !== 'jagare');
+      maxOut = Math.max(maxOut, out.length);
+      if (i === 60 * 8) ufoCount = out.filter((e) => ['skold', 'tvilling', 'fat'].includes(e.kind)).length;
+      strikers = Math.max(strikers, out.filter((e) => e.kind === 'spets').length);
+    }
+    expect(ufoCount).toBe(3);
+    expect(strikers).toBeGreaterThan(0); // nästa våg kommer även om UFO:na inte skjutits ner
+    expect(maxOut).toBeLessThanOrEqual(5);
     const g1 = new Game(30, true); g1.startLevel(1);
     expect(g1.enemies.filter((e) => e.alive).length).toBe(30);
   });
-  it('bana 4 totalt med fienderna (3 UFO + 6 nya + 1 jägare) under 400 000', () => {
-    const total = 2976 + 69120 + 8 * 10092 + 3 * 15186 + 3 * 20906 + 6 * 4244 + 11772;
+  it('bana 4 totalt med fienderna (3 UFO + 6 nya + 1 jägare + 3 drönare) under 400 000', () => {
+    const total = 2976 + 69120 + 8 * 10092 + 3 * 15186 + 3 * 20906 + 6 * 4244 + 11772 + 3 * 13864; // 3 UFO + 6 nya + jägare + 3 drönare
     console.log('bana 4 totalt med fiender:', total);
     expect(total).toBeLessThan(400000);
   });
@@ -107,6 +113,22 @@ describe('bana 4: vulkanvärlden', () => {
     expect(together).toBe(1); // aldrig två skyttar som varnar eller skjuter samtidigt
     expect(shots.filter((s) => s === 'plasma').length).toBeGreaterThanOrEqual(3);
     expect(near.length).toBeGreaterThan(0);
+  });
+  it('bana 4: tung drönare kommer i egen våg, tål 4 träffar och är långsammare än skyttarna', () => {
+    const g = new Game(30, true); g.startLevel(4);
+    const none = { moveX: 0, moveY: 0, fire: false };
+    const hooks = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() {} };
+    let seen = 0, maxDrones = 0, hp = 0, speedMul = 9;
+    for (let i = 0; i < 60 * 80; i++) {
+      g.enemies.forEach((e) => { if (e.kind !== 'dronare' && e.kind !== 'jagare') e.alive = false; }); // de andra skjuts ner direkt, så att drönarvågen kommer
+      g.update(1 / 60, none, hooks as never);
+      const d = g.enemies.filter((e) => e.alive && e.kind === 'dronare');
+      maxDrones = Math.max(maxDrones, d.length); if (d.length) { seen++; hp = d[0].hp; speedMul = d[0].speedMul; }
+    }
+    expect(seen).toBeGreaterThan(0);
+    expect(maxDrones).toBeLessThanOrEqual(3);
+    expect(hp).toBe(4);
+    expect(speedMul).toBeLessThan(0.5);
   });
   it('inga ljuskällor', () => {
     const w = makeVolcano(RADIUS, 1000);

@@ -5,7 +5,7 @@ import { modelUnit } from './world';
 import { voxel, type Voxel, type VoxelModel } from './voxels';
 
 /** 'jagare' finns bara på bana 2 och ingår därför inte i ENEMY_KINDS (bana 1:s blandning). */
-export type EnemyKind = 'skold' | 'spets' | 'tvilling' | 'fat' | 'jagare' | 'krigsskepp' | 'halvmane' | 'tefat';
+export type EnemyKind = 'skold' | 'spets' | 'tvilling' | 'fat' | 'jagare' | 'krigsskepp' | 'halvmane' | 'tefat' | 'dronare';
 /** Vilka fiendetyper som ritas med triangelmodellen (resten ritas som UFO). Blandningen ger variation i bild. */
 export const TRIANGLE_KINDS: EnemyKind[] = ['spets'];
 /** Vridning (radianer, X, Y, Z) som lägger triangelns nos längs +x och dess plana yta mot kameran. */
@@ -25,6 +25,7 @@ export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> 
   krigsskepp: { radius: 0.68 * ENEMY_SIZE, fireMul: 0 },
   halvmane: { radius: 1.0 * ENEMY_SIZE, fireMul: 0 }, // bana 3: skjuter med eget vapen
   tefat: { radius: 0.55 * ENEMY_SIZE, fireMul: 0 }, // bana 3: skjuter inte, rammar
+  dronare: { radius: 1.25 * ENEMY_SIZE, fireMul: 1.6 }, // bana 4: tung, långsam, tål fler träffar; skjuter minringen som spets
 };
 /** Avståndet från jägarens mitt till nosspetsen. Modellen är lika lång som UFO:t är bred. */
 export const hunterNose = (): number => 0.5 * 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale;
@@ -35,7 +36,7 @@ interface Blueprint { colors: Record<Glyph, number>; layers: string[][] }
 const BRIGHTNESS: Record<Glyph, number> = { H: 0.9, A: 1.1, C: 2.2, E: 2.4, W: 2.6 };
 const GLOWING: string[] = ['C', 'E', 'W'];
 
-const BLUEPRINTS: Record<Exclude<EnemyKind, 'fat' | 'jagare' | 'krigsskepp' | 'halvmane' | 'tefat'>, Blueprint> = {
+const BLUEPRINTS: Record<Exclude<EnemyKind, 'fat' | 'jagare' | 'krigsskepp' | 'halvmane' | 'tefat' | 'dronare'>, Blueprint> = {
   // Sköld: röd, bred, V-formad pansarkropp med silverkant.
   skold: {
     colors: { H: 0xd02a40, A: 0xe3ebf2, C: 0xff7a40, E: 0xffb060, W: 0x7f8cff },
@@ -105,6 +106,6 @@ function fat(): VoxelModel {
 const enemyCache = new Map<EnemyKind, VoxelModel>();
 export function getEnemyModel(kind: EnemyKind): VoxelModel {
   let m = enemyCache.get(kind);
-  if (!m) { m = kind === 'fat' || kind === 'jagare' || kind === 'krigsskepp' || kind === 'halvmane' || kind === 'tefat' ? fat() : fromBlueprint(BLUEPRINTS[kind]); enemyCache.set(kind, m); }
+  if (!m) { m = kind === 'fat' || kind === 'jagare' || kind === 'krigsskepp' || kind === 'halvmane' || kind === 'tefat' || kind === 'dronare' ? fat() : fromBlueprint(BLUEPRINTS[kind]); enemyCache.set(kind, m); }
   return m;
 }

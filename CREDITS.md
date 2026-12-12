@@ -23,3 +23,4 @@
 - Basaltpelare bana 4: Meshy AI (`public/models/basalt.glb`)
 - Borrstation bana 4: Meshy AI (`public/models/borr.glb`)
 - Fiendemodell bana 4 (alien-stridsflygare): Meshy AI (`public/models/fiende4.glb`)
+- Fiendemodell bana 4 (tung alien-drönare med ring): Meshy AI (`public/models/dronare.glb`)

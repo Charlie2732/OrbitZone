@@ -41,6 +41,8 @@ const smooth = (a: number, b: number, x: number): number => { const t = Math.min
 /** Tefatens färger följer skotten: rött = laser, lila = sidostrålar, grönt = droppar. */
 /** Bana 4:s fiende: högst så många samtidigt, och vridningen (X, Y, Z) som lägger nosen längs +x och breda sidan mot kameran. */
 export const FIENDE4_MAX = 6;
+/** Bana 4:s tunga drönare (dronare.glb): högst så många samtidigt. */
+export const DRONARE_MAX = 3;
 const FIENDE4_ROT: [number, number, number] = [0, 0, 0];
 const UFO_TINTS: Record<string, [number, number, number]> = { skold: [1.0, 0.1, 0.06], tvilling: [0.6, 0.16, 1.0], fat: [0.12, 1.0, 0.22] };
 
@@ -214,6 +216,9 @@ export class Renderer {
   private tris: THREE.InstancedMesh | null = null;
   /** Bana 4:s fiende (fiende4.glb): ersätter UFO:n och triangeln på bana 4. Högst FIENDE4_MAX samtidigt. */
   private f4: THREE.InstancedMesh | null = null;
+  private drones: THREE.InstancedMesh | null = null;
+  private droneGlow: THREE.InstancedBufferAttribute | null = null; // träffblixt per drönare
+  private droneLoading = false;
   private f4Glow: THREE.InstancedBufferAttribute | null = null; // per fiende: hur starkt ögat lyser (varningen före en salva)
   // utjämnad riktning (0 = framåt, π = bakåt), lutning av nosen och rullning, per fiende, bara för utseendet
   private triYaw = new Float32Array(MAX_ENEMIES);
@@ -761,6 +766,51 @@ export class Renderer {
   }
   private f4Loading = false;
 
+  /**
+   * Bana 4:s tunga drönare: vit med ring. Den lila kärnan och de cyan linjerna (de blåvioletta områdena i texturen) lyser själva, och bloom tar dem.
+   * Ringen sitter ihop med resten av modellen, så hela drönaren snurrar sakta runt sin egen axel (mot kameran). Träffblixten lyser upp den en stund.
+   */
+  private loadDronare(): void {
+    if (this.drones || this.droneLoading) return;
+    this.droneLoading = true;
+    loadInstancedModel(import.meta.env.BASE_URL + 'models/dronare.glb', [0, 0, 0]).then(({ geometry, material }) => {
+      const m = material as THREE.MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) {
+        m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
+        m.onBeforeCompile = (sh) => {
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            float blue = smoothstep(0.22, 0.5, max(emissiveColor.b - emissiveColor.r, emissiveColor.b - emissiveColor.g)); // lila och cyan: blå klart över rött eller grönt
+            totalEmissiveRadiance = blue * emissiveColor.rgb * (3.2 + vGlow);`);
+        };
+        m.needsUpdate = true;
+      }
+      this.droneGlow = new THREE.InstancedBufferAttribute(new Float32Array(DRONARE_MAX), 1);
+      this.droneGlow.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('aGlow', this.droneGlow);
+      const mesh = new THREE.InstancedMesh(geometry, material, DRONARE_MAX);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      hideLines(mesh);
+      this.scene.add(mesh);
+      this.drones = mesh;
+    }).catch((e) => console.warn('Drönaren gick inte att ladda', e));
+  }
+
+  /** En drönare: skivan vänd mot kameran, snurrar sakta runt sin egen axel (olika fas per drönare). */
+  private writeDrone(i: number, en: { theta: number; y: number }, id: number): void {
+    const m = this.drones!.instanceMatrix.array as Float32Array;
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale * 1.15; // lite större än UFO:t
+    const s = Math.sin(en.theta), c = Math.cos(en.theta);
+    const a = this.time * 0.35 + id * 2.1, ca = Math.cos(a) * k, sa = Math.sin(a) * k;
+    const o = i * 16; // X längs cylinderns tangent, Y uppåt, Z ut mot kameran; skivan vrids runt Z
+    m[o] = c * ca; m[o + 1] = sa; m[o + 2] = -s * ca; m[o + 3] = 0;
+    m[o + 4] = -c * sa; m[o + 5] = ca; m[o + 6] = s * sa; m[o + 7] = 0;
+    m[o + 8] = s * k; m[o + 9] = 0; m[o + 10] = c * k; m[o + 11] = 0;
+    m[o + 12] = RADIUS * s; m[o + 13] = en.y; m[o + 14] = RADIUS * c; m[o + 15] = 1;
+  }
+
   private loadWarship(): void {
     loadInstancedModel(import.meta.env.BASE_URL + 'models/krigsskepp.glb', WARSHIP_ROT).then(({ geometry, material }) => {
       const m = material as THREE.MeshStandardMaterial;
@@ -1091,7 +1141,7 @@ export class Renderer {
     if (ice) this.showUfoBoss();
     if (ice && !this.ice) { this.ice = makeIce(RADIUS, IS_MOBILE ? 400 : 1000); this.scene.add(this.ice.group); }
     if (this.ice) this.ice.group.visible = ice;
-    if (lava) this.loadFiende4();
+    if (lava) { this.loadFiende4(); this.loadDronare(); }
     if (lava && !this.volcano) { this.volcano = makeVolcano(RADIUS, IS_MOBILE ? 400 : 1000); this.scene.add(this.volcano.group); }
     if (this.volcano) this.volcano.group.visible = lava;
     if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
@@ -1176,11 +1226,12 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
-    let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0;
+    let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
+      if (en.kind === 'dronare') { if (this.drones && dr < DRONARE_MAX) { this.droneGlow!.array[dr] = en.hitFlash * 8; this.writeDrone(dr++, en, e); } continue; } // bana 4: den tunga drönaren
       if (game.level === 4 && this.f4 && en.kind === 'spets') { if (f4 < FIENDE4_MAX) { const left = en.warnUntil - game.time; this.f4Glow!.array[f4] = left > 0 ? 1 - left / L4_WARN : en.shots > 0 ? 1 : 0; this.writeTriangle(f4++, en, e, dt, this.f4); } continue; } // bana 4: den nya fienden ersätter triangeln (typen spets); UFO:na ritas som vanligt
       if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
@@ -1194,6 +1245,7 @@ export class Renderer {
     }
     for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
+    if (this.drones) { this.drones.count = dr; this.drones.instanceMatrix.needsUpdate = true; this.droneGlow!.needsUpdate = true; }
     if (this.f4) { this.f4.count = f4; this.f4.instanceMatrix.needsUpdate = true; this.f4Glow!.needsUpdate = true; }
     if (this.warships) { this.warships.count = w; this.warships.instanceMatrix.needsUpdate = true; }
     if (this.hunters) { this.hunters.count = h; this.hunters.instanceMatrix.needsUpdate = true; }

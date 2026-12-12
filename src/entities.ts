@@ -50,10 +50,15 @@ const HUNTER_FLEE = 2.5; // så länge flyr jägaren minst innan den kan vända 
 export const MOON_MAX = 2; // två i taget: en uppe och en nere
 export const L4_UFOS: EnemyKind[] = ['skold', 'tvilling', 'fat']; // bana 4: tre UFO:n
 export const L4_FIGHTERS = 6; // och sex av den nya fienden
-/** Bana 4:s vågor: en grupp i taget, med paus emellan, om och om igen. Aldrig fler än tre fiender ute samtidigt (förutom jägaren, som kommer ensam). */
-const L4_ORDER = ['ufo', 'paus', 'jakt', 'paus', 'jagare', 'paus', 'mix', 'paus'] as const;
-const L4_PAUSE = 3.5; // sekunder mellan vågorna
+/** Bana 4:s vågor: en grupp i taget, med paus emellan, om och om igen. Högst fem fiender ute samtidigt (förutom jägaren, som kommer ensam). */
+const L4_ORDER = ['ufo', 'paus', 'jakt', 'paus', 'tung', 'paus', 'jagare', 'paus', 'mix', 'paus'] as const;
+const L4_PAUSE = 1.5; // sekunder mellan vågorna
+const L4_MAX_OUT = 5; // högst så många fiender (utom jägaren) ute samtidigt
+const L4_OVERLAP = 12; // nästa våg kommer när den förra är nästan död (högst 1 kvar), eller senast efter så här många sekunder
 const L4_ENTER = 42; // så långt från dig (utom bild) en våg kommer in
+export const L4_DRONES = 3; // bana 4: tunga drönare, högst så många samtidigt
+const L4_DRONE_HP = 4; // och de tål så många träffar
+const L4_HUNTER = L4_FIGHTERS + L4_UFOS.length; // jägarens plats i listan; drönarna ligger efter den
 export const L4_WARN = 1; // bana 4:s nya fiende: sekunder som ögat lyser upp före en salva
 export const L4_SHOTS = 3; // och så många cyanskott i salvan
 export const TEFAT_MAX = 6; // högst så många samtidigt
@@ -292,7 +297,7 @@ export class Game {
     this.l4Step = L4_ORDER.length - 1; this.l4Timer = 2; this.l4Busy = false; this.l4Round = -1; // bana 4:s vågor börjar om (varv 0 räknas när första vågen kommer) (med en kort paus)
     const n = this.boss.active || this.level === 3 || this.level === 4 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
     // bana 4: först tre UFO:n (skold, tvilling, fat), sedan de nya fienderna (typen spets: snabba skyttar, ritas som fiende4)
-    this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
+    this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : i > L4_HUNTER && i <= L4_HUNTER + L4_DRONES ? 'dronare' : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
@@ -637,7 +642,7 @@ export class Game {
     };
     for (const e of this.enemies) {
       if (!e.alive || e.waiting || !inLine(e.theta, e.y, (ENEMY_DEFS[e.kind].radius * enemyHit() + RAIL_HALF) * sc)) continue;
-      if (e.kind === 'halvmane' && (e.hp -= dmg) > 0) { e.hitFlash = 0.25; continue; }
+      if ((e.kind === 'halvmane' || e.kind === 'dronare') && (e.hp -= dmg) > 0) { e.hitFlash = 0.25; continue; }
       this.killEnemy(e, hooks, true); // som bomben: en räddning, inga kristaller
     }
     if (this.boss.active && inLine(this.boss.theta, this.boss.y, bossShape().ry + RAIL_HALF)) this.damageBoss(dmg, true, hooks);
@@ -905,29 +910,31 @@ export class Game {
    */
   private l4Step = L4_ORDER.length - 1;
   private l4Timer = 0;
+  private l4Age = 0; // sekunder sedan senaste vågen kom in
   private l4Busy = false;
   private l4Round = -1;
+  private l4Out(): number { return this.enemies.filter((e, i) => e.alive && i !== L4_HUNTER && i <= L4_HUNTER + L4_DRONES).length; }
   private runLevel4(dt: number): void {
     if (this.targetEnemies <= 0) return;
     const step = L4_ORDER[this.l4Step];
     if (step === 'paus') { this.l4Timer -= dt; if (this.l4Timer <= 0) this.nextL4(); return; }
-    if (step === 'jagare') {
+    if (step === 'jagare') { // jägaren kommer ensam: först när de andra är nedskjutna
       const h = this.enemies[L4_FIGHTERS + L4_UFOS.length];
-      if (!this.l4Busy) { if (h.alive && h.waiting) { this.launchHunter(h); this.l4Busy = true; } return; }
+      if (!this.l4Busy) { if (h.alive && h.waiting && this.l4Out() === 0) { this.launchHunter(h); this.l4Busy = true; } return; }
       if (!h.alive || h.waiting) this.nextL4(); // nedskjuten (väntar då på nästa tur) eller har stuckit
       return;
     }
-    const out = this.enemies.some((e, i) => e.alive && i < L4_FIGHTERS + L4_UFOS.length);
+    const out = this.l4Out();
     if (!this.l4Busy) {
-      if (out) return; // en kvarbliven grupp tas först
       const big = this.l4Round > 0;
-      if (step === 'ufo') this.spawnL4(big ? 3 : 2, 0);
-      else if (step === 'jakt') this.spawnL4(0, big ? 3 : 2);
-      else this.spawnL4(1, 2);
-      this.l4Busy = true;
+      const [ufos, fighters, drones] = step === 'ufo' ? [3, 0, 0] : step === 'jakt' ? [0, big ? 4 : 3, 0] : step === 'tung' ? [0, 0, Math.min(L4_DRONES, 1 + Math.max(0, this.l4Round))] : [2, big ? 4 : 3, 0];
+      if (L4_MAX_OUT - out < Math.min(2, ufos + fighters + drones)) return; // ingen plats: vänta tills några fallit
+      this.spawnL4(ufos, fighters, drones);
+      this.l4Busy = true; this.l4Age = 0;
       return;
     }
-    if (!out) this.nextL4();
+    this.l4Age += dt;
+    if (out <= 1 || this.l4Age > L4_OVERLAP) this.nextL4(); // nästan död: nästa våg kommer, och banan blir aldrig tom
   }
 
   private nextL4(): void {
@@ -937,9 +944,10 @@ export class Game {
     this.l4Timer = L4_PAUSE;
   }
 
-  /** Släpper in UFO:n och skyttar utom bild. Skyttarna kommer från båda sidor, ett UFO från en slumpad sida, och ingen skjuter de första sekunderna. */
-  private spawnL4(ufos: number, fighters: number): void {
+  /** Släpper in UFO:n och skyttar utom bild, bara på lediga platser och så att högst L4_MAX_OUT är ute. Skyttarna kommer från båda sidor, UFO:na från en slumpad sida, och ingen skjuter de första sekunderna. */
+  private spawnL4(ufos: number, fighters: number, drones = 0): void {
     const ship = this.ship;
+    let room = L4_MAX_OUT - this.l4Out();
     const put = (e: Enemy, side: 1 | -1, extra: number): void => {
       this.placeEnemy(e, ship.theta + (side * (L4_ENTER + extra)) / RADIUS);
       e.y = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + (Math.random() - 0.5) * 8));
@@ -947,17 +955,22 @@ export class Game {
       e.fireTimer = 2.5 + Math.random() * 1.5; // ingen skjuter första stunden efter att de kommit in
     };
     const firstSide: 1 | -1 = Math.random() < 0.5 ? -1 : 1;
-    for (let i = 0; i < ufos; i++) {
-      const e = this.enemies[i];
-      put(e, firstSide, i * 4);
-      e.role = i % 3; // ovanför, under eller bakom dig, som i flocken
-    }
-    for (let i = 0; i < fighters; i++) {
-      const e = this.enemies[L4_UFOS.length + i];
+    const freeUfos = this.enemies.slice(0, L4_UFOS.length).filter((e) => !e.alive);
+    for (let i = 0; i < ufos && i < freeUfos.length && room > 0; i++, room--) { put(freeUfos[i], firstSide, i * 4); freeUfos[i].role = i % 3; }
+    const freeFighters = this.enemies.slice(L4_UFOS.length, L4_UFOS.length + L4_FIGHTERS).filter((e) => !e.alive);
+    for (let i = 0; i < fighters && i < freeFighters.length && room > 0; i++, room--) {
+      const e = freeFighters[i];
       const side: 1 | -1 = i % 2 === 0 ? firstSide : (firstSide === 1 ? -1 : 1); // varannan från varje sida: de tar dig i kläm
       put(e, side, Math.floor(i / 2) * 5);
       e.orbit = side * 0.5;
       e.role = Math.floor(i / 2) + (i % 2 === 0 ? 0 : 1); // olika avstånd, så att de inte flyger i hop
+    }
+    // tunga drönare: långsamma (som flocken, men med låg fart), tål fler träffar
+    const freeDrones = this.enemies.slice(L4_HUNTER + 1, L4_HUNTER + 1 + L4_DRONES).filter((e) => !e.alive);
+    for (let i = 0; i < drones && i < freeDrones.length && room > 0; i++, room--) {
+      const e = freeDrones[i];
+      put(e, i % 2 === 0 ? firstSide : (firstSide === 1 ? -1 : 1), Math.floor(i / 2) * 6);
+      e.hp = L4_DRONE_HP; e.speedMul = 0.45; e.role = i % 3;
     }
   }
 
@@ -1277,6 +1290,7 @@ export class Game {
         e.fireTimer = e.burst > 0 ? 0.22 : this.nextInterval(e.kind);
         return;
       }
+      case 'dronare': // bana 4:s tunga drönare skjuter som spetsen på bana 1: en ring av minor
       case 'spets': { // ring av sex minor åt alla håll
         const a0 = Math.random() * Math.PI;
         for (let i = 0; i < 6; i++) {
@@ -1432,7 +1446,7 @@ export class Game {
         const dy = b.y - e.y;
         if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
           b.alive = false;
-          if (e.kind === 'halvmane' && --e.hp > 0) { e.hitFlash = 0.25; break; } // tål två träffar
+          if ((e.kind === 'halvmane' || e.kind === 'dronare') && --e.hp > 0) { e.hitFlash = 0.25; break; } // halvmånen tål två träffar, drönaren fyra
           this.killEnemy(e, hooks);
           break;
         }
