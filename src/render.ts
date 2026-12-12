@@ -27,7 +27,7 @@ import { makeRailBeam, makePulseRing } from './skepp2fx';
 import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder } from './citymaterial';
 import type { ShipDef } from './ships';
-import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
+import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
@@ -214,6 +214,7 @@ export class Renderer {
   private tris: THREE.InstancedMesh | null = null;
   /** Bana 4:s fiende (fiende4.glb): ersätter UFO:n och triangeln på bana 4. Högst FIENDE4_MAX samtidigt. */
   private f4: THREE.InstancedMesh | null = null;
+  private f4Glow: THREE.InstancedBufferAttribute | null = null; // per fiende: hur starkt ögat lyser (varningen före en salva)
   // utjämnad riktning (0 = framåt, π = bakåt), lutning av nosen och rullning, per fiende, bara för utseendet
   private triYaw = new Float32Array(MAX_ENEMIES);
   private triPitch = new Float32Array(MAX_ENEMIES);
@@ -739,12 +740,16 @@ export class Renderer {
       if (m.isMeshStandardMaterial) {
         m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
         m.onBeforeCompile = (sh) => {
-          sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
             float blue = smoothstep(0.22, 0.5, emissiveColor.b - emissiveColor.r); // bara de ljusblå/cyan områdena i texturen: ögat och linjerna
-            totalEmissiveRadiance = blue * emissiveColor.rgb * 3.6;`);
+            totalEmissiveRadiance = blue * emissiveColor.rgb * (3.6 + vGlow * 7.0); // vGlow: varningen före en salva`);
         };
         m.needsUpdate = true;
       }
+      this.f4Glow = new THREE.InstancedBufferAttribute(new Float32Array(FIENDE4_MAX), 1);
+      this.f4Glow.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('aGlow', this.f4Glow);
       const mesh = new THREE.InstancedMesh(geometry, material, FIENDE4_MAX);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
@@ -1176,7 +1181,7 @@ export class Renderer {
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
-      if (game.level === 4 && this.f4 && en.kind === 'spets') { if (f4 < FIENDE4_MAX) this.writeTriangle(f4++, en, e, dt, this.f4); continue; } // bana 4: den nya fienden ersätter triangeln (typen spets); UFO:na ritas som vanligt
+      if (game.level === 4 && this.f4 && en.kind === 'spets') { if (f4 < FIENDE4_MAX) { const left = en.warnUntil - game.time; this.f4Glow!.array[f4] = left > 0 ? 1 - left / L4_WARN : en.shots > 0 ? 1 : 0; this.writeTriangle(f4++, en, e, dt, this.f4); } continue; } // bana 4: den nya fienden ersätter triangeln (typen spets); UFO:na ritas som vanligt
       if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
@@ -1189,7 +1194,7 @@ export class Renderer {
     }
     for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
-    if (this.f4) { this.f4.count = f4; this.f4.instanceMatrix.needsUpdate = true; }
+    if (this.f4) { this.f4.count = f4; this.f4.instanceMatrix.needsUpdate = true; this.f4Glow!.needsUpdate = true; }
     if (this.warships) { this.warships.count = w; this.warships.instanceMatrix.needsUpdate = true; }
     if (this.hunters) { this.hunters.count = h; this.hunters.instanceMatrix.needsUpdate = true; }
     if (this.tefat) { this.tefat.count = tf; this.tefat.instanceMatrix.needsUpdate = true; }

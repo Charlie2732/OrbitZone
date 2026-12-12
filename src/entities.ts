@@ -50,6 +50,12 @@ const HUNTER_FLEE = 2.5; // så länge flyr jägaren minst innan den kan vända 
 export const MOON_MAX = 2; // två i taget: en uppe och en nere
 export const L4_UFOS: EnemyKind[] = ['skold', 'tvilling', 'fat']; // bana 4: tre UFO:n
 export const L4_FIGHTERS = 6; // och sex av den nya fienden
+/** Bana 4:s vågor: en grupp i taget, med paus emellan, om och om igen. Aldrig fler än tre fiender ute samtidigt (förutom jägaren, som kommer ensam). */
+const L4_ORDER = ['ufo', 'paus', 'jakt', 'paus', 'jagare', 'paus', 'mix', 'paus'] as const;
+const L4_PAUSE = 3.5; // sekunder mellan vågorna
+const L4_ENTER = 42; // så långt från dig (utom bild) en våg kommer in
+export const L4_WARN = 1; // bana 4:s nya fiende: sekunder som ögat lyser upp före en salva
+export const L4_SHOTS = 3; // och så många cyanskott i salvan
 export const TEFAT_MAX = 6; // högst så många samtidigt
 const TEFAT_SPIN = 26; // rad/s runt egen axel
 const TEFAT_ENTER = 42; // så långt framför dig (utom bild) en svärm kommer in
@@ -120,6 +126,8 @@ export class Enemy {
   kind: EnemyKind = 'skold';
   facing: 1 | -1 = 1;
   fireTimer = 0; burst = 0;
+  /** Bana 4:s nya fiende: när ögats varning tar slut, skott kvar i salvan och när nästa skott får gå. */
+  warnUntil = 0; shots = 0; nextShot = 0;
   /** Väjning: tid kvar av en väjning, vilket håll (1 = upp, -1 = ner), och vila innan den kan väja igen. */
   dodgeTime = 0; dodgeDir: 1 | -1 = 1; dodgeRest = 0;
   /** Uppgift i flocken: 0 = ovanför dig, 1 = under dig, 2 = bakom dig. */
@@ -281,7 +289,8 @@ export class Game {
     // inga vanliga fiender under bosskampen; bana 2 har bara jägare
     this.l3Step = L3_ORDER.length - 1; this.l3Timer = TUNING.level3Pause; this.l3Busy = false; // bana 3:s turordning börjar om (med en paus)
     if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; else if (i < MOON_MAX + TEFAT_MAX) e.kind = 'tefat'; });
-    const n = this.boss.active || this.level === 3 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
+    this.l4Step = L4_ORDER.length - 1; this.l4Timer = 2; this.l4Busy = false; this.l4Round = -1; // bana 4:s vågor börjar om (varv 0 räknas när första vågen kommer) (med en kort paus)
+    const n = this.boss.active || this.level === 3 || this.level === 4 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
     // bana 4: först tre UFO:n (skold, tvilling, fat), sedan de nya fienderna (typen spets: snabba skyttar, ritas som fiende4)
     this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
@@ -312,7 +321,7 @@ export class Game {
     e.dir = angleDiff(this.ship.theta, e.theta) >= 0 ? 1 : -1; // trianglar startar i riktning mot spelaren
     e.flipTimer = 4 + Math.random() * 6;
     e.fireTimer = Math.random() * TUNING.enemyFireInterval;
-    e.burst = 0;
+    e.burst = 0; e.warnUntil = 0; e.shots = 0; e.nextShot = 0;
     e.guard = null;
     e.charge = 0; e.flee = 0; e.fired = false;
     e.waiting = e.kind === 'jagare';
@@ -327,6 +336,7 @@ export class Game {
     if (e.kind === 'krigsskepp') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa formation
     if (this.boss.active) return; // under bosskampen kommer inga nya fiender
     if (!byBomb) this.dropCrystal(e); // bomben är en räddning, inte ett sätt att fylla mätaren
+    if (this.level === 4 && e.kind !== 'jagare') return; // bana 4: nya kommer med nästa våg (jägaren väntar på sin tur)
     // Håll antalet uppe: en ny fiende dyker upp någonstans en bit från spelaren, på slumpmässig sida.
     this.placeEnemy(e, this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 2.2));
   }
@@ -723,7 +733,7 @@ export class Game {
 
     this.assignGuards();
     if (this.level === 2 && ship.alive) { this.sendHunter(dt); this.sendFleet(dt); }
-    if (this.level === 4 && ship.alive) this.sendHunter(dt); // bana 4: jägaren släpps in som på bana 2
+    if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
     for (const e of this.enemies) {
@@ -740,6 +750,14 @@ export class Game {
       if (fleeing) { // bossen är på väg: bort härifrån, åt det håll de redan är
         wantTheta = ((angleDiff(e.theta, ship.theta) >= 0 ? 1 : -1) * 26) / RADIUS;
         wantY = (Y_MAX - e.y) * 0.5;
+      } else if (this.level === 4 && e.kind === 'spets' && ship.alive) {
+        // Bana 4:s nya fiende: håller sig vid sidan om dig på 15–25 enheters håll och svävar i en slingrande båge (avstånd och höjd varierar). Den skjuter salvor, se fireStriker.
+        const side = e.orbit >= 0 ? 1 : -1;
+        const dist = 16 + (e.role % 3) * 3.5 + 2 * Math.sin(this.time * 0.4 * e.wander + e.phase); // olika avstånd per skytt, 16–25 enheter
+        const d = angleDiff(ship.theta + (side * dist) / RADIUS, e.theta);
+        wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * 1.6 * e.speedMul * behind) / RADIUS, Math.abs(d) * 3);
+        const height = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + 4.5 * Math.sin(this.time * 0.7 * e.wander + e.phase * 2)));
+        wantY = (height - e.y) * 0.9;
       } else if (TRIANGLE_KINDS.includes(e.kind)) {
         // Trianglar gör anfall: de flyger rakt mot spelaren, siktar in sig på spelarens höjd, skjuter rakt fram,
         // flyger förbi och vänder utom bild för nästa anfall. De vänder aldrig synligt.
@@ -790,6 +808,7 @@ export class Game {
       e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
       if (ship.alive && !fleeing) {
         e.facing = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1; // vänder sig mot spelaren
+        if (this.level === 4 && e.kind === 'spets') e.dir = e.facing; // nosen mot dig
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) this.fireEnemy(e, hooks);
       }
@@ -877,6 +896,69 @@ export class Game {
     const h = this.enemies[MOON_MAX + TEFAT_MAX]; // jägaren
     if (!this.l3Busy) { if (h.alive && h.waiting) { this.launchHunter(h); this.l3Busy = true; } return; }
     if (!h.alive || h.waiting) this.nextL3(); // nedskjuten (väntar då på nästa tur) eller har stuckit
+  }
+
+  /**
+   * Bana 4:s vågor, en grupp i taget och aldrig alla samtidigt: UFO:n, paus, de nya skyttarna från båda sidor, paus, jägaren ensam,
+   * paus, en blandad våg (ett UFO och två skyttar), paus, och om igen. Varje varv blir lite större (tredje UFO:t, tredje skytten).
+   * Nästa våg kommer först när den förra är nedskjuten.
+   */
+  private l4Step = L4_ORDER.length - 1;
+  private l4Timer = 0;
+  private l4Busy = false;
+  private l4Round = -1;
+  private runLevel4(dt: number): void {
+    if (this.targetEnemies <= 0) return;
+    const step = L4_ORDER[this.l4Step];
+    if (step === 'paus') { this.l4Timer -= dt; if (this.l4Timer <= 0) this.nextL4(); return; }
+    if (step === 'jagare') {
+      const h = this.enemies[L4_FIGHTERS + L4_UFOS.length];
+      if (!this.l4Busy) { if (h.alive && h.waiting) { this.launchHunter(h); this.l4Busy = true; } return; }
+      if (!h.alive || h.waiting) this.nextL4(); // nedskjuten (väntar då på nästa tur) eller har stuckit
+      return;
+    }
+    const out = this.enemies.some((e, i) => e.alive && i < L4_FIGHTERS + L4_UFOS.length);
+    if (!this.l4Busy) {
+      if (out) return; // en kvarbliven grupp tas först
+      const big = this.l4Round > 0;
+      if (step === 'ufo') this.spawnL4(big ? 3 : 2, 0);
+      else if (step === 'jakt') this.spawnL4(0, big ? 3 : 2);
+      else this.spawnL4(1, 2);
+      this.l4Busy = true;
+      return;
+    }
+    if (!out) this.nextL4();
+  }
+
+  private nextL4(): void {
+    this.l4Step = (this.l4Step + 1) % L4_ORDER.length;
+    if (this.l4Step === 0) this.l4Round++;
+    this.l4Busy = false;
+    this.l4Timer = L4_PAUSE;
+  }
+
+  /** Släpper in UFO:n och skyttar utom bild. Skyttarna kommer från båda sidor, ett UFO från en slumpad sida, och ingen skjuter de första sekunderna. */
+  private spawnL4(ufos: number, fighters: number): void {
+    const ship = this.ship;
+    const put = (e: Enemy, side: 1 | -1, extra: number): void => {
+      this.placeEnemy(e, ship.theta + (side * (L4_ENTER + extra)) / RADIUS);
+      e.y = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + (Math.random() - 0.5) * 8));
+      e.hitFlash = 0; e.dodgeTime = 0; e.guard = null;
+      e.fireTimer = 2.5 + Math.random() * 1.5; // ingen skjuter första stunden efter att de kommit in
+    };
+    const firstSide: 1 | -1 = Math.random() < 0.5 ? -1 : 1;
+    for (let i = 0; i < ufos; i++) {
+      const e = this.enemies[i];
+      put(e, firstSide, i * 4);
+      e.role = i % 3; // ovanför, under eller bakom dig, som i flocken
+    }
+    for (let i = 0; i < fighters; i++) {
+      const e = this.enemies[L4_UFOS.length + i];
+      const side: 1 | -1 = i % 2 === 0 ? firstSide : (firstSide === 1 ? -1 : 1); // varannan från varje sida: de tar dig i kläm
+      put(e, side, Math.floor(i / 2) * 5);
+      e.orbit = side * 0.5;
+      e.role = Math.floor(i / 2) + (i % 2 === 0 ? 0 : 1); // olika avstånd, så att de inte flyger i hop
+    }
   }
 
   private nextL3(): void {
@@ -1177,6 +1259,7 @@ export class Game {
     const ship = this.ship;
     const dx = angleDiff(ship.theta, e.theta) * RADIUS; // sidled till spelaren, i världsenheter
     const dy = ship.y - e.y;
+    if (this.level === 4 && e.kind === 'spets') { this.fireStriker(e, dx, dy, hooks); return; }
     if (TRIANGLE_KINDS.includes(e.kind)) { this.fireTriangle(e, dx, dy, hooks); return; }
     if (Math.abs(dx) > FIRE_RANGE) { e.fireTimer = 0; return; }
     const sp = TUNING.enemyBulletSpeed;
@@ -1221,6 +1304,31 @@ export class Game {
   }
 
   /** Trianglar skjuter bara rakt fram: spelaren måste ligga framför nosen, på ungefär samma höjd och inom räckhåll. Ett riktat skott åt gången. */
+  /**
+   * Bana 4:s nya fiende: ögat lyser upp i L4_WARN sekunder (varningen), sedan kommer L4_SHOTS riktade cyanskott i rad, sedan en paus på 2,5–4,5 s.
+   * Skotten är snabbare än de andra fiendernas och siktar på höjden du är på väg till.
+   */
+  private fireStriker(e: Enemy, dx: number, dy: number, hooks: Hooks): void {
+    const dist = Math.abs(dx);
+    if (e.shots <= 0 && this.time >= e.warnUntil) { // vilar: en ny salva när den ligger i läge
+      if (dist < 8 || dist > 34 || Math.abs(dy) > 9) { e.fireTimer = 0.2; return; }
+      // taktik: bara en skytt i taget varnar eller skjuter, och ingen börjar medan jägaren laddar
+      if (this.enemies.some((x) => x !== e && x.alive && ((x.kind === 'spets' && (x.shots > 0 || this.time < x.warnUntil)) || x.charge > 0))) { e.fireTimer = 0.3 + Math.random() * 0.4; return; }
+      e.warnUntil = this.time + L4_WARN; e.shots = L4_SHOTS; e.nextShot = e.warnUntil; e.fireTimer = 0;
+      return;
+    }
+    if (this.time < e.nextShot) { e.fireTimer = 0; return; } // ögat laddar, eller väntar på nästa skott i salvan
+    const speed = TUNING.enemyBulletSpeed * 1.5;
+    const flight = Math.max(dist, 3) / speed;
+    const lead = dy + this.ship.velY * Math.min(1, flight);
+    const vy = Math.max(-speed * 0.6, Math.min(speed * 0.6, lead / flight));
+    const b = this.spawnEnemyBullet('plasma', e.theta, e.y, (dx >= 0 ? 1 : -1) * speed, vy, 2.6);
+    if (b) b.tint = 1; // cyan, som ögat
+    hooks.enemyShot('plasma');
+    e.shots--; e.nextShot = this.time + 0.22;
+    e.fireTimer = e.shots > 0 ? 0 : 2.5 + Math.random() * 2;
+  }
+
   private fireTriangle(e: Enemy, dx: number, dy: number, hooks: Hooks): void {
     const ahead = dx * e.dir; // avstånd framför nosen (negativt = spelaren är bakom)
     if (ahead < 5 || ahead > FIRE_RANGE * 1.5 || Math.abs(dy) > 3) { e.fireTimer = 0.12; e.burst = 0; return; } // väntar på ett läge
