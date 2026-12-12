@@ -26,6 +26,7 @@ import { makeVolcano, type VolcanoWorld } from './volcano';
 import { makeRailBeam, makePulseRing } from './skepp2fx';
 import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymaterial';
+import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
@@ -262,6 +263,7 @@ export class Renderer {
   private shipLight = new THREE.PointLight(0x4de8ff, 0, 0, 2);
   private boomLight = new THREE.PointLight(0xffa050, 0, 0, 2);
   private backdrop = makeBackdrop();
+  private citySky = makeCitySky(); // bana 1:s himmel (kupol med shader), visas bara på bana 1
 
   /** Bossmodellen. Läget kommer från spelet (game.boss). */
   private bossMesh: THREE.Group | null = null;
@@ -281,7 +283,7 @@ export class Renderer {
     canvas.insertAdjacentElement('afterend', this.vignetteEl);
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
-    this.space = [makeStars(), makeFloorGlow(), this.backdrop, makeCityGround(RADIUS)];
+    this.space = [makeStars(), makeFloorGlow(), this.backdrop, makeCityGround(RADIUS), this.citySky.mesh];
     this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh, this.sand.group);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
@@ -1294,6 +1296,7 @@ export class Renderer {
     }
     this.updateStorm(dt, game);
     this.updateWindows();
+    if (game.level === 1) this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till
