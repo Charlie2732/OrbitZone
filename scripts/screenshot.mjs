@@ -1,4 +1,5 @@
 // Skärmbilder av spelet, så att utvecklaren (och Claude) kan se vad som ritas. Kör: node scripts/screenshot.mjs "<url-parametrar>" "<steg>" [prefix]
+// Mappen screenshots/ töms på .png-filer i början av varje körning.
 // Exempel (Raptor, väjning, 6 bilder var 0,1 s):
 //   node scripts/screenshot.mjs "?skepp=3&fiender=0" "start,wait:500,down:ShiftLeft,up:ShiftLeft,shots:vaj:6:100" raptor
 // Steg (kommaseparerade):
@@ -22,6 +23,7 @@ const INTRO_MS = Number(process.env.INTRO_MS ?? 9000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.mkdirSync('screenshots', { recursive: true });
+for (const f of fs.readdirSync('screenshots')) if (f.endsWith('.png')) fs.rmSync('screenshots/' + f); // töm gamla bilder: bara den senaste körningens bilder sparas
 const browser = await chromium.launch({
   headless: true, channel: process.env.SOFT ? undefined : 'chromium',
   args: [...(process.env.SOFT ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=d3d11']), '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
