@@ -17,6 +17,17 @@ describe('väjningen', () => {
     }
   });
 
+  it('Raptor: håller du upp under väjningen fortsätter planet uppåt, utan hopp eller återgång till startpunkten', () => {
+    const s = new Ship();
+    s.freeDodge = true; s.y = 6;
+    run(s, { ...still(), moveY: 1 }, 0.5); // i fart uppåt
+    const start = s.y;
+    stepShip(s, { ...still(), moveY: 1, dodge: true }, 1 / 120);
+    let prev = s.y;
+    for (let t = 0; t < SWERVE_TIME + 0.2; t += 1 / 120) { stepShip(s, { ...still(), moveY: 1 }, 1 / 120); expect(s.y).toBeGreaterThanOrEqual(prev - 1e-9); prev = s.y; }
+    expect(s.y).toBeGreaterThan(start + 3); // klättrade vidare, hoppade inte tillbaka
+  });
+
   it('styr du upp går den ur vägen och kommer tillbaka till samma höjd', () => {
     const s = new Ship();
     s.y = 8;

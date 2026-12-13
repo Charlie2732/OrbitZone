@@ -93,6 +93,8 @@ export interface Tuning {
   pierceTime: number; // Raptor: så länge pansarbrytande skott varar (s)
   pierceCooldown: number; // Raptor: laddtid (s)
   raptorFireMul: number; // Raptor: eldhastighet (gånger); skadan per skott delas med samma tal, så totala styrkan är densamma
+  vaporWidth: number; // Raptors ångstrimmor: bandets bredd som andel av planets längd
+  raptorDodge: number; // Raptors väjning: 1 = Hollywood (hård kräng mot kameran, svep ut mot bilden, ångstrimmor från vingspetsarna, full efterbrännare), 2 = enkel vridning. Båda behåller din höjdstyrning
   pierceDamage: number; // Raptor: skadan per träff under det (gånger), och skotten går igenom fienderna
   missileBlast: number; // Raptor: explosionens radie runt en träff (enheter); allt inom den dör
   missileSpeed: number; // Raptor: robotarnas toppfart (enheter/s)
@@ -224,6 +226,8 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'pierceTime', group: 'Raptor', label: 'Pierce: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
   { key: 'pierceCooldown', group: 'Raptor', label: 'Pierce: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
   { key: 'raptorFireMul', group: 'Raptor', label: 'Snabbeld (x), skadan per skott delas med samma', min: 1, max: 3, step: 0.1, value: 1.5 },
+  { key: 'vaporWidth', group: 'Raptor', label: 'Ångstrimma: bredd (andel av längden)', min: 0.01, max: 0.8, step: 0.01, value: 0.4 },
+  { key: 'raptorDodge', group: 'Raptor', label: 'Väjning: 1 = Hollywood, 2 = enkel vridning', min: 1, max: 2, step: 1, value: 1 },
   { key: 'pierceDamage', group: 'Raptor', label: 'Pierce: skada (x)', min: 1, max: 6, step: 1, value: 2 },
   { key: 'missileBlast', group: 'Raptor', label: 'Robotar: explosionens radie', min: 0, max: 15, step: 0.5, value: 5 },
   { key: 'missileSpeed', group: 'Raptor', label: 'Robotar: fart', min: 10, max: 60, step: 1, value: 30 },

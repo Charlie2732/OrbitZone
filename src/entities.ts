@@ -129,6 +129,8 @@ export class Ship {
   pitch = 0; roll = 0;
   /** Väjningen: sekunder kvar (då går planet inte att träffa), hemhöjden, längsta utslaget och vilan till nästa. */
   dodgeLeft = 0; dodgeFrom = 0; dodgePeak = 0; dodgeRest = 0;
+  /** Raptor: väjningen är en vridning i flykten och styr inte höjden. freeDodge sätts av spelet; dodgeFree = den här väjningen gör det (du höll upp eller ner). */
+  freeDodge = false; dodgeFree = false;
   /** Räddningar i sista ögonblicket (ger slow motion), om den här väjningen redan bedömts, och vilan tills nästa kan räknas. */
   saves = 0; judged = false; slowRest = 0;
   /** Sant medan spelet går i slow motion. */
@@ -258,6 +260,7 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
     ship.dodgeLeft = SWERVE_TIME; ship.dodgeRest = SWERVE_REST;
     ship.dodgeFrom = ship.y;
     ship.judged = false;
+    ship.dodgeFree = ship.freeDodge && dir !== 0; // Raptor: håller du upp eller ner fortsätter planet dit, utan hopp eller studs
     ship.dodgePeak = dir === 0 ? Math.min(Y_MAX, ship.y + SWERVE_LIFT) : dir > 0 ? Math.min(Y_MAX, ship.y + SWERVE_DISTANCE) : Math.max(Math.min(ship.y, Y_MIN), ship.y - SWERVE_DISTANCE);
   }
   input.dodge = false;
@@ -265,7 +268,8 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
     // i slow motion går väjningen fort i början och lugnt i slutet: planet är ur vägen innan skottet är framme
     const pace = ship.hurry ? 1.3 + 0.9 * Math.cos(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME)) : 1;
     ship.dodgeLeft = Math.max(0, ship.dodgeLeft - dt * pace);
-    ship.y = ship.dodgeFrom + (ship.dodgePeak - ship.dodgeFrom) * Math.sin(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME)) ** 2; // i takt med snurren: båda börjar och slutar mjukt
+    if (ship.dodgeFree) ship.y += ship.velY * dt;
+    else ship.y = ship.dodgeFrom + (ship.dodgePeak - ship.dodgeFrom) * Math.sin(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME)) ** 2; // i takt med snurren: båda börjar och slutar mjukt
   } else ship.y += ship.velY * dt;
   if (ship.y < Y_FLOOR) { ship.y = Y_FLOOR; ship.velY = 0; }
   if (ship.y > Y_MAX) { ship.y = Y_MAX; ship.velY = 0; }
@@ -894,6 +898,7 @@ export class Game {
       // (indata ändras tillfälligt på själva objektet och återställs, så att stepShip kan nollställa input.dodge som vanligt)
       const keepX = input.moveX, keepDir = input.fireDir;
       if (this.level === 4) { input.moveX = Math.max(0, keepX); input.fireDir = 1; }
+      ship.freeDodge = this.raptor;
       stepShip(ship, input, dt);
       if (this.level === 4) { input.moveX = keepX; input.fireDir = keepDir; ship.facing = 1; }
       if (ship.turning > 0) ship.turning -= dt;

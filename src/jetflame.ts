@@ -5,12 +5,12 @@ import * as THREE from 'three';
 import { TUNING } from './tuning';
 
 const VERT = /* glsl */ `
-uniform float uLen, uRad, uTime, uSpeed, uSeed;
+uniform float uLen, uRad, uTime, uSpeed, uSeed, uAB;
 varying float vT, vFacing, vAngle;
 void main() {
   float t = 0.5 - position.y;                       // 0 vid utblåset, 1 i spetsen
   float angle = atan(position.z, position.x);
-  float profile = (0.82 + 0.35 * sin(min(t * 3.4, 3.14159))) * pow(max(1.0 - t, 0.0001), 0.75);
+  float profile = (0.82 + 0.35 * sin(min(t * 3.4, 3.14159))) * pow(max(1.0 - t, 0.0001), mix(0.75, 0.45, uAB)); // efterbrännaren: fylligare låga, inte en spetsig sticka
   float wobble = uSpeed * t * 0.15 * sin(t * 11.0 - uTime * 34.0 + uSeed); // stadig låga: lite vågor
   vec3 radial = vec3(0.0, cos(angle), sin(angle));
   vec3 p = vec3(-t * uLen, 0.0, 0.0) + radial * uRad * profile;
@@ -42,7 +42,7 @@ void main() {
   // vid hög gas blir lågan blåvit (hetare), med orange kvar längst bak
   vec3 midC = mix(uMid, vec3(0.2, 0.55, 1.0), uBlue), rootC = mix(uRoot, vec3(0.8, 0.92, 1.0), uBlue);
   vec3 colour = mix(midC, uTail, smoothstep(0.3, 0.62, t));
-  colour = mix(rootC, colour, smoothstep(0.04, 0.3, t));
+  colour = mix(rootC, colour, mix(smoothstep(0.04, 0.3, t), smoothstep(0.2, 0.6, t), uAB)); // efterbrännaren: den blåvita roten håller längre innan den blir orange
   colour = mix(colour, uCoreCol, uCore * (1.0 - smoothstep(0.05, mix(0.4, 0.3, uAB), t)));
 
   // ringarna bakom en efterbrännare: syns i fart och bleknar bakåt
@@ -51,7 +51,7 @@ void main() {
 
   float soft = pow(clamp(vFacing, 0.0001, 1.0), mix(2.2, 1.3, uCore));                  // mjuka kanter, tät mitt
   float alpha = soft * (1.0 - smoothstep(0.55, 1.0, t)) * gas;
-  gl_FragColor = vec4(colour * (0.7 + 0.35 * uCore) * uPower * alpha, 1.0);
+  gl_FragColor = vec4(colour * (0.7 + 0.35 * uCore) * mix(1.0, 0.55, uAB) * uPower * alpha, 1.0); // efterbrännaren är lite svagare i ljus, så att det blå inte bränns ut till vitt
 }
 `;
 
@@ -88,7 +88,7 @@ export class JetFlames {
    */
   constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number; afterburner?: boolean } = {}) {
     if (opts.afterburner) { // Raptor: kort blåvit kärna vid motorn, orangegul låga utåt
-      this.fixedHue = 38; this.root.set(0.72, 0.88, 1.0); this.mid.set(1.0, 0.52, 0.07); this.glowCol.set(0.55, 0.72, 1.0);
+      this.fixedHue = 38; this.root.set(0.35, 0.65, 1.0); this.mid.set(1.0, 0.52, 0.07); this.glowCol.set(0.55, 0.72, 1.0);
     } else if (opts.blue) {
       this.fixedHue = 215; this.root.set(0.75, 0.93, 1.0); this.mid.set(0.12, 0.5, 1.0); this.glowCol.set(0.25, 0.6, 1.0);
     }
@@ -101,7 +101,7 @@ export class JetFlames {
           vertexShader: VERT, fragmentShader: FRAG, ...additive,
           uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core }, uPower: { value: 1 }, uBlue: { value: 0 }, uTail: { value: this.tail }, uRoot: { value: this.root }, uMid: { value: this.mid } },
         });
-        mat.uniforms.uCoreCol = { value: opts.afterburner ? new THREE.Color(0.8, 0.93, 1.0) : new THREE.Color(1.0, 0.96, 0.8) };
+        mat.uniforms.uCoreCol = { value: opts.afterburner ? new THREE.Color(0.55, 0.8, 1.0) : new THREE.Color(1.0, 0.96, 0.8) };
         mat.uniforms.uDia = { value: opts.afterburner ? 1.5 : 2.4 }; mat.uniforms.uAB = { value: opts.afterburner ? 1 : 0 };
         this.add(new THREE.Mesh(tube, mat), -0.498, side);
         this.flames.push({ mat, len, rad });
@@ -139,8 +139,8 @@ export class JetFlames {
       f.mat.uniforms.uSpeed.value = s;
       f.mat.uniforms.uPower.value = power;
       f.mat.uniforms.uBlue.value = blue;
-      f.mat.uniforms.uLen.value = (0.24 + 0.12 * s + 0.08 * kick) * TUNING.flameLength * f.len * flicker * this.length;
-      f.mat.uniforms.uRad.value = 0.052 * (1 - 0.2 * s) * f.rad * this.length * (this.opts.size ?? 1);
+      f.mat.uniforms.uLen.value = (0.24 + (this.opts.afterburner ? 0.05 : 0.12) * s + 0.08 * kick) * TUNING.flameLength * f.len * flicker * this.length;
+      f.mat.uniforms.uRad.value = 0.052 * (this.opts.afterburner ? 1.05 : 1 - 0.2 * s) * f.rad * this.length * (this.opts.size ?? 1);
     }
     for (const g of this.glows) { g.uniforms.uTime.value = time; g.uniforms.uSpeed.value = s; g.uniforms.uPower.value = power; }
   }

@@ -30,6 +30,7 @@ import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
+import { VaporTrails } from './vapor';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
@@ -117,6 +118,9 @@ function fitTable(geometry: THREE.BufferGeometry, size: number): number[] {
 }
 
 const SWERVE_NOSE = 1.2; // nosens toppvärde följer bågen (radianer, i praktiken ungefär 0,77 av detta, alltså runt 53°): planet drar nosen åt det håll det går
+const SWERVE_NOSE_FREE = 0.6; // Raptor som väjer medan den klättrar eller dyker: nosen pekar åt det håll den faktiskt flyger (ca 34°), hela vägen, och rätas upp mjukt
+const HOLLY_BANK = 1.3; // Raptors Hollywood-väjning: kräng mot kameran (radianer, ca 75°), så att ovansidan och vingarna syns
+const HOLLY_OUT = 2.4; // och planet svänger så här långt ut mot kameran under väjningen (enheter)
 const SWERVE_NOSE_ROLL = 0.3; // Phantoms rullning: nosen följer bågen bara lite
 const SWERVE_BANK = 0.6; // måttlig kräng (radianer, ungefär 34°): kroppen vinklas mot rörelsen, planet välts inte mot kameran
 
@@ -271,6 +275,8 @@ export class Renderer {
   /** Krängningen in i svängen (radianer), med tecken efter vilket håll det vänder. */
   private turnBank = 0;
   private jets: JetFlames | null = null;
+  private vapor: VaporTrails | null = null; // Raptors ångstrimmor (band från vingspetsarna)
+  private wingTips: { x: number; y: number; z: number } | null = null; // vingspetsarna i skeppsmodellens egna mått, uppmätta på modellen (Raptors ångstrimmor)
   private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
@@ -574,6 +580,9 @@ export class Renderer {
       if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
       else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
       hideLines(g); // före motorlågorna, som är genomskinliga
+      this.wingTips = measureWingTips(g);
+      if (this.vapor) { this.scene.remove(this.vapor.group); this.vapor = null; }
+      if (this.shipModel === 'jakt') { this.vapor = new VaporTrails(import.meta.env.BASE_URL + 'vfx/raptor_angstrimma.png'); this.scene.add(this.vapor.group); }
       this.shipMesh = g;
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, afterburner: this.shipModel === 'jakt' });
       g.add(this.jets.group);
@@ -1126,12 +1135,12 @@ export class Renderer {
   }
 
   /** Lägger glb-skeppet på cylindern, vänt åt det håll skeppet flyger, med rullning och lutning. */
-  private placeShipMesh(theta: number, y: number, facing: number, pitch: number, roll: number): void {
+  private placeShipMesh(theta: number, y: number, facing: number, pitch: number, roll: number, extraOut = 0): void {
     const g = this.shipMesh!;
     const s = Math.sin(theta), c = Math.cos(theta);
     // vändningen är en sväng runt höjdaxeln (mot kameran, så att man ser ovansidan), med mjuk början och slut
     const p = this.shipTurn, yaw = Math.PI * smooth(0.15, 0.85, p);
-    const out = Math.sin(Math.PI * p) * TURN_ARC; // bågen ut mot kameran
+    const out = Math.sin(Math.PI * p) * TURN_ARC + extraOut; // bågen ut mot kameran
     const ya = Math.cos(yaw), yb = Math.sin(yaw);
     const cp = Math.cos(facing * pitch), sp = Math.sin(facing * pitch), cr = Math.cos(roll), sr = Math.sin(roll);
     const w = (v: number[]) => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
@@ -1316,14 +1325,20 @@ export class Renderer {
         const done = ship.dodgeLeft > 0 ? 1 - ship.dodgeLeft / SWERVE_TIME : 0;
         const rise = ship.dodgePeak - ship.dodgeFrom;
         const way = Math.abs(rise) > 3 ? Math.sign(rise) : 0; // nosen följer bara en stor båge; i det lilla lyftet hålls den plan
-        const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
+        const holly = hardTurn && TUNING.raptorDodge < 2 && done > 0; // Raptors Hollywood-väjning
+        const env = holly ? smooth(0, 0.2, done) * (1 - smooth(0.62, 1, done)) : 0; // snabbt in, hålls, mjukt ut
+        const nose = done > 0 && ship.dodgeFree ? way * Math.sin(Math.PI * done) * SWERVE_NOSE_FREE : done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
         const bank = SWERVE_BANK * (way !== 0 ? 1 : 0.55) * smooth(0, 0.25, done) * (1 - smooth(0.62, 1, done)); // snabbt in, hålls, mjukt ut
         const jolt = this.landing(ship);
-        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? bank : Math.PI * 2 * smooth(0, 1, done)));
-        this.jets!.update(this.time, dt, game.burstT > 0 ? 1 : shipThrust(ship)); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
+        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + (holly ? env * (0.22 + 0.25 * Math.max(-1, Math.min(1, ship.velY / 8))) : nose) + nod + jolt.nose, ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? (holly ? HOLLY_BANK * env : bank) : Math.PI * 2 * smooth(0, 1, done)), holly ? HOLLY_OUT * env : 0);
+        if (holly && this.vapor && this.wingTips && env > 0.05) { // ångstrimmor: ett band från vardera vingspetsen
+          [1, -1].forEach((side, i) => this.vapor!.add(i as 0 | 1, new THREE.Vector3(this.wingTips!.x, this.wingTips!.y, side * this.wingTips!.z).applyMatrix4(this.shipMesh!.matrix), this.time));
+        }
+        this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship)); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180);
     }
     else this.setGlow(0);
+    this.vapor?.frame(this.time, this.camera.position, TUNING.vaporWidth * this.shipDef.length * modelUnit() * TUNING.shipScale); // banden byggs och tonar ut varje bildruta
     let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
@@ -1912,6 +1927,29 @@ function makeTracerTexture(): THREE.Texture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/**
+ * Vingspetsarna på en skeppsmodell: medelvärdet av punkterna längst ut i sidled (de yttersta 10 % av spännvidden), i gruppens egna mått (nosen längs +x).
+ * Uppmätt på själva modellen, inte gissat. Ger null om modellen saknar mesh.
+ */
+function measureWingTips(g: THREE.Group): { x: number; y: number; z: number } | null {
+  g.updateWorldMatrix(true, true);
+  const box = new THREE.Box3().setFromObject(g);
+  const midZ = (box.min.z + box.max.z) / 2, half = (box.max.z - box.min.z) / 2;
+  if (!(half > 0)) return null;
+  const v = new THREE.Vector3();
+  let sx = 0, sy = 0, sz = 0, n = 0;
+  g.traverse((o) => {
+    const m = o as THREE.Mesh;
+    const pos = m.isMesh ? m.geometry.getAttribute('position') : undefined;
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (Math.abs(v.z - midZ) >= half * 0.9) { sx += v.x; sy += v.y; sz += Math.abs(v.z - midZ); n++; }
+    }
+  });
+  return n ? { x: sx / n, y: sy / n, z: sz / n } : null;
 }
 
 function makePuff(): THREE.Texture {
