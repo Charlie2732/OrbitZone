@@ -1,6 +1,5 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
 import { FILL_GOAL, LIVES, type Game } from './entities';
-import { TUNING } from './tuning';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
 const lives = document.createElement('div');
@@ -101,11 +100,12 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   set('bombs', game.bombs, () => { bombs.textContent = `BOMB ${'●'.repeat(game.bombs)}`; });
   // Phantoms överdrift: en jämn stapel som töms medan den är på och fylls medan den laddar; full och blå när den är redo
   const active = game.burstT > 0, ready = game.burstCool <= 0;
-  const pct = !game.burst ? 0 : active ? Math.ceil((game.burstT / TUNING.burstTime) * 50) * 2 : ready ? 100 : Math.floor((1 - game.burstCool / (TUNING.burstCooldown + TUNING.burstTime)) * 50) * 2;
-  const bstate = !game.burst ? 'off' : `${active ? 'a' : ready ? 'r' : 'c'}${pct}`;
+  const has = game.burst || game.pierce, name = game.pierce ? 'PIERCE' : 'OVERDRIVE';
+  const pct = !has ? 0 : active ? Math.ceil((game.burstT / game.powerTime) * 50) * 2 : ready ? 100 : Math.floor((1 - game.burstCool / (game.powerCooldown + game.powerTime)) * 50) * 2;
+  const bstate = !has ? 'off' : `${name}${active ? 'a' : ready ? 'r' : 'c'}${pct}`;
   set('burst', bstate, () => {
-    burstEl.style.display = game.burst ? 'flex' : 'none';
-    burstLabel.textContent = ready && !active ? 'OVERDRIVE [V]' : 'OVERDRIVE';
+    burstEl.style.display = has ? 'flex' : 'none';
+    burstLabel.textContent = ready && !active ? `${name} [V]` : name;
     burstFill.style.width = `${pct}%`;
     burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#9a8ab8';
     burstEl.style.textShadow = active ? '0 0 10px #ffb020' : ready ? '0 0 8px #30b8ff' : 'none';

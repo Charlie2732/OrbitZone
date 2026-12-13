@@ -161,6 +161,9 @@ export class Crystal {
 }
 export class Bullet {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
+  /** Raptors pierce: skottet går igenom fienderna (en träff var) och gör mer skada. */
+  pierce = false;
+  hits: Enemy[] = [];
   /** Bara utseendet: skottet ritas från båda sidospjuten. Förskjutning i vinkel, höjd och ut mot kameran. */
   guns = [{ theta: 0, y: 0, out: 0 }, { theta: 0, y: 0, out: 0 }];
 }
@@ -263,6 +266,8 @@ export class Game {
   raptor = false;
   /** Phantom: överdrift på V/X (kort tid med mycket högre eldhastighet, laddar om sig själv). */
   burst = false;
+  /** Raptor: pierce på V/X (pansarbrytande skott som går igenom fienderna). Delar timer med överdriften. */
+  pierce = false;
   burstT = 0; // kvarvarande tid av överdriften
   burstCool = 0; // kvarvarande laddtid
   missiles: Missile[] = Array.from({ length: 24 }, () => new Missile());
@@ -653,14 +658,17 @@ export class Game {
   }
 
   /** Phantoms överdrift: V/X ger en kort tid med mycket högre eldhastighet. Laddar om sig själv, kostar ingen bomb. */
+  get powerTime(): number { return this.pierce ? TUNING.pierceTime : TUNING.burstTime; }
+  get powerCooldown(): number { return this.pierce ? TUNING.pierceCooldown : TUNING.burstCooldown; }
+
   private updateBurst(dt: number, input: Input, hooks: Hooks): void {
     const press = !!input.power;
     input.power = false;
     this.burstT = Math.max(0, this.burstT - dt / this.timeScale);
     this.burstCool = Math.max(0, this.burstCool - dt / this.timeScale);
-    if (!press || !this.burst || !this.ship.alive || this.state !== 'play' || this.burstCool > 0) return;
-    this.burstT = TUNING.burstTime;
-    this.burstCool = TUNING.burstCooldown + TUNING.burstTime;
+    if (!press || !(this.burst || this.pierce) || !this.ship.alive || this.state !== 'play' || this.burstCool > 0) return;
+    this.burstT = this.powerTime;
+    this.burstCool = this.powerCooldown + this.powerTime;
     hooks.burst?.(this.ship);
   }
 
@@ -867,7 +875,7 @@ export class Game {
       if (input.fire && ship.fireCooldown <= 0 && ship.turning <= 0) {
         this.spawnBullet();
         hooks.shot();
-        ship.fireCooldown += 1 / (TUNING.fireRate * (this.burstT > 0 ? TUNING.burstMul : 1));
+        ship.fireCooldown += 1 / (TUNING.fireRate * (this.burst && this.burstT > 0 ? TUNING.burstMul : 1));
         if (ship.fireCooldown < 0) ship.fireCooldown = 0;
       } else if (!input.fire && ship.fireCooldown < 0) {
         ship.fireCooldown = 0;
@@ -1551,6 +1559,7 @@ export class Game {
     b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
     b.velY = vy;
     b.life = TUNING.bulletLife;
+    b.pierce = this.pierce && this.burstT > 0; b.hits.length = 0;
     // träffen räknas som förut i mitten (samma skada), men det syns ett skott ur vardera spjutspetsen
     gunTips(this.shipDef, s.facing, s.pitch, s.roll).forEach((tip, i) => {
       const at = onTrack(tip);
@@ -1573,7 +1582,7 @@ export class Game {
       if (!eye && (dx / (sh.rx + BULLET_R)) ** 2 + (dy / (sh.ry + BULLET_R)) ** 2 >= 1) continue;
       b.alive = false;
       if (!eye) hooks.hit?.(b.theta, b.y, 'boss'); // ögat har egna gnistor
-      this.damageBoss(eye ? EYE_DAMAGE : 1, eye, hooks);
+      this.damageBoss((eye ? EYE_DAMAGE : 1) * (b.pierce ? TUNING.pierceDamage : 1), eye, hooks);
     }
   }
 
@@ -1597,14 +1606,15 @@ export class Game {
     for (const b of this.bullets) {
       if (!b.alive) continue;
       for (const e of this.enemies) {
-        if (!e.alive) continue;
+        if (!e.alive || (b.pierce && b.hits.includes(e))) continue;
         const dx = angleDiff(b.theta, e.theta) * RADIUS;
         const dy = b.y - e.y;
         if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
-          b.alive = false;
+          if (b.pierce) b.hits.push(e); else b.alive = false; // pierce: skottet lever vidare genom fienden
           hooks.hit?.(b.theta, b.y, e.kind);
-          if ((e.kind === 'halvmane' || e.kind === 'dronare') && --e.hp > 0) { e.hitFlash = 0.25; break; } // halvmånen tål två träffar, drönaren fyra
+          if ((e.kind === 'halvmane' || e.kind === 'dronare') && (e.hp -= b.pierce ? TUNING.pierceDamage : 1) > 0) { e.hitFlash = 0.25; if (b.pierce) continue; break; } // halvmånen tål två träffar, drönaren fyra
           this.killEnemy(e, hooks);
+          if (b.pierce) continue;
           break;
         }
       }

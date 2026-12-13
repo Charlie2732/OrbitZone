@@ -1541,10 +1541,10 @@ export class Renderer {
         sm[o + 4] = sx * width; sm[o + 5] = sy * width; sm[o + 6] = sz * width; sm[o + 7] = 0;
         sm[o + 8] = view[0]; sm[o + 9] = view[1]; sm[o + 10] = view[2]; sm[o + 11] = 0;
         sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
-        sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; // över 1, så att bloom tar strecket
+        if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
         s++;
-        n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, 1.5, 0.6, 0.1); // varm glöd runt spetsen
-        n = this.puff(n, m, col, e, hx, y, hz, 0.34 * TUNING.modelScale, 4.4, 4.0, 3.2); // het vit spets
+        n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, ...(b.pierce ? [0.5, 1.3, 3.2] : [1.5, 0.6, 0.1]) as [number, number, number]); // varm glöd runt spetsen
+        n = this.puff(n, m, col, e, hx, y, hz, 0.34 * TUNING.modelScale, ...(b.pierce ? [3.4, 4.3, 5.0] : [4.4, 4.0, 3.2]) as [number, number, number]); // het vit spets
       }
     }
     this.streaks.count = s;
