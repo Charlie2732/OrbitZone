@@ -114,7 +114,9 @@ function fitTable(geometry: THREE.BufferGeometry, size: number): number[] {
   });
 }
 
-const SWERVE_NOSE = 0.3; // så mycket nosen följer bågen (radianer)
+const SWERVE_NOSE = 1.2; // nosens toppvärde följer bågen (radianer, i praktiken ungefär 0,77 av detta, alltså runt 53°): planet drar nosen åt det håll det går
+const SWERVE_NOSE_ROLL = 0.3; // Phantoms rullning: nosen följer bågen bara lite
+const SWERVE_BANK = 0.6; // måttlig kräng (radianer, ungefär 34°): kroppen vinklas mot rörelsen, planet välts inte mot kameran
 
 const LAND_TIME = 0.8; // så länge efterdyningen vid landningen varar (s)
 
@@ -1298,13 +1300,15 @@ export class Renderer {
         const bob = gust * (Math.sin(this.time * 7.3) * 0.07 + Math.sin(this.time * 13.7 + 1) * 0.04);
         const sway = gust * (Math.sin(this.time * 3.1) * 0.22 + Math.sin(this.time * 8.9 + 2) * 0.08);
         const nod = gust * (Math.sin(this.time * 4.7 + 1) * 0.045 + Math.sin(this.time * 11.3) * 0.02);
-        // väjningen: ett helt varv runt längdaxeln medan planet går en båge ur skottlinjen och tillbaka
+        // väjningen: Raptor gör en hård undanmanöver (kränger, drar nosen åt det håll det går, håller svängen och rätar upp sig); Phantom gör ett helt varv runt längdaxeln
+        const hardTurn = this.shipModel === 'jakt';
         const done = ship.dodgeLeft > 0 ? 1 - ship.dodgeLeft / SWERVE_TIME : 0;
         const rise = ship.dodgePeak - ship.dodgeFrom;
         const way = Math.abs(rise) > 3 ? Math.sign(rise) : 0; // nosen följer bara en stor båge; i det lilla lyftet hålls den plan
-        const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * SWERVE_NOSE : 0; // pekar ut på vägen dit och in på vägen hem
+        const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
+        const bank = SWERVE_BANK * (way !== 0 ? 1 : 0.55) * smooth(0, 0.25, done) * (1 - smooth(0.62, 1, done)); // snabbt in, hålls, mjukt ut
         const jolt = this.landing(ship);
-        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + sway + jolt.roll + Math.PI * 2 * smooth(0, 1, done));
+        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + sway + jolt.roll + (hardTurn ? bank : Math.PI * 2 * smooth(0, 1, done)));
         this.jets!.update(this.time, dt, game.burstT > 0 ? 1 : shipThrust(ship)); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
