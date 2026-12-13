@@ -8,8 +8,8 @@
  * Raptors bild är hög (planet sett uppifrån), Phantoms är bred, därför olika faktorer.
  */
 const PLANES: Record<string, { still: string; flame?: string; glow: string; scale: number; dy: number }> = {
-  klinga: { still: 'plan-start.webp', flame: 'plan-start-eld.webp', glow: '#c05cff', scale: 0.7, dy: 0 },
-  jakt: { still: 'plan-start-jakt.png', flame: 'plan-start-jakt-eld.png', glow: '#4aa8ff', scale: 0.65, dy: 8 }, // Raptor (x09): bilden uppifrån och en blå eld bakom utblåsen
+  klinga: { still: 'plan-start.webp', flame: 'plan-start-eld.webp', glow: '#c05cff', scale: 0.65, dy: 0 },
+  jakt: { still: 'plan-start-jakt.png', flame: 'plan-start-jakt-eld.png', glow: '#4aa8ff', scale: 0.74, dy: 8 }, // Raptor (x09): bilden uppifrån och en blå eld bakom utblåsen
 };
 const SWITCH_MS = 420;
 
