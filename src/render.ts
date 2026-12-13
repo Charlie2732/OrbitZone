@@ -276,6 +276,7 @@ export class Renderer {
   private tmp = [0, 0, 0];
   private shipLight = new THREE.PointLight(0x4de8ff, 0, 0, 2);
   private boomLight = new THREE.PointLight(0xffa050, 0, 0, 2);
+  private fillLight = new THREE.PointLight(0xf4eaff, 0, 14, 2); // nära skeppet, ovanför och framför: lyser upp skrovet (inte kanten)
   private backdrop = makeBackdrop();
   private citySky = makeCitySky(); // bana 1:s himmel (kupol med shader), visas bara på bana 1
 
@@ -303,7 +304,7 @@ export class Renderer {
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, makeCityGround(RADIUS), this.citySky.mesh];
-    this.scene.add(...this.space, this.shipLight, this.boomLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh, this.sand.group);
+    this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh, this.sand.group);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera, this.sandstorm);
@@ -1351,6 +1352,9 @@ export class Renderer {
     localToWorld(ship.theta, ship.y, 1, 0, 0, 7, this.tmp);
     this.shipLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
     this.shipLight.intensity = ship.alive ? 2 : 0;
+    localToWorld(ship.theta, ship.y, 1, 0, 3, 4.5, this.tmp); // 3 enheter ovanför och 4,5 framför skeppet, mot kameran
+    this.fillLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
+    this.fillLight.intensity = ship.alive && ship.arrive <= 0 ? TUNING.shipFill : 0;
     this.boomLight.intensity *= Math.exp(-9 * dt);
 
     // glow

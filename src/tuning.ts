@@ -6,6 +6,7 @@ export interface Tuning {
   shipSpeedVertical: number; // enheter/s upp/ner
   accelInertia: number; // hög = snabb acceleration
   brakeInertia: number; // låg = lång glidning
+  shipFill: number; // fyllnadsljus som lyser upp skeppets skrov (0 = av)
   shipPitch: number; // nosens lutning (grader) när skeppet flyger upp/ner
   shipBank: number; // rullning (grader) runt längdaxeln när skeppet flyger upp/ner
   shipTiltSpeed: number; // hur snabbt skeppet går in i lutningen (1/s; högt = nästan direkt)
@@ -132,6 +133,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'shipSpeedVertical', group: 'Skepp', label: 'Fart upp/ner', min: 1, max: 20, step: 0.5, value: 11.5 },
   { key: 'accelInertia', group: 'Skepp', label: 'Acceleration', min: 0.5, max: 30, step: 0.1, value: 8 },
   { key: 'brakeInertia', group: 'Skepp', label: 'Inbromsning (lågt = glid)', min: 0.5, max: 30, step: 0.1, value: 3.5 },
+  { key: 'shipFill', group: 'Skepp', label: 'Fyllnadsljus på skrovet (0 = av)', min: 0, max: 80, step: 1, value: 38 },
   { key: 'shipPitch', group: 'Skepp', label: 'Lutning nos (grader)', min: 0, max: 60, step: 1, value: 0 },
   { key: 'shipBank', group: 'Skepp', label: 'Rullning vingar (grader)', min: 0, max: 80, step: 1, value: 35 },
   { key: 'shipTiltSpeed', group: 'Skepp', label: 'Lutningshastighet', min: 2, max: 100, step: 1, value: 30 },
