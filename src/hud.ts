@@ -41,7 +41,14 @@ const bombs = document.createElement('div');
 css(bombs, { position: 'fixed', top: '42px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '3px', color: '#ffd27a', textShadow: '0 0 8px #ff8a20' });
 
 const burstEl = document.createElement('div');
-css(burstEl, { position: 'fixed', top: '64px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '2px', display: 'none' });
+css(burstEl, { position: 'fixed', top: '66px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
+const burstLabel = document.createElement('span');
+const burstTrack = document.createElement('div');
+css(burstTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
+const burstFill = document.createElement('div');
+css(burstFill, { height: '100%', background: 'currentColor', width: '0%' });
+burstTrack.append(burstFill);
+burstEl.append(burstLabel, burstTrack);
 
 // Rött pulserande sken i kanterna medan bossen är på väg.
 const alarm = document.createElement('div');
@@ -92,14 +99,15 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
   set('bombs', game.bombs, () => { bombs.textContent = `BOMB ${'●'.repeat(game.bombs)}`; });
-  // Phantoms överdrift: åtta rutor som töms medan den är på och fylls medan den laddar; hel och blå när den är redo
-  const ticks = 8, active = game.burstT > 0, ready = game.burstCool <= 0;
-  const filled = !game.burst ? 0 : active ? Math.ceil((game.burstT / TUNING.burstTime) * ticks) : ready ? ticks : Math.floor((1 - game.burstCool / (TUNING.burstCooldown + TUNING.burstTime)) * ticks);
-  const bstate = !game.burst ? 'off' : `${active ? 'a' : ready ? 'r' : 'c'}${filled}`;
+  // Phantoms överdrift: en jämn stapel som töms medan den är på och fylls medan den laddar; full och blå när den är redo
+  const active = game.burstT > 0, ready = game.burstCool <= 0;
+  const pct = !game.burst ? 0 : active ? Math.ceil((game.burstT / TUNING.burstTime) * 50) * 2 : ready ? 100 : Math.floor((1 - game.burstCool / (TUNING.burstCooldown + TUNING.burstTime)) * 50) * 2;
+  const bstate = !game.burst ? 'off' : `${active ? 'a' : ready ? 'r' : 'c'}${pct}`;
   set('burst', bstate, () => {
-    burstEl.style.display = game.burst ? 'block' : 'none';
-    burstEl.textContent = `OVERDRIVE ${'▮'.repeat(filled)}${'▯'.repeat(ticks - filled)}${ready && !active ? ' [V]' : ''}`;
-    burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#8a7aa8';
+    burstEl.style.display = game.burst ? 'flex' : 'none';
+    burstLabel.textContent = ready && !active ? 'OVERDRIVE [V]' : 'OVERDRIVE';
+    burstFill.style.width = `${pct}%`;
+    burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#9a8ab8';
     burstEl.style.textShadow = active ? '0 0 10px #ffb020' : ready ? '0 0 8px #30b8ff' : 'none';
   });
   const left = game.state === 'play' && game.triple > 0 ? Math.ceil(game.triple) : 0;

@@ -1283,7 +1283,7 @@ export class Renderer {
         const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * SWERVE_NOSE : 0; // pekar ut på vägen dit och in på vägen hem
         const jolt = this.landing(ship);
         this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + sway + jolt.roll + Math.PI * 2 * smooth(0, 1, done));
-        this.jets!.update(this.time, dt, shipThrust(ship)); if (this.glow.count) this.setGlow(0); }
+        this.jets!.update(this.time, dt, game.burstT > 0 ? 1 : shipThrust(ship)); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
     }
     else this.setGlow(0);
