@@ -221,7 +221,13 @@ function frame(now: number): void {
     else { if (pad.side) cycleShip(pad.side); if (pad.start || pad.ok) { dismissTitle(); input.bomb = false; } }
   }
   // slow motion vid en riktig räddning: nästan stillastående, glider mjukt in och ännu mjukare ut
-  if (game.ship.saves !== saves) { saves = game.ship.saves; slowLeft = SLOW_TIME; }
+  if (game.ship.saves !== saves) {
+    saves = game.ship.saves; slowLeft = SLOW_TIME;
+    hitstop = Math.max(hitstop, 0.07); // en kort frysning markerar ögonblicket
+    renderer.flashFocus();
+    announce('PERFECT DODGE');
+    rumble(0.3, 0.7, 220, TUNING.rumble);
+  }
   slowLeft = Math.max(0, slowLeft - dt);
   const ramp = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
   const slow = ramp((SLOW_TIME - slowLeft) / 0.18) * ramp(slowLeft / 0.8);

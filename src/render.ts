@@ -223,6 +223,7 @@ export class Renderer {
   /** Mörka hörn som en CSS-overlay över spelytan. */
   private vignetteEl = document.createElement('div');
   private edgeFlashEl = document.createElement('div');
+  private focusFlashEl = document.createElement('div');
   /** UFO-modellen (glb), ritad som en InstancedMesh: laddas en gång och återanvänds för alla fiender. */
   /** Ett nät per slags tefat: samma modell, men färgad som skottet det skjuter. */
   private ufos: Map<string, THREE.InstancedMesh> | null = null;
@@ -301,6 +302,11 @@ export class Renderer {
       background: 'radial-gradient(ellipse at center, rgba(255,20,10,0) 40%, rgba(255,24,12,0.8) 100%)',
     });
     canvas.insertAdjacentElement('afterend', this.edgeFlashEl);
+    Object.assign(this.focusFlashEl.style, {
+      position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '4', opacity: '0',
+      background: 'radial-gradient(ellipse at center, rgba(160,240,255,0.10) 0%, rgba(120,225,255,0.55) 100%)',
+    });
+    canvas.insertAdjacentElement('afterend', this.focusFlashEl);
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, makeCityGround(RADIUS), this.citySky.mesh];
@@ -429,6 +435,11 @@ export class Renderer {
   }
 
   /** Lägger skärmskakning. 0..1, summeras och kapas vid 1. */
+  /** En kort ljusblå blixt över bilden när du väjer i sista ögonblicket (slow motion börjar). Ren CSS-animation. */
+  flashFocus(): void {
+    this.focusFlashEl.animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 0 }], { duration: 520, easing: 'ease-out' });
+  }
+
   /** En kort röd blixt i skärmkanten (när du dör). Ren CSS-animation, ingen kostnad per bildruta. */
   flashEdge(): void {
     this.edgeFlashEl.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });

@@ -1,5 +1,6 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
 import { FILL_GOAL, LIVES, type Game } from './entities';
+import { TUNING } from './tuning';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
 const lives = document.createElement('div');
@@ -49,6 +50,17 @@ css(burstFill, { height: '100%', background: 'currentColor', width: '0%' });
 burstTrack.append(burstFill);
 burstEl.append(burstLabel, burstTrack);
 
+// Laddningen till slow motion vid en perfekt väjning (en gång per slowEvery sekunder): samma stapel som kraftmätaren.
+const slowEl = document.createElement('div');
+css(slowEl, { position: 'fixed', top: '88px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
+const slowLabel = document.createElement('span');
+const slowTrack = document.createElement('div');
+css(slowTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
+const slowFill = document.createElement('div');
+css(slowFill, { height: '100%', background: 'currentColor', width: '0%' });
+slowTrack.append(slowFill);
+slowEl.append(slowLabel, slowTrack);
+
 // Rött pulserande sken i kanterna medan bossen är på väg.
 const alarm = document.createElement('div');
 css(alarm, { position: 'fixed', inset: '0', zIndex: '4', pointerEvents: 'none', opacity: '0', background: 'radial-gradient(ellipse at center, transparent 45%, rgba(255,20,20,0.5) 100%)' });
@@ -92,7 +104,7 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(alarm, lives, bombs, burstEl, bar, count, end);
+  if (!bar.isConnected) document.body.append(alarm, lives, bombs, burstEl, slowEl, bar, count, end);
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
   const hideBar = game.introHold > 0;
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
@@ -109,6 +121,16 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     burstFill.style.width = `${pct}%`;
     burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#9a8ab8';
     burstEl.style.textShadow = active ? '0 0 10px #ffb020' : ready ? '0 0 8px #30b8ff' : 'none';
+  });
+  // slow motion-laddningen: fylls medan den väntar, full och ljus när nästa perfekta väjning ger slow motion
+  const sr = game.ship.slowRest, sReady = sr <= 0, sPct = sReady ? 100 : Math.floor((1 - sr / Math.max(1, TUNING.slowEvery)) * 50) * 2;
+  const sShow = !game.skepp2; // skepp 2 har ingen väjning
+  set('slowbar', sShow ? `${sReady ? 'r' : 'c'}${sPct}` : 'off', () => {
+    slowEl.style.display = sShow ? 'flex' : 'none';
+    slowLabel.textContent = sReady ? 'SLOW-MO READY' : 'SLOW-MO';
+    slowFill.style.width = `${sPct}%`;
+    slowEl.style.color = sReady ? '#bdf3ff' : '#9a8ab8';
+    slowEl.style.textShadow = sReady ? '0 0 8px #60d8ff' : 'none';
   });
   const left = game.state === 'play' && game.triple > 0 ? Math.ceil(game.triple) : 0;
   set('triple', left, () => { count.textContent = `TRIPLE SHOT ${left}`; count.style.display = left ? 'block' : 'none'; });
