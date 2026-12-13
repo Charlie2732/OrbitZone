@@ -4,6 +4,7 @@
 // Spelet syns inte förrän skeppet är bekräftat.
 import { pixelText, pixelWidth, INTRO } from './studiointro';
 import { makeTitlePlane } from './titleplane';
+import { buildShipCards } from './shipinfo';
 
 let el: HTMLDivElement | null = null;
 let done = false;
@@ -132,8 +133,32 @@ function showSelect(): void {
     return a;
   };
   plane.el.style.opacity = '0';
+  // planet och rubriken lyfts upp i det tomma gapet, så att planet inte hamnar bakom korten som står längst ner
+  el.style.paddingBottom = '24vh';
+  plane.el.style.marginTop = '-22vh';
   el.append(slot, plane.el, arrow('\u25C0', -1), arrow('\u25B6', 1));
-  void plane.ready.then(() => { for (const p of [plane.el, slot]) { p.style.transition = 'opacity 0.4s'; p.style.opacity = '1'; } });
+  // Planets egna sida under det: tre kort, styrkor och begränsningar. Byts (tonas ut och in) när man bläddrar, tillsammans med rubriken.
+  const cardsSlot = document.createElement('div');
+  Object.assign(cardsSlot.style, { position: 'absolute', bottom: '2.5vh', left: '50%', transform: 'translateX(-50%)', width: 'min(94vw, 1100px)', pointerEvents: 'none' });
+  const cardsFor = (id: string): HTMLDivElement => buildShipCards(id === 'jakt' ? 'jakt' : 'klinga');
+  let cards = cardsFor(cur);
+  cardsSlot.append(cards);
+  cardsSlot.style.opacity = '0';
+  el.append(cardsSlot);
+  const baseHeaderSet = headerSet;
+  let cardSwap = 0;
+  headerSet = (id: string): void => {
+    baseHeaderSet?.(id);
+    const mine = ++cardSwap;
+    cards.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).finished.then(() => {
+      if (mine !== cardSwap) return;
+      cards.remove();
+      cards = cardsFor(id);
+      cardsSlot.append(cards);
+      cards.animate([{ opacity: 0, transform: 'translateX(48px)' }, { opacity: 1, transform: 'translateX(0)' }], { duration: 380, easing: 'ease-out' });
+    });
+  };
+  void plane.ready.then(() => { for (const p of [plane.el, slot, cardsSlot]) { p.style.transition = 'opacity 0.4s'; p.style.opacity = '1'; } });
 }
 
 /** Sant så länge startsidan ligger uppe (då står spelet still). Anropas varje bildruta; sidan ligger under studiobilden från början. */

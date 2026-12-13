@@ -25,9 +25,9 @@ const enemyHit = (): number => ((1 + TUNING.enemyScale) / 2) * 0.82; // träffyt
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
 export const BOMBS = 2; // så många bomber har du när banan börjar
-const MAX_BOMBS = 3;
+export const MAX_BOMBS = 3;
 export const BOMB_TIME = 0.6; // så länge tar chockvågen att nå ut
-const BOMB_BOSS = 0.1; // andel av bossens liv som en bomb tar
+export const BOMB_BOSS = 0.1; // andel av bossens liv som en bomb tar
 export const RAIL_RANGE = 45; // skepp 2: så långt fram strålen når (lite längre än synfältet)
 export const RAIL_SHOW = 0.4; // sekunder strålen syns
 const RAIL_MIN_POWER = 0.25; // ett kort tryck ger en svag stråle
@@ -112,7 +112,7 @@ export class Ship {
 const TURN_FIRE_HOLD = 0.32; // elden väntar medan planet svänger runt
 export const ARRIVE_TIME = 1.2;
 export const SWERVE_TIME = 0.7;
-const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
+export const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
 const SWERVE_LIFT = 2; // det lilla lyftet när du flyger rakt fram
 const SWERVE_DISTANCE = 6; // så långt ur skottlinjen planet går
 const ARRIVE_FROM = 40; // så långt bakifrån (enheter) planet kommer: utanför bildens vänstra kant, så det flyger in i full fart
