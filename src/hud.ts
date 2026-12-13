@@ -32,9 +32,6 @@ export function announce(text: string): void {
   newsTimer = window.setTimeout(() => { news.style.display = 'none'; }, 3000);
 }
 
-// Nedräkningen för trippelskottet, under kristallmätaren (nyhetsrubriken ligger under den).
-const count = document.createElement('div');
-css(count, { position: 'fixed', top: '50px', left: '0', right: '0', zIndex: '5', pointerEvents: 'none', display: 'none', textAlign: 'center', font: 'bold 16px monospace', letterSpacing: '3px', color: '#ffd27a', textShadow: '0 0 10px #ff8a20' });
 
 const memo: Record<string, string | number> = {};
 const bombs = document.createElement('div');
@@ -106,7 +103,7 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(alarm, lives, bombs, burstEl, slowEl, bar, count, end);
+  if (!bar.isConnected) document.body.append(alarm, lives, bombs, burstEl, slowEl, bar, end);
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
   const hideBar = game.introHold > 0;
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
@@ -134,8 +131,6 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     slowEl.style.color = sReady ? '#bdf3ff' : '#9a8ab8';
     slowEl.style.textShadow = sReady ? '0 0 8px #60d8ff' : 'none';
   });
-  const left = game.state === 'play' && game.triple > 0 ? Math.ceil(game.triple) : 0;
-  set('triple', left, () => { count.textContent = `TRIPLE SHOT ${left}`; count.style.display = left ? 'block' : 'none'; });
   const boss = game.boss;
   const pulse = boss.active && boss.enter > 0 ? Math.round((0.35 + 0.65 * Math.abs(Math.sin(boss.enter * 4))) * 20) / 20 : 0;
   set('alarm', pulse, () => { alarm.style.opacity = String(pulse); });

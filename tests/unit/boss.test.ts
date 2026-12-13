@@ -303,7 +303,7 @@ describe('kristaller och bossens ankomst', () => {
     const c = g.crystals[0]; c.alive = true; c.life = 10; c.velTheta = 0; c.velY = 0; c.theta = g.ship.theta; c.y = g.ship.y;
     g.update(1 / 120, none, h);
   };
-  it('första fyllningen ger trippelskott men ingen boss', () => {
+  it('första fyllningen ger en extra bomb men ingen boss', () => {
     const g = new Game(8, true), h = mk();
     take(g, h);
     expect(g.fills).toBe(1);
@@ -341,19 +341,9 @@ describe('nya vapen', () => {
     g.update(1 / 120, fire, h);
     expect(g.bullets.filter((b) => b.alive).length).toBe(1);
   });
-  it('trippelskottet går rakt, upp och ner', () => {
+  it('ingen trippelskott: alltid ett skott i taget, även efter fyllningar', () => {
     const g = new Game(0, true), h = mk();
-    g.triple = 5;
-    g.update(1 / 120, fire, h);
-    expect(g.bullets.filter((b) => b.alive).map((b) => Math.sign(b.velY)).sort()).toEqual([-1, 0, 1]);
-  });
-  it('trippelskottet varar 15 sekunder och försvinner sedan', () => {
-    const g = new Game(0, true), h = mk();
-    g.crystalPoints = FILL_GOAL - TUNING.crystalValue;
-    const c = g.crystals[0]; c.alive = true; c.life = 10; c.velTheta = 0; c.velY = 0; c.theta = g.ship.theta; c.y = g.ship.y;
-    g.update(1 / 120, none, h);
-    expect(g.triple).toBeCloseTo(15, 0);
-    for (let i = 0; i < 120 * 15.2; i++) g.update(1 / 120, none, h);
+    g.fills = 1;
     g.update(1 / 120, fire, h);
     expect(g.bullets.filter((x) => x.alive).length).toBe(1);
   });

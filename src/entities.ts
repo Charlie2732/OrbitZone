@@ -36,8 +36,7 @@ const RAIL_HALF = 0.6; // strålens halva höjd för träff (plus fiendens egen 
 export const SHOCK_TIME = 0.45; // sekunder chockvågen växer
 const SHOCK_PUSH = 28; // enheter/s som vågen knuffar fienderna utåt
 export const FILL_GOAL = 500; // så många kristallpoäng fyller mätaren en gång
-export const FILLS_TO_BOSS = 2; // 1:a fyllningen: trippelskott en stund (bana 1). 2:a: bossen kommer
-const SPREAD_VY = 7; // trippelskottets sidoskott: fart uppåt och nedåt
+export const FILLS_TO_BOSS = 2; // varje fyllning ger en extra bomb. 2:a fyllningen: bossen kommer
 const CRYSTAL_PICKUP = 1.4;
 export const MAX_CRYSTALS = 80;
 const EYE_DAMAGE = 3; // ögat tar mer skada än kroppen (1)
@@ -231,7 +230,7 @@ export interface Hooks {
   bossBeam?(phase: 'warn' | 'fire'): void;
   bossDied?(b: Boss): void;
   gameOver?(): void;
-  /** Mätaren blev full: fills = hur många gånger den fyllts (1 = trippelskott, 2 = bossen). */
+  /** Mätaren blev full: fills = hur många gånger den fyllts (2 = bossen). */
   weapon?(fills: number): void;
 }
 
@@ -289,8 +288,6 @@ export class Game {
   crystalPoints = 0;
   /** Antal fulla mätare. */
   fills = 0;
-  /** Sekunder kvar av trippelskottet. Tiden står still medan du är död. */
-  triple = 0;
   bossDone = false;
   bombs = BOMBS;
   endlessBombs = false; // ?bomber: bomberna tar aldrig slut, bara för test
@@ -344,7 +341,7 @@ export class Game {
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
     this.level = level;
-    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.triple = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
+    this.state = 'play'; this.lives = LIVES; this.fills = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
     this.stageTime = 0; this.fleetCount = 0; // bana 2:s manus börjar om
     for (const c of this.crystals) c.alive = false;
@@ -645,7 +642,6 @@ export class Game {
           this.fills++;
           this.bombs = Math.min(MAX_BOMBS, this.bombs + 1);
           this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
-          if (this.fills === (this.level === 1 ? 1 : 2)) this.triple = TUNING.tripleTime; // bana 2: först efter andra rundan
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
           if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3) { this.startBoss(hooks); return; }
@@ -890,7 +886,6 @@ export class Game {
     if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
     const ship = this.ship;
     if (ship.alive && ship.shield > 0) ship.shield -= dt;
-    if (ship.alive && this.triple > 0) this.triple -= dt;
 
     if (ship.alive) {
       const faced = ship.facing;
@@ -1679,8 +1674,7 @@ export class Game {
   }
 
   private spawnBullet(): void {
-    // så länge trippelskottet varar: tre skott i solfjäder
-    for (const vy of this.triple > 0 ? [0, SPREAD_VY, -SPREAD_VY] : [0]) this.spawnOneBullet(vy);
+    this.spawnOneBullet(0);
   }
 
   private spawnOneBullet(vy: number): void {

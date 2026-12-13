@@ -134,8 +134,7 @@ const hooks: Hooks = {
   },
   crystal() { playPickup(); },
   weapon(fills) {
-    const triple = fills === (game.level === 1 ? 1 : 2);
-    announce(triple ? `TRIPLE SHOT FOR ${TUNING.tripleTime} SECONDS` : game.level === 1 ? 'BOSS INCOMING' : 'EXTRA BOMB');
+    announce(game.level === 1 && fills >= 2 ? 'BOSS INCOMING' : 'EXTRA BOMB');
     playPickup();
   },
   enemyCharge() { playBossBeam(false); },

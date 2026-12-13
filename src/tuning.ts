@@ -35,13 +35,12 @@ export interface Tuning {
   bossDodge: number; // chans (0–1) att bossen väjer när ett av dina skott är på väg mot den
   crystalLife: number; // sekunder en kristall ligger kvar
   crystalMagnet: number; // inom så här långt drar skeppet kristallen till sig
-  tripleTime: number; // så många sekunder trippelskottet varar
   bombRange: number; // hur långt bombens chockvåg når
   shipHit: number; // träffytans radie på ditt skepp (halveras på mobil)
   flameLength: number; // motoreldens längd (x)
   flameHue: number; // färgen längst bak i elden (grader på färgcirkeln: 300 = magenta, 260 = lila, 210 = blå)
   flamePower: number; // motoreldens ljusstyrka (x)
-  crystalValue: number; // poäng per kristall (1000 behövs för att möta bossen)
+  crystalValue: number; // poäng per kristall (mätaren tar 500 per fyllning, två fyllningar till bossen)
   crashMargin: number; // krashhöjd relativt stadens högsta punkt: lägre (mer negativt) = du kan dyka längre ner mellan husen
   enemyDodge: number; // chans (0–1) att en fiende väjer när ett av dina skott är på väg mot den. 0 = väjer aldrig
   enemyBehindMul: number; // fiender bakom skeppet (åt motsatt håll mot dit det tittar) rör sig så här många gånger snabbare
@@ -182,13 +181,12 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'bossDodge', group: 'Boss', label: 'Bossen väjer (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'crystalLife', group: 'Boss', label: 'Kristallen ligger kvar (s)', min: 2, max: 20, step: 0.5, value: 4 },
   { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 6 },
-  { key: 'tripleTime', group: 'Skott', label: 'Trippelskottet varar (s)', min: 3, max: 60, step: 1, value: 15 },
   { key: 'bombRange', group: 'Skott', label: 'Bombens räckvidd', min: 10, max: 60, step: 1, value: 28 },
   { key: 'shipHit', group: 'Skepp', label: 'Träffyta ditt plan', min: 0.1, max: 1, step: 0.05, value: 0.6 },
   { key: 'flameLength', group: 'Motoreld', label: 'Eldens längd (x)', min: 0.4, max: 2.5, step: 0.05, value: 1 },
   { key: 'flameHue', group: 'Motoreld', label: 'Eldens färg längst bak', min: 0, max: 360, step: 1, value: 300 },
   { key: 'flamePower', group: 'Motoreld', label: 'Eldens styrka (x)', min: 0.2, max: 2.5, step: 0.05, value: 1 },
-  { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 50 },
+  { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 30 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'hunterCount', group: 'Jägare (bana 2)', label: 'Antal (vid ny omgång)', min: 0, max: 12, step: 1, value: 4 },
   { key: 'hunterSpeed', group: 'Jägare (bana 2)', label: 'Fart in från kanten', min: 8, max: 40, step: 1, value: 15 },
