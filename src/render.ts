@@ -437,7 +437,7 @@ export class Renderer {
   private recoil = 0; // skeppet nuddas bakåt av varje skott (bara i bilden)
 
   /** Rekyl: ett litet ryck bakåt, som klingar av på en tiondels sekund. */
-  kick(): void { this.recoil = Math.min(0.28, this.recoil + 0.13); }
+  kick(): void { this.recoil = Math.min(0.5, this.recoil + 0.25); }
 
   addTrauma(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
