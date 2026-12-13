@@ -17,7 +17,7 @@ describe('bana 2:s manus', () => {
       expect(STAGE2[i].hunters).toBeGreaterThanOrEqual(STAGE2[i - 1].hunters);
     }
     expect(stage2Phase(0)).toBe(STAGE2[0]);
-    expect(stage2Phase(45)).toBe(STAGE2[1]);
+    expect(stage2Phase(55)).toBe(STAGE2[1]);
     expect(stage2Phase(9999)).toBe(STAGE2[STAGE2.length - 1]); // sista fasen gäller tills bossen kommer
     expect(STAGE2[0].hunters).toBe(0); // uppvärmningen har inga jägare
   });
@@ -64,7 +64,7 @@ describe('jägaren blir smartare med fasen', () => {
     expect(STAGE2[1].salvo).toBe(1);
   });
   it('tidigt: ett spjut. Sent: en salva om tre', () => {
-    expect(spjut(30).shots).toBe(1);
+    expect(spjut(50).shots).toBe(1);
     expect(spjut(120).shots).toBe(3);
   });
   it('salvan går att stänga av i ?debug (hunterSalvo = 1) och andra banor är oförändrade', () => {

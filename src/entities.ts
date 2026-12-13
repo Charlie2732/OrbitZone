@@ -100,7 +100,7 @@ export type FleetPattern = 'svang' | 'v' | 'dubbel' | 'kors' | 'trappa';
 export interface Stage2Phase { from: number; patterns: FleetPattern[]; pauseMul: number; speedMul: number; hunters: number; lead: number; dodge: number; salvo: number; shooters: number }
 export const STAGE2: Stage2Phase[] = [
   { from: 0, patterns: ['svang'], pauseMul: 1, speedMul: 1, hunters: 0, lead: 0, dodge: 0, salvo: 1, shooters: 0 }, // uppvärmning: bara krigsskepp
-  { from: 30, patterns: ['svang', 'v'], pauseMul: 1, speedMul: 1, hunters: 1, lead: 0.6, dodge: 0, salvo: 1, shooters: 0 }, // jägaren kommer in: siktar lite framför dig
+  { from: 50, patterns: ['svang', 'v'], pauseMul: 1, speedMul: 1, hunters: 1, lead: 0.6, dodge: 0, salvo: 1, shooters: 0 }, // jägaren kommer in: siktar lite framför dig
   { from: 60, patterns: ['v', 'dubbel', 'trappa'], pauseMul: 0.85, speedMul: 1.1, hunters: 1, lead: 1, dodge: 0.25, salvo: 1, shooters: 1 }, // en sköldskytt från bana 1 håller sig nära och skjuter, // siktar rätt och väjer ibland
   { from: 90, patterns: ['dubbel', 'kors', 'trappa', 'v'], pauseMul: 0.75, speedMul: 1.15, hunters: 2, lead: 1, dodge: 0.4, salvo: 2, shooters: 1 }, // två spjut i en salva
   { from: 120, patterns: ['kors', 'dubbel', 'trappa', 'v'], pauseMul: 0.6, speedMul: 1.25, hunters: 2, lead: 1, dodge: 0.5, salvo: 3, shooters: 2 }, // högsta trycket: tre spjut
