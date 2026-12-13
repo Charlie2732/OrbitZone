@@ -43,6 +43,7 @@ css(bombs, { position: 'fixed', top: '42px', left: '14px', zIndex: '5', pointerE
 const burstEl = document.createElement('div');
 css(burstEl, { position: 'fixed', top: '66px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
 const burstLabel = document.createElement('span');
+css(burstLabel, { display: 'inline-block', width: 'calc(13ch + 26px)' }); // lika bred som den längsta texten, så båda staplarna börjar och slutar på samma ställe
 const burstTrack = document.createElement('div');
 css(burstTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
 const burstFill = document.createElement('div');
@@ -54,6 +55,7 @@ burstEl.append(burstLabel, burstTrack);
 const slowEl = document.createElement('div');
 css(slowEl, { position: 'fixed', top: '88px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
 const slowLabel = document.createElement('span');
+css(slowLabel, { display: 'inline-block', width: 'calc(13ch + 26px)' });
 const slowTrack = document.createElement('div');
 css(slowTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
 const slowFill = document.createElement('div');
@@ -117,7 +119,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   const bstate = !has ? 'off' : `${name}${active ? 'a' : ready ? 'r' : 'c'}${pct}`;
   set('burst', bstate, () => {
     burstEl.style.display = has ? 'flex' : 'none';
-    burstLabel.textContent = ready && !active ? `${name} [V]` : name;
+    burstLabel.textContent = name;
     burstFill.style.width = `${pct}%`;
     burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#9a8ab8';
     burstEl.style.textShadow = active ? '0 0 10px #ffb020' : ready ? '0 0 8px #30b8ff' : 'none';
