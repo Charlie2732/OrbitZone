@@ -1567,7 +1567,7 @@ export class Renderer {
     for (const b of game.bullets) {
       if (!b.alive || n + 4 > MAX_PARTICLES || s + b.guns.length > STREAKS) continue;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
-      const length = Math.min(sprite && !isRaptor ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
+      const length = Math.min(sprite && !isRaptor ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * (sprite && b.pierce ? 1.5 : 1) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
       const width = 0.3 * TUNING.modelScale;
       let gi = 0;
       const sepDir = this.gunSepDir(b.y, b.guns[0].y - b.guns[1].y, b.guns[0].out - b.guns[1].out); // vilken kanon som ligger högst i bilden just nu
@@ -1588,7 +1588,7 @@ export class Renderer {
         sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
         if (sprite) { sc[s * 3] = 1; sc[s * 3 + 1] = 1; sc[s * 3 + 2] = 1; } else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
         s++;
-        if (sprite) continue; // bilden har sin egen glöd: ingen extra spets eller glöd ovanpå
+        if (sprite && !b.pierce) continue; // bilden har sin egen glöd (V/pierce får en blå glöd i spetsen så de syns): ingen extra spets eller glöd ovanpå
         n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, ...(b.pierce ? [0.5, 1.3, 3.2] : [1.5, 0.6, 0.1]) as [number, number, number]); // varm glöd runt spetsen
         n = this.puff(n, m, col, e, hx, y, hz, 0.34 * TUNING.modelScale, ...(b.pierce ? [3.4, 4.3, 5.0] : [4.4, 4.0, 3.2]) as [number, number, number]); // het vit spets
       }
