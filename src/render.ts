@@ -33,6 +33,7 @@ import { JetFlames } from './jetflame';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
+const PHANTOM_ASPECT = 206 / 1024; // Phantoms skottbild (public/vfx/phantom_skott.png): höjd i förhållande till längd, behålls exakt
 const STREAKS = 256; // högst så många spårljusstreck samtidigt (128 skott x 2 kanoner)
 
 const BODY_CAPACITY = 40000;
@@ -246,6 +247,8 @@ export class Renderer {
   /** Grönt ljus (jägarens laddning, stråle och explosion). Täcker bakgrunden i stället för att adderas, annars blir det gult mot solnedgången. */
   private greens: THREE.InstancedMesh;
   private streaks: THREE.InstancedMesh; // dina skott som spårljusstreck
+  private tracerTex!: THREE.Texture; private phantomTex!: THREE.Texture; // de vanliga strimmorna och Phantoms egen skottbild
+  private phantomOk = false; // true när bilden har laddats (annars, till exempel om filen saknas, används de vanliga skotten)
   private greenCount = 0;
   /** Jägarmodellen (bana 2). Riktning, lutning och rullning delar fälten ovan: slagen blandas aldrig på en bana. */
   private hunters: THREE.InstancedMesh | null = null;
@@ -342,8 +345,11 @@ export class Renderer {
       map: (this.debris.material as THREE.MeshBasicMaterial).map, transparent: true, depthWrite: false, fog: false,
     }), MAX_PARTICLES);
     this.greens.renderOrder = 1;
+    this.tracerTex = makeTracerTexture();
+    this.phantomTex = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_skott.png', () => { this.phantomOk = true; }, undefined, () => { this.phantomOk = false; });
+    this.phantomTex.colorSpace = THREE.SRGBColorSpace;
     this.streaks = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
-      map: makeTracerTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+      map: this.tracerTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }), STREAKS);
     this.updateLook();
     this.writeTrack();
@@ -1550,10 +1556,13 @@ export class Renderer {
     const sm = this.streaks.instanceMatrix.array as Float32Array, sc = this.streaks.instanceColor!.array as Float32Array;
     const view = [-e[8], -e[9], -e[10]]; // kamerans blickriktning
     let s = 0;
+    const sprite = this.shipModel === 'klinga' && this.phantomOk; // Phantom: skottet ritas som den egna bilden, exakt som den är (additiv blandning, svart = osynligt)
+    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? this.phantomTex : this.tracerTex;
+    if (smat.map !== want) { smat.map = want; smat.needsUpdate = true; }
     for (const b of game.bullets) {
       if (!b.alive || n + 4 > MAX_PARTICLES || s + b.guns.length > STREAKS) continue;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
-      const length = Math.min(3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
+      const length = Math.min(sprite ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
       const width = 0.3 * TUNING.modelScale;
       let gi = 0;
       const sepDir = this.gunSepDir(b.y, b.guns[0].y - b.guns[1].y, b.guns[0].out - b.guns[1].out); // vilken kanon som ligger högst i bilden just nu
@@ -1567,11 +1576,13 @@ export class Renderer {
         const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
         const hx = r * sn, hz = r * cs, o = s * 16;
         sm[o] = dx * len; sm[o + 1] = dy * len; sm[o + 2] = dz * len; sm[o + 3] = 0;
-        sm[o + 4] = sx * width; sm[o + 5] = sy * width; sm[o + 6] = sz * width; sm[o + 7] = 0;
+        const wd = sprite ? len * PHANTOM_ASPECT : width; // bildens proportioner (ungefär 5:1) behålls
+        sm[o + 4] = sx * wd; sm[o + 5] = sy * wd; sm[o + 6] = sz * wd; sm[o + 7] = 0;
         sm[o + 8] = view[0]; sm[o + 9] = view[1]; sm[o + 10] = view[2]; sm[o + 11] = 0;
         sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
-        if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
+        if (sprite) { sc[s * 3] = 1; sc[s * 3 + 1] = 1; sc[s * 3 + 2] = 1; } else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
         s++;
+        if (sprite) continue; // bilden har sin egen glöd: ingen extra spets eller glöd ovanpå
         n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, ...(b.pierce ? [0.5, 1.3, 3.2] : [1.5, 0.6, 0.1]) as [number, number, number]); // varm glöd runt spetsen
         n = this.puff(n, m, col, e, hx, y, hz, 0.34 * TUNING.modelScale, ...(b.pierce ? [3.4, 4.3, 5.0] : [4.4, 4.0, 3.2]) as [number, number, number]); // het vit spets
       }
