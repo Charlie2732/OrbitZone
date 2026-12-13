@@ -24,8 +24,8 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
-uniform float uTime, uSpeed, uSeed, uCore, uPower, uBlue;
-uniform vec3 uTail, uRoot, uMid;
+uniform float uTime, uSpeed, uSeed, uCore, uPower, uBlue, uDia, uAB;
+uniform vec3 uTail, uRoot, uMid, uCoreCol;
 varying float vT, vFacing, vAngle;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -43,11 +43,11 @@ void main() {
   vec3 midC = mix(uMid, vec3(0.2, 0.55, 1.0), uBlue), rootC = mix(uRoot, vec3(0.8, 0.92, 1.0), uBlue);
   vec3 colour = mix(midC, uTail, smoothstep(0.3, 0.62, t));
   colour = mix(rootC, colour, smoothstep(0.04, 0.3, t));
-  colour = mix(colour, vec3(1.0, 0.96, 0.8), uCore * (1.0 - smoothstep(0.05, 0.4, t)));
+  colour = mix(colour, uCoreCol, uCore * (1.0 - smoothstep(0.05, mix(0.4, 0.3, uAB), t)));
 
   // ringarna bakom en efterbrännare: syns i fart och bleknar bakåt
-  float diamond = pow(max(0.0, cos((t * 4.2 - 0.12) * 6.28318)), 10.0) * (1.0 - t) * uSpeed * uCore;
-  colour += vec3(1.0, 0.85, 0.7) * diamond * 2.4;
+  float diamond = pow(max(0.0, cos((t * 4.2 - 0.12) * 6.28318)), 10.0) * (1.0 - t) * mix(uSpeed, 0.4 + 0.6 * uSpeed, uAB) * uCore; // efterbrännaren visar ringarna även på lågt gasläge
+  colour += vec3(1.0, 0.9, 0.78) * diamond * uDia;
 
   float soft = pow(clamp(vFacing, 0.0001, 1.0), mix(2.2, 1.3, uCore));                  // mjuka kanter, tät mitt
   float alpha = soft * (1.0 - smoothstep(0.55, 1.0, t)) * gas;
@@ -86,8 +86,10 @@ export class JetFlames {
    * `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på klinga.glb). `opts.y` = utblåsens höjd över mitten som andel av
    * längden (0 = i mitten), `opts.blue` = blå låga i stället för orange/rosa, `opts.size` = lågans tjocklek i förhållande till standard (1).
    */
-  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number } = {}) {
-    if (opts.blue) {
+  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number; afterburner?: boolean } = {}) {
+    if (opts.afterburner) { // Raptor: kort blåvit kärna vid motorn, orangegul låga utåt
+      this.fixedHue = 38; this.root.set(0.72, 0.88, 1.0); this.mid.set(1.0, 0.52, 0.07); this.glowCol.set(0.55, 0.72, 1.0);
+    } else if (opts.blue) {
       this.fixedHue = 215; this.root.set(0.75, 0.93, 1.0); this.mid.set(0.12, 0.5, 1.0); this.glowCol.set(0.25, 0.6, 1.0);
     }
     const tube = new THREE.CylinderGeometry(1, 1, 1, 24, 48, true);
@@ -99,6 +101,8 @@ export class JetFlames {
           vertexShader: VERT, fragmentShader: FRAG, ...additive,
           uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core }, uPower: { value: 1 }, uBlue: { value: 0 }, uTail: { value: this.tail }, uRoot: { value: this.root }, uMid: { value: this.mid } },
         });
+        mat.uniforms.uCoreCol = { value: opts.afterburner ? new THREE.Color(0.8, 0.93, 1.0) : new THREE.Color(1.0, 0.96, 0.8) };
+        mat.uniforms.uDia = { value: opts.afterburner ? 1.5 : 2.4 }; mat.uniforms.uAB = { value: opts.afterburner ? 1 : 0 };
         this.add(new THREE.Mesh(tube, mat), -0.498, side);
         this.flames.push({ mat, len, rad });
       }
@@ -128,7 +132,7 @@ export class JetFlames {
     const kick = Math.max(0, thrust - s); // extra långt just när gasen slås på
     this.tail.setHSL((this.fixedHue ?? TUNING.flameHue) / 360, 1, 0.5);
     const power = TUNING.flamePower * (1 + 0.35 * s + 0.5 * kick);
-    const flicker = 1 + 0.02 * Math.sin(time * 47) + 0.015 * Math.sin(time * 83) + s * 0.03 * Math.sin(time * 29); // stadigare låga
+    const flicker = 1 + 0.02 * Math.sin(time * 47) + 0.015 * Math.sin(time * 83) + s * 0.03 * Math.sin(time * 29) + (this.opts.afterburner ? 0.03 * Math.sin(time * 61) : 0); // stadigare låga (efterbrännaren flimrar lite mer)
     const blue = this.fixedHue === null ? 0.75 * s : 0; // Raptor har redan blå låga
     for (const f of this.flames) {
       f.mat.uniforms.uTime.value = time;

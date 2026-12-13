@@ -165,6 +165,8 @@ export class Bullet {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
   /** Raptors pierce: skottet går igenom fienderna (en träff var) och gör mer skada. */
   pierce = false;
+  /** Skadan per träff (1 för Phantom; Raptor skjuter oftare med mindre skada per skott). */
+  dmg = 1;
   hits: Enemy[] = [];
   /** Bara utseendet: skottet ritas från båda sidospjuten. Förskjutning i vinkel, höjd och ut mot kameran. */
   guns = [{ theta: 0, y: 0, out: 0 }, { theta: 0, y: 0, out: 0 }];
@@ -877,7 +879,7 @@ export class Game {
       if (input.fire && ship.fireCooldown <= 0 && ship.turning <= 0) {
         this.spawnBullet();
         hooks.shot();
-        ship.fireCooldown += 1 / (TUNING.fireRate * (this.burst && this.burstT > 0 ? TUNING.burstMul : 1));
+        ship.fireCooldown += 1 / (TUNING.fireRate * (this.burst && this.burstT > 0 ? TUNING.burstMul : 1) * (this.raptor ? TUNING.raptorFireMul : 1));
         if (ship.fireCooldown < 0) ship.fireCooldown = 0;
       } else if (!input.fire && ship.fireCooldown < 0) {
         ship.fireCooldown = 0;
@@ -1591,6 +1593,7 @@ export class Game {
     b.velY = vy + (s.dodgeLeft > 0 ? 0 : s.velY) * TUNING.bulletInherit; // skotten följer en del av skeppets rörelse upp eller ner, så raden ser ut att komma från planet
     b.life = TUNING.bulletLife;
     b.pierce = this.pierce && this.burstT > 0; b.hits.length = 0;
+    b.dmg = this.raptor ? 1 / TUNING.raptorFireMul : 1; // Raptor: tätare skott, mindre skada var
     // träffen räknas som förut i mitten (samma skada), men det syns ett skott ur vardera spjutspetsen
     gunTips(this.shipDef, s.facing, s.pitch, s.roll).forEach((tip, i) => {
       const at = onTrack(tip);
@@ -1613,7 +1616,7 @@ export class Game {
       if (!eye && (dx / (sh.rx + BULLET_R)) ** 2 + (dy / (sh.ry + BULLET_R)) ** 2 >= 1) continue;
       b.alive = false;
       if (!eye) hooks.hit?.(b.theta, b.y, 'boss'); // ögat har egna gnistor
-      this.damageBoss((eye ? EYE_DAMAGE : 1) * (b.pierce ? TUNING.pierceDamage : 1), eye, hooks);
+      this.damageBoss((eye ? EYE_DAMAGE : 1) * (b.pierce ? TUNING.pierceDamage : 1) * b.dmg, eye, hooks);
     }
   }
 
@@ -1643,7 +1646,7 @@ export class Game {
         if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
           if (b.pierce) b.hits.push(e); else b.alive = false; // pierce: skottet lever vidare genom fienden
           hooks.hit?.(b.theta, b.y, e.kind);
-          if ((e.kind === 'halvmane' || e.kind === 'dronare') && (e.hp -= b.pierce ? TUNING.pierceDamage : 1) > 0) { e.hitFlash = 0.25; if (b.pierce) continue; break; } // halvmånen tål två träffar, drönaren fyra
+          if ((e.kind === 'halvmane' || e.kind === 'dronare') && (e.hp -= (b.pierce ? TUNING.pierceDamage : 1) * b.dmg) > 1e-6) { e.hitFlash = 0.25; if (b.pierce) continue; break; } // halvmånen tål två träffar, drönaren fyra
           this.killEnemy(e, hooks);
           if (b.pierce) continue;
           break;

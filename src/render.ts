@@ -34,6 +34,7 @@ import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } f
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
 const PHANTOM_ASPECT = 206 / 1024; // Phantoms skottbild (public/vfx/phantom_skott.png): höjd i förhållande till längd, behålls exakt
+const RAPTOR_ASPECT = 64 / 512; // Raptors skottbild (public/vfx/raptor_skott.png): 8:1
 const STREAKS = 256; // högst så många spårljusstreck samtidigt (128 skott x 2 kanoner)
 
 const BODY_CAPACITY = 40000;
@@ -248,6 +249,7 @@ export class Renderer {
   private greens: THREE.InstancedMesh;
   private streaks: THREE.InstancedMesh; // dina skott som spårljusstreck
   private tracerTex!: THREE.Texture; private phantomTex!: THREE.Texture; // de vanliga strimmorna och Phantoms egen skottbild
+  private raptorTex!: THREE.Texture; private raptorOk = false; // Raptors skottbild
   private phantomOk = false; // true när bilden har laddats (annars, till exempel om filen saknas, används de vanliga skotten)
   private greenCount = 0;
   /** Jägarmodellen (bana 2). Riktning, lutning och rullning delar fälten ovan: slagen blandas aldrig på en bana. */
@@ -348,6 +350,8 @@ export class Renderer {
     this.tracerTex = makeTracerTexture();
     this.phantomTex = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_skott.png', () => { this.phantomOk = true; }, undefined, () => { this.phantomOk = false; });
     this.phantomTex.colorSpace = THREE.SRGBColorSpace;
+    this.raptorTex = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/raptor_skott.png', () => { this.raptorOk = true; }, undefined, () => { this.raptorOk = false; });
+    this.raptorTex.colorSpace = THREE.SRGBColorSpace;
     this.streaks = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
       map: this.tracerTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }), STREAKS);
@@ -571,7 +575,7 @@ export class Renderer {
       else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
       hideLines(g); // före motorlågorna, som är genomskinliga
       this.shipMesh = g;
-      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize });
+      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, afterburner: this.shipModel === 'jakt' });
       g.add(this.jets.group);
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
@@ -1556,13 +1560,14 @@ export class Renderer {
     const sm = this.streaks.instanceMatrix.array as Float32Array, sc = this.streaks.instanceColor!.array as Float32Array;
     const view = [-e[8], -e[9], -e[10]]; // kamerans blickriktning
     let s = 0;
-    const sprite = this.shipModel === 'klinga' && this.phantomOk; // Phantom: skottet ritas som den egna bilden, exakt som den är (additiv blandning, svart = osynligt)
-    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? this.phantomTex : this.tracerTex;
+    const isRaptor = this.shipModel === 'jakt';
+    const sprite = isRaptor ? this.raptorOk : this.shipModel === 'klinga' && this.phantomOk; // Phantom: skottet ritas som den egna bilden, exakt som den är (additiv blandning, svart = osynligt)
+    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? (isRaptor ? this.raptorTex : this.phantomTex) : this.tracerTex;
     if (smat.map !== want) { smat.map = want; smat.needsUpdate = true; }
     for (const b of game.bullets) {
       if (!b.alive || n + 4 > MAX_PARTICLES || s + b.guns.length > STREAKS) continue;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
-      const length = Math.min(sprite ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
+      const length = Math.min(sprite && !isRaptor ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
       const width = 0.3 * TUNING.modelScale;
       let gi = 0;
       const sepDir = this.gunSepDir(b.y, b.guns[0].y - b.guns[1].y, b.guns[0].out - b.guns[1].out); // vilken kanon som ligger högst i bilden just nu
@@ -1577,7 +1582,7 @@ export class Renderer {
         const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
         const hx = r * sn, hz = r * cs, o = s * 16;
         sm[o] = dx * len; sm[o + 1] = dy * len; sm[o + 2] = dz * len; sm[o + 3] = 0;
-        const wd = sprite ? len * PHANTOM_ASPECT : width; // bildens proportioner (ungefär 5:1) behålls
+        const wd = sprite ? len * (isRaptor ? RAPTOR_ASPECT : PHANTOM_ASPECT) : width; // bildens proportioner (ungefär 5:1) behålls
         sm[o + 4] = sx * wd; sm[o + 5] = sy * wd; sm[o + 6] = sz * wd; sm[o + 7] = 0;
         sm[o + 8] = view[0]; sm[o + 9] = view[1]; sm[o + 10] = view[2]; sm[o + 11] = 0;
         sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
