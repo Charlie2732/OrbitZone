@@ -1375,7 +1375,7 @@ export class Renderer {
     this.shipLight.intensity = ship.alive ? 2 : 0;
     localToWorld(ship.theta, ship.y, 1, 0, 3, 4.5, this.tmp); // 3 enheter ovanför och 4,5 framför skeppet, mot kameran
     this.fillLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
-    this.fillLight.intensity = ship.alive && ship.arrive <= 0 ? TUNING.shipFill : 0;
+    this.fillLight.intensity = ship.alive ? TUNING.shipFill : 0; // på hela tiden, även under inflygningen, så skrovet ser lika ljust ut
     this.boomLight.intensity *= Math.exp(-9 * dt);
 
     // glow
