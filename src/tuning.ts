@@ -56,6 +56,10 @@ export interface Tuning {
   hunterAttack: number; // farten in mot spelaren när den anfaller
   hunterFlee: number; // farten när den flyr efter skottet
   hunterEvery: number; // sekunder mellan en jägares spjutskott
+  hunterLead: number; // jägaren siktar framför dig (gånger fasens värde; 0 = siktar dit du är)
+  hunterDodge: number; // jägaren väjer för dina skott (gånger fasens chans; 0 = väjer aldrig)
+  hunterSalvo: number; // högsta antal spjut i en salva (1 = ett skott, som förut)
+  hunterSalvoGap: number; // sekunder mellan spjuten i en salva
   hunterBeamSpeed: number; // spjutskottets fart (enheter/s)
   moonDistance: number; // halvmånen (bana 3): minsta avstånd i sidled till spelaren (enheter)
   moonBulletSpeed: number; // halvmånens skottfart (enheter/s)
@@ -232,6 +236,10 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'shockCooldown', group: 'Skepp 2', label: 'Chockvåg: cooldown (s)', min: 1, max: 30, step: 0.5, value: 10 },
   { key: 'moonHp', group: 'Halvmåne (bana 3)', label: 'Träffar de tål', min: 1, max: 10, step: 1, value: 3 },
   { key: 'moonBulletSpeed', group: 'Halvmåne (bana 3)', label: 'Skottfart (enh/s)', min: 2, max: 60, step: 0.5, value: 6.5 },
+  { key: 'hunterLead', group: 'Jägare (bana 2)', label: 'Siktar framför dig (x)', min: 0, max: 1.5, step: 0.1, value: 1 },
+  { key: 'hunterDodge', group: 'Jägare (bana 2)', label: 'Väjer för skott (x)', min: 0, max: 2, step: 0.1, value: 1 },
+  { key: 'hunterSalvo', group: 'Jägare (bana 2)', label: 'Salva: högst antal spjut', min: 1, max: 5, step: 1, value: 3 },
+  { key: 'hunterSalvoGap', group: 'Jägare (bana 2)', label: 'Salva: tid mellan spjut (s)', min: 0.15, max: 1, step: 0.05, value: 0.4 },
   { key: 'hunterBeamSpeed', group: 'Jägare (bana 2)', label: 'Strålens fart (enh/s)', min: 30, max: 150, step: 5, value: 75 },
   { key: 'citySkyGlow', group: 'Grafik', label: 'Himlens glöd bana 1', min: 0, max: 1.5, step: 0.05, value: 0.7 },
   { key: 'cityMajorLines', group: 'Grafik', label: 'Starka strecken på bana 1', min: 0, max: 1, step: 0.05, value: 0.5 },

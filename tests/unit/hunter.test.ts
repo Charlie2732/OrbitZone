@@ -12,14 +12,14 @@ describe('jägaren', () => {
   it('finns bara på bana 2', () => {
     const g = new Game(11, true);
     expect(g.enemies.some((e) => e.alive && e.kind === 'jagare')).toBe(false);
-    g.startLevel(2);
+    g.startLevel(2); g.stageTime = 30; // fas 2 i manuset: jägaren är med
     const alive = g.enemies.filter((e) => e.alive);
     expect(alive.length).toBe(4);
     expect(alive.every((e) => e.kind === 'jagare')).toBe(true);
   });
   it('laddar en sekund framför spelaren och skjuter sedan rakt fram mot den', () => {
     const g = new Game(1, true);
-    g.startLevel(2);
+    g.startLevel(2); g.stageTime = 30; // fas 2 i manuset: jägaren är med
     const e = g.enemies[0];
     e.waiting = false; e.theta = 18 / RADIUS; e.y = g.ship.y; e.dir = -1; e.fireTimer = 0;
     g.update(1 / 120, none, hooks);
@@ -35,7 +35,7 @@ describe('jägaren', () => {
   });
   it('flyr ifrån spelaren efter skottet', () => {
     const g = new Game(1, true);
-    g.startLevel(2);
+    g.startLevel(2); g.stageTime = 30; // fas 2 i manuset: jägaren är med
     const e = g.enemies[0];
     e.waiting = false; e.theta = 22 / RADIUS; e.y = g.ship.y; e.dir = -1; e.fireTimer = 0;
     for (let i = 0; i < 1.1 * 120; i++) g.update(1 / 120, none, hooks);
@@ -46,7 +46,7 @@ describe('jägaren', () => {
   });
   it('vänder och anfaller igen och igen när du jagar den', () => {
     const g = new Game(1, true);
-    g.startLevel(2);
+    g.startLevel(2); g.stageTime = 30; // fas 2 i manuset: jägaren är med
     const e = g.enemies[0];
     e.waiting = false; e.theta = 22 / RADIUS; e.y = g.ship.y; e.dir = -1; e.fireTimer = 0;
     for (let i = 0; i < 20 * 120; i++) {
@@ -57,13 +57,13 @@ describe('jägaren', () => {
   });
   it('kommer in och anfaller av sig själv', () => {
     const g = new Game(1, true);
-    g.startLevel(2);
+    g.startLevel(2); g.stageTime = 30; // fas 2 i manuset: jägaren är med
     for (let i = 0; i < 20 * 120; i++) g.update(1 / 120, none, hooks);
     expect(log).toContain('spjut');
   });
   it("en i taget anfaller, resten väntar utom bild; stannar du kvar sticker den och nästa kommer", () => {
     const g = new Game(11, true);
-    g.startLevel(2);
+    g.startLevel(2); g.stageTime = 30; // fas 2 i manuset: jägaren är med
     let visits = 0, before = 0; // samma jägare kan lottas igen, så besöken räknas, inte vilka som kom
     let max = 0;
     for (let i = 0; i < 30 * 120; i++) {

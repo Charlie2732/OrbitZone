@@ -90,6 +90,35 @@ const fleetHeight = (from: number, to: number, travel: number): number => {
   return from + (to - from) * t * t * (3 - 2 * t);
 };
 
+/** Krigsskeppens formationer på bana 2. Alla är FLEET_SIZE skepp som flyger mot dig och byter höjd en gång. */
+export type FleetPattern = 'svang' | 'v' | 'dubbel' | 'kors' | 'trappa';
+/**
+ * Bana 2:s manus: fas efter fas, i takt med tiden (sekunder sedan banan började, bara medan du lever och bossen inte är här). Varje fas bestämmer
+ * vilka formationer som kommer, hur tätt, hur fort och hur många jägare som får vara ute samtidigt. Sista fasen gäller tills bossen kommer
+ * (den kommer som förut när kristallmätaren är full).
+ */
+export interface Stage2Phase { from: number; patterns: FleetPattern[]; pauseMul: number; speedMul: number; hunters: number; lead: number; dodge: number; salvo: number }
+export const STAGE2: Stage2Phase[] = [
+  { from: 0, patterns: ['svang'], pauseMul: 1, speedMul: 1, hunters: 0, lead: 0, dodge: 0, salvo: 1 }, // uppvärmning: bara krigsskepp
+  { from: 30, patterns: ['svang', 'v'], pauseMul: 1, speedMul: 1, hunters: 1, lead: 0.6, dodge: 0, salvo: 1 }, // jägaren kommer in: siktar lite framför dig
+  { from: 60, patterns: ['v', 'dubbel', 'trappa'], pauseMul: 0.85, speedMul: 1.1, hunters: 1, lead: 1, dodge: 0.25, salvo: 1 }, // siktar rätt och väjer ibland
+  { from: 90, patterns: ['dubbel', 'kors', 'trappa', 'v'], pauseMul: 0.75, speedMul: 1.15, hunters: 2, lead: 1, dodge: 0.4, salvo: 2 }, // två spjut i en salva
+  { from: 120, patterns: ['kors', 'dubbel', 'trappa', 'v'], pauseMul: 0.6, speedMul: 1.25, hunters: 2, lead: 1, dodge: 0.5, salvo: 3 }, // högsta trycket: tre spjut
+];
+export const stage2Phase = (t: number): Stage2Phase => { let p = STAGE2[0]; for (const q of STAGE2) if (t >= q.from) p = q; return p; };
+
+/** Skeppets plats i formationen: hur långt efter ledaren (flugen sträcka) och förskjutning i höjd vid start och vid målet. */
+export function fleetLayout(pattern: FleetPattern, i: number, base: { fromY: number; toY: number }): { travel: number; fromOff: number; toOff: number } {
+  const S = FLEET_SPACING;
+  switch (pattern) {
+    case 'v': { const k = (i + 1) >> 1, side = i % 2 === 1 ? 1 : -1, off = i === 0 ? 0 : side * k * 1.5; return { travel: -k * S * 1.3, fromOff: off, toOff: off }; } // pil: ledaren först, de andra i V bakom
+    case 'dubbel': { const off = i < 3 ? 2.2 : -2.2; return { travel: i < 3 ? -i * S : -(i - 3) * S - S * 1.5, fromOff: off, toOff: off }; } // två led, ett högt och ett lågt
+    case 'kors': return { travel: -i * S, fromOff: i % 2 === 1 ? 2 * (base.toY - base.fromY) : 0, toOff: 0 }; // varannat kommer uppifrån, varannat nerifrån, och de korsar
+    case 'trappa': { const off = (i - 2) * 1.6; return { travel: -i * S, fromOff: off, toOff: off }; } // en sned rad: alla på olika höjd
+    default: return { travel: -i * S, fromOff: 0, toOff: 0 };
+  }
+}
+
 export class Ship {
   theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
   facing: 1 | -1 = 1;
@@ -145,6 +174,8 @@ export class Enemy {
   flee = 0;
   /** Jägaren: väntar utom bild på sin tur, respektive har skjutit under det här besöket. */
   waiting = false; fired = false;
+  /** Jägaren: spjut kvar i salvan, och sekunder till nästa. */
+  volley = 0; volleyT = 0;
   /** Krigsskeppet: flugen sträcka, höjden det kommer in på och höjden det svänger till. */
   travel = 0; fromY = 0; toY = 0;
   /** Halvmånen (bana 3): träffar kvar och blänk efter en träff (s). */
@@ -314,6 +345,7 @@ export class Game {
     this.level = level;
     this.state = 'play'; this.lives = LIVES; this.fills = 0; this.triple = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
+    this.stageTime = 0; this.fleetCount = 0; // bana 2:s manus börjar om
     for (const c of this.crystals) c.alive = false;
     this.reset();
   }
@@ -899,7 +931,10 @@ export class Game {
     }
 
     this.assignGuards();
-    if (this.level === 2 && ship.alive) { this.sendHunter(dt); this.sendFleet(dt); }
+    if (this.level === 2 && ship.alive) {
+      if (this.introHold <= 0 && !this.boss.active) this.stageTime += dt;
+      this.sendHunter(dt); this.sendFleet(dt);
+    }
     if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
@@ -1026,13 +1061,16 @@ export class Game {
   }
 
   private hunterPause = 0;
+  /** Bana 2: sekunder sedan banan började (styr manuset STAGE2). Kan sättas för test (?fas=). */
+  stageTime = 0;
+  private fleetCount = 0;
 
   /** En jägare i taget anfaller; efter första kristallrundan får en andra ibland vara med. De andra väntar utom bild. */
   private sendHunter(dt: number): void {
     this.hunterPause -= dt;
     if (this.hunterPause > 0) return;
     const busy = this.enemies.filter((e) => e.alive && e.kind === 'jagare' && !e.waiting).length;
-    const slots = this.fills >= 1 ? 2 : 1;
+    const slots = stage2Phase(this.stageTime).hunters; // manuset: jägaren kommer först i fas 2, och fler senare
     const waiting = this.enemies.filter((e) => e.alive && e.waiting);
     if (busy >= slots || !waiting.length) return;
     this.launchHunter(waiting[Math.floor(Math.random() * waiting.length)]);
@@ -1042,7 +1080,7 @@ export class Game {
   /** Jägaren lämnar väntläget och kommer in framifrån. */
   private launchHunter(e: Enemy): void {
     const ship = this.ship;
-    e.waiting = false; e.fired = false; e.charge = 0; e.flee = 0; e.fireTimer = 0; e.flipTimer = 0;
+    e.waiting = false; e.fired = false; e.charge = 0; e.flee = 0; e.fireTimer = 0; e.flipTimer = 0; e.volley = 0; e.dodgeTime = 0;
     e.theta = wrapAngle(ship.theta + (ship.facing * HUNTER_ENTER) / RADIUS);
     e.y = Math.min(Y_MAX, Math.max(Y_MIN, ship.y + (e.orbit > 0 ? 3 : -3)));
     e.dir = ship.facing === 1 ? -1 : 1;
@@ -1168,19 +1206,41 @@ export class Game {
     let wantTheta = e.dir * 5, wantY = 0; // enheter/s
     let attack = false;
     e.flipTimer -= dt; e.fireTimer -= dt;
-    if (!ship.alive) e.charge = 0;
+    // Bana 2:s manus gör jägaren smartare fas för fas: siktar framför dig, väjer för dina skott och skjuter salvor. Andra banor: som förut.
+    const sm = this.level === 2 ? stage2Phase(this.stageTime) : null;
+    const lead = sm ? sm.lead * TUNING.hunterLead : 0;
+    const dodgeChance = sm ? Math.min(1, sm.dodge * TUNING.hunterDodge) : 0;
+    const salvo = sm ? Math.max(1, Math.min(sm.salvo, Math.round(TUNING.hunterSalvo))) : 1;
+    /** Höjden den siktar på: din höjd nu, eller (med sikte framför) där du är när spjutet kommer fram. */
+    const aimY = (wait: number): number => Math.min(Y_MAX, Math.max(Y_MIN, ship.y + ship.velY * lead * (wait + gap / TUNING.hunterBeamSpeed)));
+    const shoot = (): void => {
+      this.spawnEnemyBullet('spjut', wrapAngle(e.theta + (e.dir * hunterNose()) / RADIUS), e.y, e.dir * TUNING.hunterBeamSpeed, 0, 70 / TUNING.hunterBeamSpeed);
+      hooks.enemyShot('spjut');
+    };
+    const finish = (): void => {
+      e.fired = true;
+      e.flee = HUNTER_FLEE;
+      e.dir = toShip === 1 ? -1 : 1; // vänder en gång och sticker rakt iväg
+      e.fireTimer = TUNING.hunterEvery;
+    };
+    if (!ship.alive) { e.charge = 0; e.volley = 0; }
     else if (e.charge > 0) {
       e.charge -= dt;
       wantTheta = chase < 5 && gap > 12 ? e.dir * TUNING.hunterAttack : 0; // jagar du den stannar den, så att ni inte krockar
-      wantY = e.charge > HUNTER_CHARGE * 0.5 ? (ship.y - e.y) * 3 : 0; // höjden låses halvvägs, så att det går att väja
+      wantY = e.charge > HUNTER_CHARGE * 0.5 ? (aimY(e.charge) - e.y) * 3 : 0; // höjden låses halvvägs, så att det går att väja
       if (e.charge <= 0) {
         e.charge = 0;
-        this.spawnEnemyBullet('spjut', wrapAngle(e.theta + (e.dir * hunterNose()) / RADIUS), e.y, e.dir * TUNING.hunterBeamSpeed, 0, 70 / TUNING.hunterBeamSpeed);
-        hooks.enemyShot('spjut');
-        e.fired = true;
-        e.flee = HUNTER_FLEE;
-        e.dir = toShip === 1 ? -1 : 1; // vänder en gång och sticker rakt iväg
-        e.fireTimer = TUNING.hunterEvery;
+        shoot();
+        if (salvo > 1) { e.volley = salvo - 1; e.volleyT = TUNING.hunterSalvoGap; } else finish();
+      }
+    } else if (e.volley > 0) { // resten av salvan: den står kvar och följer din höjd mellan spjuten
+      e.volleyT -= dt;
+      wantTheta = chase < 5 && gap > 12 ? e.dir * TUNING.hunterAttack : 0;
+      wantY = (aimY(e.volleyT) - e.y) * 3;
+      if (e.volleyT <= 0) {
+        shoot();
+        e.volleyT = TUNING.hunterSalvoGap;
+        if (--e.volley <= 0) finish();
       }
     } else if (!e.fired) { // kommer in
       if (e.dir !== toShip && e.flipTimer <= 0) { e.dir = toShip; e.flipTimer = 1.5; }
@@ -1203,8 +1263,12 @@ export class Game {
       e.dir = toShip;
       hooks.enemyCharge?.(e);
     }
+    if (e.charge > 0 || e.volley > 0) e.dodgeTime = 0; // siktar den, gäller siktet och inte väjningen
+    else if (dodgeChance > 0) this.dodge(e, dt, dodgeChance); // väjer inte medan den siktar, och inte mitt i en salva
     e.velTheta = approach(e.velTheta, wantTheta / RADIUS, 4, dt);
-    e.velY = approach(e.velY, wantY, 4, dt);
+    e.velY = e.dodgeTime > 0
+      ? approach(e.velY, e.dodgeDir * DODGE_SPEED * Math.sin(Math.PI * (1 - e.dodgeTime / DODGE_TIME)), 8, dt) // samma mjuka väjning som de andra fienderna
+      : approach(e.velY, wantY, 4, dt);
     e.theta = wrapAngle(e.theta + e.velTheta * dt);
     e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
     e.facing = e.dir;
@@ -1353,30 +1417,35 @@ export class Game {
     if (this.noFleet || this.targetEnemies <= 0 || this.enemies.some((e) => e.alive && e.kind === 'krigsskepp')) return;
     this.fleetPause -= dt;
     if (this.fleetPause > 0) return;
-    this.fleetPause = TUNING.fleetEvery;
+    const phase = stage2Phase(this.stageTime);
+    this.fleetPause = TUNING.fleetEvery * phase.pauseMul;
+    const pattern = phase.patterns[this.fleetCount++ % phase.patterns.length];
     const ship = this.ship;
     const dir: 1 | -1 = ship.facing === 1 ? -1 : 1; // mot dig
     const toY = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y)); // din höjd när de dyker upp: byt höjd och de går förbi
     const fromY = toY + FLEET_DROP < Y_MAX - 0.5 ? toY + FLEET_DROP : toY - FLEET_DROP;
+    const lo = Y_MIN + 0.5, hi = Y_MAX - 0.5;
     let i = 0;
     for (const e of this.enemies) {
       if (e.alive) continue;
+      const lay = fleetLayout(pattern, i, { fromY, toY });
       e.kind = 'krigsskepp';
       e.alive = true; e.waiting = false; e.charge = 0; e.guard = null; e.dodgeTime = 0;
       e.dir = e.facing = dir;
-      e.fromY = fromY; e.toY = toY;
-      e.travel = -i * FLEET_SPACING; // de följer efter varandra längs exakt samma bana
-      e.theta = wrapAngle(ship.theta + (ship.facing * (FLEET_SPAWN + i * FLEET_SPACING)) / RADIUS);
+      e.fromY = Math.min(hi, Math.max(lo, fromY + lay.fromOff)); e.toY = Math.min(hi, Math.max(lo, toY + lay.toOff));
+      e.travel = lay.travel; // i grundformationen följer de efter varandra längs exakt samma bana
+      e.theta = wrapAngle(ship.theta + (ship.facing * (FLEET_SPAWN - lay.travel)) / RADIUS);
       e.y = fromY;
-      e.velTheta = (dir * TUNING.fleetSpeed) / RADIUS; e.velY = 0;
+      e.velTheta = (dir * TUNING.fleetSpeed * phase.speedMul) / RADIUS; e.velY = 0;
       if (++i >= FLEET_SIZE) break;
     }
   }
 
   private updateWarship(e: Enemy, dt: number): void {
-    const step = TUNING.fleetSpeed * dt;
+    const speed = TUNING.fleetSpeed * stage2Phase(this.stageTime).speedMul;
+    const step = speed * dt;
     e.travel += step;
-    e.velTheta = (e.dir * TUNING.fleetSpeed) / RADIUS;
+    e.velTheta = (e.dir * speed) / RADIUS;
     e.theta = wrapAngle(e.theta + (e.dir * step) / RADIUS);
     const y = fleetHeight(e.fromY, e.toY, e.travel);
     e.velY = (y - e.y) / dt;
@@ -1404,10 +1473,10 @@ export class Game {
    * Fienden ser ett av dina skott komma mot sig och kan väja upp eller ner, bort från skottets höjd.
    * Den väjer bara med en viss chans och måste vila efteråt, så det går att träffa den med bra sikte och flera skott.
    */
-  private dodge(e: Enemy, dt: number): void {
+  private dodge(e: Enemy, dt: number, chance = TUNING.enemyDodge): void {
     if (e.dodgeTime > 0) e.dodgeTime -= dt;
     if (e.dodgeRest > 0) { e.dodgeRest -= dt; return; }
-    if (TUNING.enemyDodge <= 0 || e.dodgeTime > 0) return;
+    if (chance <= 0 || e.dodgeTime > 0) return;
     const hit = (ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * TUNING.modelScale;
     for (const b of this.bullets) {
       if (!b.alive) continue;
@@ -1417,7 +1486,7 @@ export class Game {
       const dy = e.y - b.y;
       if (Math.abs(dy) > hit + 0.6) continue; // skottet skulle ändå missa
       e.dodgeRest = 1.2;
-      if (Math.random() >= TUNING.enemyDodge) return;
+      if (Math.random() >= chance) return;
       e.dodgeDir = dy > 0 || (dy === 0 && e.y < (Y_MIN + Y_MAX) / 2) ? 1 : -1;
       if (e.y > Y_MAX - 2) e.dodgeDir = -1; else if (e.y < Y_MIN + 2) e.dodgeDir = 1; // väjer aldrig ut i taket eller ner i husen
       e.dodgeTime = DODGE_TIME;
