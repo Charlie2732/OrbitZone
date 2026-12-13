@@ -122,7 +122,7 @@ export class Particles {
     const flicker = 0.85 + Math.random() * 0.3;
     for (let k = 0; k < tips.length; k++) {
       const tip = tips[k];
-      const lift = (k === 0 ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale; // samma lodräta avstånd som skotten
+      const lift = tips.length < 2 ? 0 : (k === 0 ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale; // samma lodräta avstånd som skotten
       const at = onTrack(tip), r = RADIUS + at.out;
       for (let i = 0; i < 4; i++) {
         const f = i / 3; // 0 = vid mynningen, 1 = flammans spets

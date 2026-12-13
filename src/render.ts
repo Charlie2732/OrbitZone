@@ -1566,10 +1566,11 @@ export class Renderer {
       const width = 0.3 * TUNING.modelScale;
       let gi = 0;
       const sepDir = this.gunSepDir(b.y, b.guns[0].y - b.guns[1].y, b.guns[0].out - b.guns[1].out); // vilken kanon som ligger högst i bilden just nu
-      for (const gun of b.guns) {
+      const single = this.shipModel === 'klinga'; // Phantom: ett skott ur nosen i stället för ett ur vardera spjutspets (träffen räknas redan i mitten, så skadan är densamma)
+      for (const gun of single ? b.guns.slice(0, 1).map(() => ({ theta: 0, y: 0, out: 0 })) : b.guns) {
         const first = gi++ === 0;
         const len = first ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
-        const th = b.theta + gun.theta, y = b.y + gun.y + (first ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale, r = RADIUS + gun.out; // litet lodrätt avstånd, bara i bilden: mitt i bild ligger kanonerna annars exakt bakom varandra
+        const th = b.theta + gun.theta, y = b.y + gun.y + (single ? 0 : (first ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale), r = RADIUS + gun.out; // litet lodrätt avstånd, bara i bilden: mitt i bild ligger kanonerna annars exakt bakom varandra
         const sn = Math.sin(th), cs = Math.cos(th);
         const dx = (vt / speed) * cs, dy = b.velY / speed, dz = -(vt / speed) * sn; // flygriktningen i världen
         let sx = dy * view[2] - dz * view[1], sy = dz * view[0] - dx * view[2], sz = dx * view[1] - dy * view[0]; // sidled: vinkelrätt mot flygriktning och blick

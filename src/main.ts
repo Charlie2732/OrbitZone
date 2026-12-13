@@ -19,8 +19,8 @@ import type { ShipModelId } from './shipmodel';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
-import { getShip } from './ships';
-import { RADIUS, angleDiff } from './world';
+import { getShip, nose } from './ships';
+import { RADIUS, angleDiff, modelUnit } from './world';
 import { TUNING } from './tuning';
 
 const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bildhastighet
@@ -99,7 +99,8 @@ const hooks: Hooks = {
     const s = game.ship;
     const now = performance.now(), first = now - lastShotAt > 300; // första skottet i en serie får en större blixt
     lastShotAt = now;
-    const tips = gunTips(ship, s.facing, s.pitch, s.roll);
+    const nz = nose(ship, TUNING.shipScale); // Phantom skjuter ett skott ur nosen: blixten sitter där, som skottet startar
+    const tips = game.burst ? [{ along: s.facing * nz.dx * modelUnit(), up: (nz.dx * Math.sin(s.pitch) + nz.dy * Math.cos(s.pitch)) * modelUnit(), out: 0 }] : gunTips(ship, s.facing, s.pitch, s.roll);
     const sep = renderer.gunSepDir(s.y, (tips[0]?.up ?? 0) - (tips[1]?.up ?? 0), (tips[0]?.out ?? 0) - (tips[1]?.out ?? 0));
     particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep);
   },
