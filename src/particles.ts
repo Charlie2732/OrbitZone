@@ -3,7 +3,7 @@
 import { TUNING } from './tuning';
 import { RADIUS, localToWorld, modelUnit, toWorld } from './world';
 import type { VoxelModel } from './voxels';
-import { onTrack, type GunTip } from './guns';
+import { GUN_SEPARATION, onTrack, type GunTip } from './guns';
 
 export const MAX_PARTICLES = 6000;
 const DRAG = 1.2;
@@ -116,17 +116,19 @@ export class Particles {
   /**
    * Mynningsflamma: en mycket kort rosa låga vid varje spjutspets (nästan vit i roten), som följer med skeppet.
    */
-  emitMuzzle(tips: GunTip[], theta: number, y: number, facing: number, velTheta: number, quality: number, boost = 1): void {
+  emitMuzzle(tips: GunTip[], theta: number, y: number, facing: number, velTheta: number, quality: number, boost = 1, sepDir: 1 | -1 = 1): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
     const along = velTheta * RADIUS;
     const flicker = 0.85 + Math.random() * 0.3;
-    for (const tip of tips) {
+    for (let k = 0; k < tips.length; k++) {
+      const tip = tips[k];
+      const lift = (k === 0 ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale; // samma lodräta avstånd som skotten
       const at = onTrack(tip), r = RADIUS + at.out;
       for (let i = 0; i < 4; i++) {
         const f = i / 3; // 0 = vid mynningen, 1 = flammans spets
         const th = theta + at.angle + (facing * i * 0.7 * flicker * modelUnit()) / RADIUS;
         this.emit(
-          r * Math.sin(th), y + tip.up, r * Math.cos(th), Math.cos(th) * along, 0, -Math.sin(th) * along,
+          r * Math.sin(th), y + tip.up + lift, r * Math.cos(th), Math.cos(th) * along, 0, -Math.sin(th) * along,
           (3.4 - f * 0.6) * Math.sqrt(boost), (2.4 - f * 1.4) * Math.sqrt(boost), (1.2 - f * 0.9) * Math.sqrt(boost), // vitgul vid mynningen, orange i spetsen (som skotten)
           0.06, (0.9 - f * 0.5) * flicker * boost,
         );

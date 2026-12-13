@@ -32,6 +32,7 @@ import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOff
 import { JetFlames } from './jetflame';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
+import { GUN_SEPARATION } from './guns';
 const STREAKS = 256; // högst så många spårljusstreck samtidigt (128 skott x 2 kanoner)
 
 const BODY_CAPACITY = 40000;
@@ -443,6 +444,15 @@ export class Renderer {
   /** En kort röd blixt i skärmkanten (när du dör). Ren CSS-animation, ingen kostnad per bildruta. */
   flashEdge(): void {
     this.edgeFlashEl.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
+  }
+
+  /**
+   * Vilken av de två kanonerna (1 = den första) som syns högst i bilden. Dels lutningen (höjdskillnad), dels perspektivet:
+   * kameran står i banans mitthöjd, så över den ser man den närmaste kanonen högre och under den lägre. Det extra avståndet
+   * läggs åt samma håll, så det hjälper både högt och lågt i bilden.
+   */
+  gunSepDir(y: number, upDiff: number, outDiff: number): 1 | -1 {
+    return upDiff + (outDiff * (y - this.camY)) / Math.max(1, this.camDist) >= 0 ? 1 : -1;
   }
 
   private recoil = 0; // skeppet nuddas bakåt av varje skott (bara i bilden)
@@ -1540,9 +1550,11 @@ export class Renderer {
       const length = Math.min(3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
       const width = 0.3 * TUNING.modelScale;
       let gi = 0;
+      const sepDir = this.gunSepDir(b.y, b.guns[0].y - b.guns[1].y, b.guns[0].out - b.guns[1].out); // vilken kanon som ligger högst i bilden just nu
       for (const gun of b.guns) {
-        const len = gi++ === 0 ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
-        const th = b.theta + gun.theta, y = b.y + gun.y, r = RADIUS + gun.out;
+        const first = gi++ === 0;
+        const len = first ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
+        const th = b.theta + gun.theta, y = b.y + gun.y + (first ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale, r = RADIUS + gun.out; // litet lodrätt avstånd, bara i bilden: mitt i bild ligger kanonerna annars exakt bakom varandra
         const sn = Math.sin(th), cs = Math.cos(th);
         const dx = (vt / speed) * cs, dy = b.velY / speed, dz = -(vt / speed) * sn; // flygriktningen i världen
         let sx = dy * view[2] - dz * view[1], sy = dz * view[0] - dx * view[2], sz = dx * view[1] - dy * view[0]; // sidled: vinkelrätt mot flygriktning och blick

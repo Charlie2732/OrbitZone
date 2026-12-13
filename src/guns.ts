@@ -15,6 +15,9 @@ export interface GunTip { along: number; up: number; out: number }
  * Var spetsarna är just nu, i världsenheter från planets plats: längs banan, uppåt och ut mot kameran.
  * Följer planets riktning, lutning och krängning (även varvet i väjningen).
  */
+/** Det lodräta avståndet (bara i bilden) mellan de två kanonernas skott och mynningsblixtar, så att de inte ligger exakt bakom varandra mitt i bild. */
+export const GUN_SEPARATION = 0.2;
+
 export function gunTips(def: ShipDef, facing: 1 | -1, pitch: number, roll: number): GunTip[] {
   const length = def.length * modelUnit() * TUNING.shipScale, centre = def.centre * modelUnit();
   const cp = Math.cos(facing * pitch), sp = Math.sin(facing * pitch), cr = Math.cos(roll), sr = Math.sin(roll);

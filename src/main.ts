@@ -98,7 +98,9 @@ const hooks: Hooks = {
     const s = game.ship;
     const now = performance.now(), first = now - lastShotAt > 300; // första skottet i en serie får en större blixt
     lastShotAt = now;
-    particles.emitMuzzle(gunTips(ship, s.facing, s.pitch, s.roll), s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1);
+    const tips = gunTips(ship, s.facing, s.pitch, s.roll);
+    const sep = renderer.gunSepDir(s.y, (tips[0]?.up ?? 0) - (tips[1]?.up ?? 0), (tips[0]?.out ?? 0) - (tips[1]?.out ?? 0));
+    particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep);
   },
   enemyShot(kind) { playEnemyShot(kind); },
   hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },
