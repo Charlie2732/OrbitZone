@@ -1557,7 +1557,7 @@ export class Game {
     // Nosen lutar med skeppet, så mynningen gör det också; skottet själv flyger rakt.
     b.y = s.y + (m.dx * Math.sin(s.pitch) + m.dy * Math.cos(s.pitch)) * modelUnit();
     b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
-    b.velY = vy;
+    b.velY = vy + (s.dodgeLeft > 0 ? 0 : s.velY) * TUNING.bulletInherit; // skotten följer en del av skeppets rörelse upp eller ner, så raden ser ut att komma från planet
     b.life = TUNING.bulletLife;
     b.pierce = this.pierce && this.burstT > 0; b.hits.length = 0;
     // träffen räknas som förut i mitten (samma skada), men det syns ett skott ur vardera spjutspetsen
