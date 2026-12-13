@@ -107,6 +107,7 @@ export interface Tuning {
   citySkyGlow: number; // bana 1: styrkan på himlens rosa/lila glöd vid horisonten (1 = som i första versionen)
   cityMajorLines: number; // bana 1: styrkan på de tjocka, starka lodräta strecken (var sjätte), 1 = som förut
   stormStrength: number; // sandstormens täthet på bana 2 (0 = ingen storm)
+  stormPush: number; // sandstormens vindbyar: högsta fart (enheter/s) som byarna knuffar planet upp och ner (0 = inga byar)
   stormEvery: number; // sekunder från en sandstorm till nästa
   fleetSpeed: number; // krigsskeppens fart (enheter/s)
   fleetEvery: number; // sekunder från att en formation lämnat till nästa
@@ -245,6 +246,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'cityMajorLines', group: 'Grafik', label: 'Starka strecken på bana 1', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'desertLines', group: 'Grafik', label: 'Strecken i öknen', min: 0.1, max: 1, step: 0.05, value: 0.45 },
   { key: 'stormStrength', group: 'Sandstorm', label: 'Täthet (0 = av)', min: 0, max: 1.2, step: 0.05, value: 0.45 },
+  { key: 'stormPush', group: 'Sandstorm', label: 'Vindbyar: knuff (enh/s, 0 = av)', min: 0, max: 12, step: 0.5, value: 5 },
   { key: 'stormEvery', group: 'Sandstorm', label: 'Kommer var (s)', min: 20, max: 120, step: 5, value: 40 },
   { key: 'fleetSpeed', group: 'Krigsskepp (bana 2)', label: 'Fart (enh/s)', min: 6, max: 35, step: 1, value: 19 },
   { key: 'fleetEvery', group: 'Krigsskepp (bana 2)', label: 'Paus mellan formationer (s)', min: 3, max: 60, step: 1, value: 12 },

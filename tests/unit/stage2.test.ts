@@ -72,3 +72,34 @@ describe('jägaren blir smartare med fasen', () => {
     expect(spjut(120).shots).toBe(1);
   });
 });
+
+describe('sandstormens vindbyar och sköldskytten', () => {
+  const skold = (g: Game) => g.enemies.filter((e) => e.alive && e.kind === 'skold');
+  it('skytten kommer först i fas 3, och två i sista fasen', () => {
+    const g0 = new Game(1, true); g0.startLevel(2); g0.stageTime = 30;
+    for (let i = 0; i < 30 * 120; i++) g0.update(1 / 120, none, hooks);
+    expect(skold(g0).length).toBe(0);
+    const g1 = new Game(1, true); g1.startLevel(2); g1.stageTime = 60;
+    for (let i = 0; i < 20 * 120; i++) g1.update(1 / 120, none, hooks);
+    expect(skold(g1).length).toBe(1);
+    const g2 = new Game(1, true); g2.startLevel(2); g2.stageTime = 120;
+    for (let i = 0; i < 40 * 120; i++) g2.update(1 / 120, none, hooks);
+    expect(skold(g2).length).toBe(2);
+  });
+  it('vindbyarna knuffar planet upp och ner men aldrig ur banan, och går att stänga av', () => {
+    const run = (push: number): number[] => {
+      TUNING.stormPush = push;
+      const g = new Game(1, true); g.startLevel(2); g.forceStorm = true; g.ship.arrive = 0;
+      const ys: number[] = [];
+      for (let i = 0; i < 20 * 120; i++) { g.update(1 / 120, none, hooks); ys.push(g.ship.y); }
+      return ys;
+    };
+    const on = run(5), off = run(0);
+    expect(Math.max(...on) - Math.min(...on)).toBeGreaterThan(0.5);
+    expect(Math.max(...off) - Math.min(...off)).toBe(0);
+  });
+  it('utanför bana 2 finns ingen storm', () => {
+    const g = new Game(1, true); g.forceStorm = true;
+    expect(g.storm).toBe(0);
+  });
+});

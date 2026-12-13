@@ -2,6 +2,7 @@
 // Ingen rendering här. Händelser (skott, död) skickas ut via Hooks så main.ts kan lägga på effekter.
 import { TUNING } from './tuning';
 import { gunTips, onTrack } from './guns';
+import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose } from './ships';
@@ -97,13 +98,13 @@ export type FleetPattern = 'svang' | 'v' | 'dubbel' | 'kors' | 'trappa';
  * vilka formationer som kommer, hur tätt, hur fort och hur många jägare som får vara ute samtidigt. Sista fasen gäller tills bossen kommer
  * (den kommer som förut när kristallmätaren är full).
  */
-export interface Stage2Phase { from: number; patterns: FleetPattern[]; pauseMul: number; speedMul: number; hunters: number; lead: number; dodge: number; salvo: number }
+export interface Stage2Phase { from: number; patterns: FleetPattern[]; pauseMul: number; speedMul: number; hunters: number; lead: number; dodge: number; salvo: number; shooters: number }
 export const STAGE2: Stage2Phase[] = [
-  { from: 0, patterns: ['svang'], pauseMul: 1, speedMul: 1, hunters: 0, lead: 0, dodge: 0, salvo: 1 }, // uppvärmning: bara krigsskepp
-  { from: 30, patterns: ['svang', 'v'], pauseMul: 1, speedMul: 1, hunters: 1, lead: 0.6, dodge: 0, salvo: 1 }, // jägaren kommer in: siktar lite framför dig
-  { from: 60, patterns: ['v', 'dubbel', 'trappa'], pauseMul: 0.85, speedMul: 1.1, hunters: 1, lead: 1, dodge: 0.25, salvo: 1 }, // siktar rätt och väjer ibland
-  { from: 90, patterns: ['dubbel', 'kors', 'trappa', 'v'], pauseMul: 0.75, speedMul: 1.15, hunters: 2, lead: 1, dodge: 0.4, salvo: 2 }, // två spjut i en salva
-  { from: 120, patterns: ['kors', 'dubbel', 'trappa', 'v'], pauseMul: 0.6, speedMul: 1.25, hunters: 2, lead: 1, dodge: 0.5, salvo: 3 }, // högsta trycket: tre spjut
+  { from: 0, patterns: ['svang'], pauseMul: 1, speedMul: 1, hunters: 0, lead: 0, dodge: 0, salvo: 1, shooters: 0 }, // uppvärmning: bara krigsskepp
+  { from: 30, patterns: ['svang', 'v'], pauseMul: 1, speedMul: 1, hunters: 1, lead: 0.6, dodge: 0, salvo: 1, shooters: 0 }, // jägaren kommer in: siktar lite framför dig
+  { from: 60, patterns: ['v', 'dubbel', 'trappa'], pauseMul: 0.85, speedMul: 1.1, hunters: 1, lead: 1, dodge: 0.25, salvo: 1, shooters: 1 }, // en sköldskytt från bana 1 håller sig nära och skjuter, // siktar rätt och väjer ibland
+  { from: 90, patterns: ['dubbel', 'kors', 'trappa', 'v'], pauseMul: 0.75, speedMul: 1.15, hunters: 2, lead: 1, dodge: 0.4, salvo: 2, shooters: 1 }, // två spjut i en salva
+  { from: 120, patterns: ['kors', 'dubbel', 'trappa', 'v'], pauseMul: 0.6, speedMul: 1.25, hunters: 2, lead: 1, dodge: 0.5, salvo: 3, shooters: 2 }, // högsta trycket: tre spjut
 ];
 export const stage2Phase = (t: number): Stage2Phase => { let p = STAGE2[0]; for (const q of STAGE2) if (t >= q.from) p = q; return p; };
 
@@ -421,6 +422,7 @@ export class Game {
     if (e.kind === 'krigsskepp') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa formation
     if (this.boss.active) return; // under bosskampen kommer inga nya fiender
     if (!byBomb) this.dropCrystal(e); // bomben är en räddning, inte ett sätt att fylla mätaren
+    if (this.level === 2 && e.kind === 'skold') return; // bana 2: skytten kommer tillbaka enligt manuset, inte direkt
     if (this.level === 4 && e.kind !== 'jagare') return; // bana 4: nya kommer med nästa våg (jägaren väntar på sin tur)
     // Håll antalet uppe: en ny fiende dyker upp någonstans en bit från spelaren, på slumpmässig sida.
     this.placeEnemy(e, this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 2.2));
@@ -884,6 +886,7 @@ export class Game {
     if (this.skepp2) this.runRail(dt, input, hooks); // skepp 2: Shift/LT laddar railgun (ingen roll, ingen slow motion)
     if (input.bomb) { input.bomb = false; if (this.raptor) this.useMissiles(hooks); else this.useBomb(hooks); } // bomben: chockvåg på Phantom, målsökande robotar på Raptor
     this.time += dt;
+    this.stormT = this.level === 2 ? this.stormT + dt : 0; // samma klocka som sandstormens utseende (render.ts): 0 utanför bana 2
     if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
     const ship = this.ship;
     if (ship.alive && ship.shield > 0) ship.shield -= dt;
@@ -933,7 +936,7 @@ export class Game {
     this.assignGuards();
     if (this.level === 2 && ship.alive) {
       if (this.introHold <= 0 && !this.boss.active) this.stageTime += dt;
-      this.sendHunter(dt); this.sendFleet(dt);
+      this.sendHunter(dt); this.sendFleet(dt); this.sendShooter(dt); this.applyWind(dt);
     }
     if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
@@ -1061,6 +1064,38 @@ export class Game {
   }
 
   private hunterPause = 0;
+  /** Sandstormens klocka (sekunder på bana 2) och ?storm (ligger på hela tiden, för test). */
+  private stormT = 0;
+  forceStorm = false;
+  /** 0–1: stormens styrka just nu. Samma kurva som den som ritas. */
+  get storm(): number { return this.level !== 2 ? 0 : this.forceStorm ? 1 : stormAmount(this.stormT, TUNING.stormEvery); }
+
+  /** Vindbyar i stormen: skiftande knuffar upp och ner på planet, aldrig ner i marken eller upp i taket. Styrka och riktning växlar. */
+  private applyWind(dt: number): void {
+    const s = this.storm, ship = this.ship;
+    if (s <= 0 || TUNING.stormPush <= 0 || ship.arrive > 0) return;
+    const gust = Math.sin(this.stormT * 1.1) * Math.sin(this.stormT * 0.43 + 1.7); // -1..1, växlar håll
+    let dy = s * TUNING.stormPush * gust * dt;
+    if (dy < 0 && ship.y + dy < Y_MIN + 1.5) dy = 0;
+    if (dy > 0 && ship.y + dy > Y_MAX - 1) dy = 0;
+    ship.y += dy;
+  }
+
+  /** Bana 2:s manus: sköldskytten från bana 1 kommer in i fasen och håller sig nära dig och skjuter. Skjuts den ner kommer nästa efter en paus. */
+  private shooterPause = 0;
+  private sendShooter(dt: number): void {
+    const want = stage2Phase(this.stageTime).shooters;
+    if (this.boss.active || this.targetEnemies <= 0 || this.enemies.filter((e) => e.alive && e.kind === 'skold').length >= want) return;
+    this.shooterPause -= dt;
+    if (this.shooterPause > 0) return;
+    const e = this.enemies.find((x) => !x.alive);
+    if (!e) return;
+    this.shooterPause = 5 + Math.random() * 4;
+    e.kind = 'skold'; e.hitFlash = 0; e.dodgeTime = 0;
+    this.placeEnemy(e, this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 0.5)); // en bit bort, ur bild
+    e.role = Math.random() < 0.5 ? 0 : 1; // ovanför eller under dig, aldrig bakom
+  }
+
   /** Bana 2: sekunder sedan banan började (styr manuset STAGE2). Kan sättas för test (?fas=). */
   stageTime = 0;
   private fleetCount = 0;
