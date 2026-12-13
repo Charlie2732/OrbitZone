@@ -3,9 +3,13 @@
 // Byter man skepp i menyn tonas det gamla ut medan det nya tonas in (och glider in från sidan). Skeppets namn står under det.
 
 /** Bilderna och namnfärgen per skepp (valbara i startmenyn). */
-const PLANES: Record<string, { still: string; flame?: string; glow: string }> = {
-  klinga: { still: 'plan-start.webp', flame: 'plan-start-eld.webp', glow: '#c05cff' },
-  jakt: { still: 'plan-start-jakt.png', flame: 'plan-start-jakt-eld.png', glow: '#4aa8ff' }, // Raptor (x09): bilden uppifrån och en blå eld bakom utblåsen
+/**
+ * scale/dy: planets visade storlek och sänkning (procent av bildens höjd), så att båda planen får ungefär lika stor yta och inget går upp över rubriken.
+ * Raptors bild är hög (planet sett uppifrån), Phantoms är bred, därför olika faktorer.
+ */
+const PLANES: Record<string, { still: string; flame?: string; glow: string; scale: number; dy: number }> = {
+  klinga: { still: 'plan-start.webp', flame: 'plan-start-eld.webp', glow: '#c05cff', scale: 0.7, dy: 0 },
+  jakt: { still: 'plan-start-jakt.png', flame: 'plan-start-jakt-eld.png', glow: '#4aa8ff', scale: 0.65, dy: 8 }, // Raptor (x09): bilden uppifrån och en blå eld bakom utblåsen
 };
 const SWITCH_MS = 420;
 
@@ -19,12 +23,15 @@ export function makeTitlePlane(width: number, first = 'klinga', names: Record<st
   for (const [id, p] of Object.entries(PLANES)) {
     const layer = document.createElement('div');
     Object.assign(layer.style, { position: 'absolute', inset: '0', opacity: id === first ? '1' : '0' });
+    const inner = document.createElement('div'); // skalan ligger här, så att övertoningen vid skeppsbyte (som styr lagrets egen transform) inte skriver över den
+    Object.assign(inner.style, { position: 'absolute', inset: '0', transform: `translateY(${p.dy}%) scale(${p.scale})` });
+    layer.appendChild(inner);
     const images = [p.still, p.flame].filter((n): n is string => !!n).map((name) => {
       const img = new Image();
       img.src = import.meta.env.BASE_URL + name;
       img.alt = '';
       Object.assign(img.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
-      layer.appendChild(img);
+      inner.appendChild(img);
       return img;
     });
     images[1]?.animate([{ opacity: 1 }, { opacity: 0.55 }, { opacity: 0.9 }, { opacity: 0.65 }, { opacity: 1 }], { duration: 260, iterations: Infinity });
