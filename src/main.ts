@@ -48,6 +48,7 @@ function goToLevel(level: number): void {
 }
 if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCount = 0; // ?flotta: bara krigsskeppen, för test
 if (new URLSearchParams(window.location.search).has('jagare')) { TUNING.hunterCount = 1; game.noFleet = true; } // ?bana=2&jagare: en enda jägare, för test
+if (new URLSearchParams(window.location.search).has('robot')) { game.homingMissiles = true; if (params.level === 1) for (const e of game.enemies) e.kind = 'skold'; } // ?robot: bara sköldfiender, och de skjuter sökande robotar, för test
 if (new URLSearchParams(window.location.search).has('slow')) game.alwaysSlow = true; // ?slow: slow motion vid varje väjning, för test
 if (params.level === 2) goToLevel(2);
 if (params.level === 3) goToLevel(3); // ?bana=3: isvärlden, för test

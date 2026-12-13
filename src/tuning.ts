@@ -92,6 +92,7 @@ export interface Tuning {
   pierceDamage: number; // Raptor: skadan per träff under det (gånger), och skotten går igenom fienderna
   missileBlast: number; // Raptor: explosionens radie runt en träff (enheter); allt inom den dör
   missileSpeed: number; // Raptor: robotarnas toppfart (enheter/s)
+  enemyMissileTurn: number; // fiendens sökande robotar: hur snabbt de svänger mot dig (rad/s)
   missileTurn: number; // Raptor: hur snabbt robotarna svänger mot sitt mål (rad/s)
   missileLife: number; // Raptor: så länge en robot flyger (s)
   railCount: number; // skepp 2: antal railgunskott när banan börjar (som bomberna)
@@ -118,6 +119,7 @@ export interface Tuning {
   slowEvery: number; // sekunder innan slow motion kan slå till igen
   slowLast: number; // "i sista ögonblicket": skottet ska ha högst så här många sekunder kvar när du väjer
   shipScale: number; // extra storlek på ditt skepp (1 = som fienderna), större på smala skärmar
+  shipBaseRoll: number; // grundlutning på alla skepp mot kameran runt längdaxeln (grader), så att man ser ovansidan och vingarna
   shipLift: number; // hur mycket skeppets egna färger lyfts så att detaljerna syns mot mörkret
   modelScale: number; // storlek på skepp, fiender, skott och fragment (1 = standard)
 }
@@ -220,6 +222,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'pierceDamage', group: 'Raptor', label: 'Pierce: skada (x)', min: 1, max: 6, step: 1, value: 2 },
   { key: 'missileBlast', group: 'Raptor', label: 'Robotar: explosionens radie', min: 0, max: 15, step: 0.5, value: 5 },
   { key: 'missileSpeed', group: 'Raptor', label: 'Robotar: fart', min: 10, max: 60, step: 1, value: 30 },
+  { key: 'enemyMissileTurn', group: 'Fiende', label: 'Fiendens robotar: styrning', min: 0.5, max: 8, step: 0.1, value: 2.2 },
   { key: 'missileTurn', group: 'Raptor', label: 'Robotar: styrning', min: 1, max: 12, step: 0.5, value: 5 },
   { key: 'missileLife', group: 'Raptor', label: 'Robotar: flygtid (s)', min: 1, max: 6, step: 0.5, value: 3 },
   { key: 'railCount', group: 'Skepp 2', label: 'Railgun: antal', min: 0, max: 9, step: 1, value: 2 },
@@ -249,6 +252,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'slowEvery', group: 'Slow motion', label: 'Igen efter (s)', min: 0, max: 60, step: 1, value: 20 },
   { key: 'slowLast', group: 'Slow motion', label: 'Sista ögonblicket (s)', min: 0.1, max: 0.8, step: 0.05, value: 0.3 },
   { key: 'shipScale', group: 'Kamera', label: 'Storlek ditt skepp', min: 0.6, max: 4, step: 0.05, value: 1.1 },
+  { key: 'shipBaseRoll', group: 'Kamera', label: 'Skeppets lutning mot kameran (°)', min: -45, max: 70, step: 1, value: 20 },
   { key: 'shipLift', group: 'Grafik', label: 'Skeppets ljushet', min: 0, max: 1.5, step: 0.05, value: 0.6 },
   { key: 'modelScale', group: 'Kamera', label: 'Storlek skepp/fiender', min: 0.4, max: 3, step: 0.05, value: 1.2 },
 ];

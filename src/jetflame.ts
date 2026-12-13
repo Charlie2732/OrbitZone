@@ -84,9 +84,9 @@ export class JetFlames {
 
   /**
    * `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på klinga.glb). `opts.y` = utblåsens höjd över mitten som andel av
-   * längden (0 = i mitten), `opts.blue` = blå låga i stället för orange/rosa.
+   * längden (0 = i mitten), `opts.blue` = blå låga i stället för orange/rosa, `opts.size` = lågans tjocklek i förhållande till standard (1).
    */
-  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean } = {}) {
+  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number } = {}) {
     if (opts.blue) {
       this.fixedHue = 215; this.root.set(0.75, 0.93, 1.0); this.mid.set(0.12, 0.5, 1.0); this.glowCol.set(0.25, 0.6, 1.0);
     }
@@ -109,7 +109,7 @@ export class JetFlames {
       });
       const mesh = new THREE.Mesh(disc, glow);
       mesh.rotation.y = -Math.PI / 2;
-      mesh.scale.setScalar(0.105 * length);
+      mesh.scale.setScalar(0.105 * length * (opts.size ?? 1));
       this.add(mesh, -0.503, side);
       this.glows.push(glow);
     }
@@ -136,7 +136,7 @@ export class JetFlames {
       f.mat.uniforms.uPower.value = power;
       f.mat.uniforms.uBlue.value = blue;
       f.mat.uniforms.uLen.value = (0.24 + 0.12 * s + 0.08 * kick) * TUNING.flameLength * f.len * flicker * this.length;
-      f.mat.uniforms.uRad.value = 0.052 * (1 - 0.2 * s) * f.rad * this.length;
+      f.mat.uniforms.uRad.value = 0.052 * (1 - 0.2 * s) * f.rad * this.length * (this.opts.size ?? 1);
     }
     for (const g of this.glows) { g.uniforms.uTime.value = time; g.uniforms.uSpeed.value = s; g.uniforms.uPower.value = power; }
   }

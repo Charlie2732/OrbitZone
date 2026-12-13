@@ -155,6 +155,8 @@ export class EnemyBullet {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false; kind: BulletKind = 'klot'; age = 0;
   /** Färgvariant (plasma: 0 = lila, 1 = cyan). */
   tint = 0;
+  /** Sökande robot: så fort den får svänga mot dig (rad/s). 0 = rakt skott. */
+  turn = 0;
 }
 export class Crystal {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
@@ -341,7 +343,7 @@ export class Game {
     this.l4Step = L4_ORDER.length - 1; this.l4Timer = 2; this.l4Busy = false; this.l4Round = -1; // bana 4:s vågor börjar om (varv 0 räknas när första vågen kommer) (med en kort paus)
     const n = this.boss.active || this.level === 3 || this.level === 4 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
     // bana 4: först tre UFO:n (skold, tvilling, fat), sedan de nya fienderna (typen spets: snabba skyttar, ritas som fiende4)
-    this.enemies.forEach((e, i) => { e.kind = this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : i > L4_HUNTER && i <= L4_HUNTER + L4_DRONES ? 'dronare' : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
+    this.enemies.forEach((e, i) => { e.kind = this.homingMissiles && this.level === 1 ? 'skold' : this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : i > L4_HUNTER && i <= L4_HUNTER + L4_DRONES ? 'dronare' : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
@@ -986,6 +988,7 @@ export class Game {
     const shot = this.timeScale < 1 ? dt * (1 - 0.5 * Math.min(1, (1 - this.timeScale) / 0.8)) : dt;
     for (const b of this.enemyBullets) {
       if (!b.alive) continue;
+      if (b.turn > 0 && this.ship.alive) this.steerMissile(b, shot);
       b.theta = wrapAngle(b.theta + b.velTheta * shot);
       b.y += b.velY * shot;
       b.life -= shot; b.age += shot;
@@ -1339,6 +1342,8 @@ export class Game {
   noFleet = false;
   /** Varje väjning ger slow motion (för test). */
   alwaysSlow = false;
+  /** Sköldfienderna skjuter sökande robotar i stället för lasrar (?robot, för test). */
+  homingMissiles = false;
   private fleetPause = 0;
 
   /** Krigsskeppen: fem i tätt led som dyker upp långt framför dig, svänger en gång mot din höjd och flyger rakt förbi. Skjuter inte. */
@@ -1422,10 +1427,27 @@ export class Game {
     return TUNING.enemyFireInterval * ENEMY_DEFS[kind].fireMul * (0.7 + Math.random() * 0.6);
   }
 
+  /**
+   * Roboten svänger mot dig, men bara så fort dess svängförmåga tillåter, och bara så länge den är på väg emot dig.
+   * Väjer du för tidigt hinner den svänga efter; väjer du sent flyger den förbi, och då tappar den målet.
+   */
+  private steerMissile(b: EnemyBullet, dt: number): void {
+    const dx = angleDiff(this.ship.theta, b.theta) * RADIUS, dy = this.ship.y - b.y;
+    const vx = b.velTheta * RADIUS, vy = b.velY;
+    if (dx * vx + dy * vy <= 0) { b.turn = 0; return; } // förbi: ser dig inte mer
+    const speed = Math.hypot(vx, vy);
+    const heading = Math.atan2(vy, vx);
+    let d = Math.atan2(dy, dx) - heading;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    const a = heading + Math.max(-b.turn * dt, Math.min(b.turn * dt, d));
+    b.velTheta = (Math.cos(a) * speed) / RADIUS;
+    b.velY = Math.sin(a) * speed;
+  }
+
   private spawnEnemyBullet(kind: BulletKind, theta: number, y: number, vx: number, vy: number, life: number): EnemyBullet | null {
     const b = this.enemyBullets.find((x) => !x.alive);
     if (!b) return null;
-    b.alive = true; b.kind = kind; b.theta = theta; b.y = y; b.tint = 0;
+    b.alive = true; b.kind = kind; b.theta = theta; b.y = y; b.tint = 0; b.turn = 0;
     b.velTheta = vx / RADIUS; b.velY = vy; b.life = life; b.age = 0;
     return b;
   }
@@ -1441,6 +1463,15 @@ export class Game {
     const sp = TUNING.enemyBulletSpeed;
     switch (e.kind) {
       case 'skold': { // laser: två snabba, röda strålar mot spelaren
+        if (this.homingMissiles) { // sökande robot: ett skott i taget, siktar rakt på dig och svänger efter
+          const speed = sp * 1.5, len = Math.hypot(dx, dy) || 1;
+          const m = this.spawnEnemyBullet('laser', e.theta, e.y, (dx / len) * speed, (dy / len) * speed, 4);
+          if (m) m.turn = TUNING.enemyMissileTurn;
+          hooks.enemyShot('laser');
+          e.burst = 0;
+          e.fireTimer = this.nextInterval(e.kind) * 1.4;
+          return;
+        }
         const speed = sp * 1.9;
         // siktar dit du är på väg: din fart under tiden skottet flyger (högst en sekund framåt)
         const t = Math.min(1, Math.hypot(dx, dy) / speed);

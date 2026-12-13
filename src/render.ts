@@ -183,15 +183,16 @@ function glowNeon(m: THREE.MeshStandardMaterial, boost: { value: number }, charg
   m.customProgramCacheKey = () => 'neon';
 }
 
-/** Spelarskeppet jakt (?skepp=3): de blå linjerna och cockpiten i texturen (de ljusblå bildpunkterna) glöder starkt, så att bloom tar dem. Skrovet är oförändrat. */
-function glowBlue(m: THREE.MeshStandardMaterial): void {
+/** Raptor (?skepp=3, modellen x09.glb): de ljusa detaljerna i texturen (ljusgrå och vita linjer och skrift mot det mörkblå skrovet) glöder, så att bloom tar dem. Skrovet är oförändrat. */
+function glowLight(m: THREE.MeshStandardMaterial): void {
   m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float blueZ = smoothstep(0.1, 0.45, emissiveColor.b - emissiveColor.r); // grått skrov ger ~0, blå linjer och cockpit ger högt
-      totalEmissiveRadiance = blueZ * (emissiveColor.b * 9.0 + 1.0) * vec3(0.2, 0.6, 1.0);`);
+      float lum = dot(emissiveColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      float lightZ = smoothstep(0.1, 0.4, lum); // mörkt skrov ger ~0, ljusa linjer och skrift ger högt
+      totalEmissiveRadiance = lightZ * (lum * 7.0 + 0.6) * vec3(0.45, 0.75, 1.0);`);
   };
-  m.customProgramCacheKey = () => 'jaktglod';
+  m.customProgramCacheKey = () => 'x09glod';
 }
 
 /** Halvmånens röda kula och röda linjer glöder (de röda bildpunkterna i texturen); aGlow styr styrkan per skepp: laddning och träffblänk. */
@@ -561,10 +562,10 @@ export class Renderer {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
       if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
-      else if (def.blue) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowBlue(m); });
+      else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
       hideLines(g); // före motorlågorna, som är genomskinliga
       this.shipMesh = g;
-      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue });
+      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize });
       g.add(this.jets.group);
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
@@ -1308,9 +1309,9 @@ export class Renderer {
         const nose = done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
         const bank = SWERVE_BANK * (way !== 0 ? 1 : 0.55) * smooth(0, 0.25, done) * (1 - smooth(0.62, 1, done)); // snabbt in, hålls, mjukt ut
         const jolt = this.landing(ship);
-        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + sway + jolt.roll + (hardTurn ? bank : Math.PI * 2 * smooth(0, 1, done)));
+        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + nose + nod + jolt.nose, ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? bank : Math.PI * 2 * smooth(0, 1, done)));
         this.jets!.update(this.time, dt, game.burstT > 0 ? 1 : shipThrust(ship)); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
-      else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll);
+      else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180);
     }
     else this.setGlow(0);
     let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0;
@@ -1533,8 +1534,9 @@ export class Renderer {
     const unit = modelUnit(), len = this.shipDef.length * TUNING.shipScale;
     const along = ship.facing * (this.shipDef.centre + 0.04 * len) * unit, up = -0.128 * len * unit;
     const s = Math.sin(ship.theta), c = Math.cos(ship.theta);
-    const r = RADIUS + up * Math.sin(ship.roll) + 0.25; // lite framför skrovet, så den inte skyms
-    const x = r * s + along * c, y = ship.y + up * Math.cos(ship.roll), z = r * c - along * s;
+    const roll = ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180;
+    const r = RADIUS + up * Math.sin(roll) + 0.25; // lite framför skrovet, så den inte skyms
+    const x = r * s + along * c, y = ship.y + up * Math.cos(roll), z = r * c - along * s;
     n = this.puff(n, m, col, e, x, y, z, 0.22 * TUNING.modelScale, 1.2 * glow, 0.05 * glow, 0.03 * glow);
     return this.puff(n, m, col, e, x, y, z, 0.09 * TUNING.modelScale, 1.6 * glow, 0.3 * glow, 0.2 * glow);
   }

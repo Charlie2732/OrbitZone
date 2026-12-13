@@ -18,7 +18,8 @@ export interface GunTip { along: number; up: number; out: number }
 /** Det lodräta avståndet (bara i bilden) mellan de två kanonernas skott och mynningsblixtar, så att de inte ligger exakt bakom varandra mitt i bild. */
 export const GUN_SEPARATION = 0.2;
 
-export function gunTips(def: ShipDef, facing: 1 | -1, pitch: number, roll: number): GunTip[] {
+export function gunTips(def: ShipDef, facing: 1 | -1, pitch: number, shipRoll: number): GunTip[] {
+  const roll = shipRoll + (TUNING.shipBaseRoll * Math.PI) / 180; // grundlutningen mot kameran: mynningarna följer med planet
   const length = def.length * modelUnit() * TUNING.shipScale, centre = def.centre * modelUnit();
   const cp = Math.cos(facing * pitch), sp = Math.sin(facing * pitch), cr = Math.cos(roll), sr = Math.sin(roll);
   return TIPS.map((t) => {

@@ -1,11 +1,11 @@
-// Ditt plan på startsidan: en stillbild tagen ur 3D-modellen (klinga.glb eller jakt.glb), som svävar mjukt.
+// Ditt plan på startsidan: en stillbild tagen ur 3D-modellen (klinga.glb eller x09.glb), som svävar mjukt.
 // Två bilder ovanpå varandra per skepp, utan och med motorlåga: lågan fladdrar genom att den övre tonas.
 // Byter man skepp i menyn tonas det gamla ut medan det nya tonas in (och glider in från sidan). Skeppets namn står under det.
 
 /** Bilderna och namnfärgen per skepp (valbara i startmenyn). */
-const PLANES: Record<string, { still: string; flame: string; glow: string }> = {
+const PLANES: Record<string, { still: string; flame?: string; glow: string }> = {
   klinga: { still: 'plan-start.webp', flame: 'plan-start-eld.webp', glow: '#c05cff' },
-  jakt: { still: 'plan-start-jakt.webp', flame: 'plan-start-jakt-eld.webp', glow: '#4aa8ff' },
+  jakt: { still: 'plan-start-jakt.png', flame: 'plan-start-jakt-eld.png', glow: '#4aa8ff' }, // Raptor (x09): bilden uppifrån och en blå eld bakom utblåsen
 };
 const SWITCH_MS = 420;
 
@@ -19,7 +19,7 @@ export function makeTitlePlane(width: number, first = 'klinga', names: Record<st
   for (const [id, p] of Object.entries(PLANES)) {
     const layer = document.createElement('div');
     Object.assign(layer.style, { position: 'absolute', inset: '0', opacity: id === first ? '1' : '0' });
-    const images = [p.still, p.flame].map((name) => {
+    const images = [p.still, p.flame].filter((n): n is string => !!n).map((name) => {
       const img = new Image();
       img.src = import.meta.env.BASE_URL + name;
       img.alt = '';
@@ -27,7 +27,7 @@ export function makeTitlePlane(width: number, first = 'klinga', names: Record<st
       layer.appendChild(img);
       return img;
     });
-    images[1].animate([{ opacity: 1 }, { opacity: 0.55 }, { opacity: 0.9 }, { opacity: 0.65 }, { opacity: 1 }], { duration: 260, iterations: Infinity });
+    images[1]?.animate([{ opacity: 1 }, { opacity: 0.55 }, { opacity: 0.9 }, { opacity: 0.65 }, { opacity: 1 }], { duration: 260, iterations: Infinity });
     layers.set(id, layer);
     el.appendChild(layer);
     if (id === first) decoded.push(...images.map((i) => i.decode())); // bara det valda skeppets bilder måste vara klara när sidan visas
