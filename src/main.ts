@@ -130,6 +130,7 @@ const hooks: Hooks = {
     particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, e.kind === 'krigsskepp' ? 1.6 : 1, green ? 'green' : e.kind !== 'krigsskepp');
     if (!byBomb) renderer.addTrauma(0.35 * w); // bomben skakar en gång, inte en gång per fiende
     renderer.addExplosionLight(e.theta, e.y, 8, green ? 0x50ff40 : undefined);
+    if (!byBomb) renderer.addBlast(e.theta, e.y, e.kind === 'krigsskepp' ? 7 : 4.5, game.level, green); // träffblixt i två lager (bomben har sin egen stora effekt)
     playExplosion();
   },
   crystal() { playPickup(); },

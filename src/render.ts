@@ -36,6 +36,13 @@ import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
 const PHANTOM_ASPECT = 206 / 1024; // Phantoms skottbild (public/vfx/phantom_skott.png): höjd i förhållande till längd, behålls exakt
 const RAPTOR_ASPECT = 64 / 512; // Raptors skottbild (public/vfx/raptor_skott.png): 8:1
+const BLASTS = 24; // högst så många träffblixtar samtidigt
+const BLAST_FLASH_LIFE = 0.22; // sekunder
+/** Träffblixtens färg per bana (1–4): neon, öken, is, lava. */
+const BLAST_TINT: number[][] = [[1.0, 0.3, 0.9], [1.0, 0.55, 0.12], [0.3, 0.7, 1.0], [1.0, 0.3, 0.06]];
+/** Färgton per bana (1–4): färgad skugga mot kanterna och ett mycket svagt skimmer över hela bilden. Neon, öken, is, lava. */
+const tintOf = (r: number, g: number, b: number, edge: number, wash: number): string => `radial-gradient(ellipse at center, rgba(${r},${g},${b},0) 45%, rgba(${r},${g},${b},${edge}) 100%), linear-gradient(rgba(${r},${g},${b},${wash}), rgba(${r},${g},${b},${wash}))`;
+const LEVEL_TINT = [tintOf(50, 0, 85, 0.6, 0.04), 'none', 'none', 'none']; // bara bana 1 har en ton (lila hörn); banorna 2–4 är orörda
 const STREAKS = 256; // högst så många spårljusstreck samtidigt (128 skott x 2 kanoner)
 
 const BODY_CAPACITY = 40000;
@@ -232,6 +239,7 @@ export class Renderer {
   private shipLift = -1;
   /** Mörka hörn som en CSS-overlay över spelytan. */
   private vignetteEl = document.createElement('div');
+  private tintEl = document.createElement('div'); // färgton per bana: ett CSS-lager (färgad kant och ett mycket svagt skimmer), kostar ingen grafikkraft
   private edgeFlashEl = document.createElement('div');
   private focusFlashEl = document.createElement('div');
   /** UFO-modellen (glb), ritad som en InstancedMesh: laddas en gång och återanvänds för alla fiender. */
@@ -252,6 +260,9 @@ export class Renderer {
   /** Grönt ljus (jägarens laddning, stråle och explosion). Täcker bakgrunden i stället för att adderas, annars blir det gult mot solnedgången. */
   private greens: THREE.InstancedMesh;
   private streaks: THREE.InstancedMesh; // dina skott som spårljusstreck
+  // Träffblixt när en fiende dör: en het, nästan vit blixt, additiv kamerariktad bild. Kort levande, delad pool.
+  private blastFlash: THREE.InstancedMesh;
+  private blasts: { x: number; y: number; z: number; age: number; size: number; r: number; g: number; b: number }[] = [];
   private tracerTex!: THREE.Texture; private phantomTex!: THREE.Texture; // de vanliga strimmorna och Phantoms egen skottbild
   private raptorTex!: THREE.Texture; private raptorOk = false; // Raptors skottbild
   private phantomOk = false; // true när bilden har laddats (annars, till exempel om filen saknas, används de vanliga skotten)
@@ -312,6 +323,8 @@ export class Renderer {
       background: 'radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.8) 100%)',
     });
     canvas.insertAdjacentElement('afterend', this.vignetteEl);
+    Object.assign(this.tintEl.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '1', background: LEVEL_TINT[0] });
+    this.vignetteEl.insertAdjacentElement('afterend', this.tintEl);
     Object.assign(this.edgeFlashEl.style, {
       position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '4', opacity: '0',
       background: 'radial-gradient(ellipse at center, rgba(255,20,10,0) 40%, rgba(255,24,12,0.8) 100%)',
@@ -361,6 +374,8 @@ export class Renderer {
     this.streaks = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
       map: this.tracerTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }), STREAKS);
+    this.blastFlash = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: makeBlastTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), BLASTS);
+    this.blastFlash.renderOrder = 3;
     this.updateLook();
     this.writeTrack();
     this.loadShip();
@@ -452,6 +467,36 @@ export class Renderer {
     localToWorld(theta, y, 1, 0, 0, 4, this.tmp);
     this.boomLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
     this.boomLight.intensity = Math.min(30, this.boomLight.intensity + power);
+  }
+
+  /** Träffblixt vid (theta,y) när en fiende dör: en het blixt, svagt färgad efter banan (level 1–4), eller grön för jägaren. */
+  addBlast(theta: number, y: number, size: number, level: number, green = false): void {
+    if (this.blasts.length >= BLASTS) this.blasts.shift();
+    localToWorld(theta, y, 1, 0, 0, 2, this.tmp);
+    const t = green ? [0.25, 1, 0.3] : BLAST_TINT[Math.min(BLAST_TINT.length, Math.max(1, level)) - 1];
+    this.blasts.push({ x: this.tmp[0], y: this.tmp[1], z: this.tmp[2], age: 0, size, r: t[0], g: t[1], b: t[2] });
+  }
+
+  /** Skriver blixtarna för den här bildrutan (kamerariktade) och tar bort de som är klara. */
+  private updateBlasts(dt: number, e: ArrayLike<number>): void {
+    const fm = this.blastFlash.instanceMatrix.array as Float32Array, fc = this.blastFlash.instanceColor!.array as Float32Array;
+    for (const b of this.blasts) b.age += dt;
+    this.blasts = this.blasts.filter((b) => b.age < BLAST_FLASH_LIFE);
+    let nf = 0;
+    const put = (m: Float32Array, c: Float32Array, i: number, b: { x: number; y: number; z: number }, s: number, r: number, g: number, bl: number): void => {
+      const o = i * 16;
+      m[o] = e[0] * s; m[o + 1] = e[1] * s; m[o + 2] = e[2] * s; m[o + 3] = 0;
+      m[o + 4] = e[4] * s; m[o + 5] = e[5] * s; m[o + 6] = e[6] * s; m[o + 7] = 0;
+      m[o + 8] = e[8]; m[o + 9] = e[9]; m[o + 10] = e[10]; m[o + 11] = 0;
+      m[o + 12] = b.x; m[o + 13] = b.y; m[o + 14] = b.z; m[o + 15] = 1;
+      c[i * 3] = r; c[i * 3 + 1] = g; c[i * 3 + 2] = bl;
+    };
+    for (const b of this.blasts) {
+      const tf = b.age / BLAST_FLASH_LIFE;
+      if (tf < 1) { const k = (1 - tf) * (1 - tf) * 3.2; put(fm, fc, nf++, b, b.size * (0.55 + 0.6 * tf), (0.65 + 0.35 * b.r) * k, (0.65 + 0.35 * b.g) * k, (0.65 + 0.35 * b.b) * k); } // het, nästan vit blixt som snabbt tonar bort
+    }
+    this.blastFlash.count = nf;
+    this.blastFlash.instanceMatrix.needsUpdate = true; this.blastFlash.instanceColor!.needsUpdate = true;
   }
 
   /** Lägger skärmskakning. 0..1, summeras och kapas vid 1. */
@@ -1228,6 +1273,7 @@ export class Renderer {
 
   /** Byter miljö: bana 1 är staden, bana 2 öknen. */
   setLevel(level: number): void {
+    this.tintEl.style.background = LEVEL_TINT[Math.min(LEVEL_TINT.length, Math.max(1, level)) - 1];
     const desert = level === 2, ice = level === 3, lava = level === 4;
     if (desert) this.showBoss2();
     if (ice) this.showUfoBoss();
@@ -1428,6 +1474,7 @@ export class Renderer {
     // Vinjetten är en CSS-overlay (kostar inget). Färgsplittringen är ett helskärmssteg som bara körs vid stora
     // explosioner, aldrig på mobil, och aldrig när kvaliteten sjunkit.
     this.focusOn(game.ship.theta, game.ship.y);
+    this.updateBlasts(dt, this.camera.matrixWorld.elements);
     const ca = this.trauma * this.trauma * TUNING.chroma * 0.03 + this.slow * 0.006;
     this.finish.enabled = !this.test.bloom && !IS_MOBILE && quality >= 0.5 && ca > 0.0004;
     this.finish.uniforms.uCA.value = ca;
@@ -1909,6 +1956,18 @@ function makeStars(): THREE.Points {
 /** Genomskinlig cylinderyta som ger banan en kropp. */
 /** Mjuk rund glöd: mitten ljus, kanten genomskinlig. Används för eld och gnistor. */
 /** Spårljusstreck: ljust i spetsen (höger) och bleknar bakåt (vänster), tunn vit kärna med orange kant. */
+/** Mjuk rund blixt, vit på svart: färgen kommer från instansen. */
+function makeBlastTexture(): THREE.Texture {
+  const S = 128;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.2, 'rgba(255,255,255,0.75)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.2)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function makeTracerTexture(): THREE.Texture {
   const W = 256, H = 32;
   const c = document.createElement('canvas');
