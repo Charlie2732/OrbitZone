@@ -24,4 +24,5 @@
 - Borrstation bana 4: Meshy AI (`public/models/borr.glb`)
 - Fiendemodell bana 4 (alien-stridsflygare): Meshy AI (`public/models/fiende4.glb`)
 - Fiendemodell bana 4 (tung alien-drönare med ring): Meshy AI (`public/models/dronare.glb`)
+- Musik startsida och skeppsval: "The Mountain" (retrowave), Pixabay (`public/musik/meny.mp3`)
 - Skeppsmodell Raptor (?skepp=3, modellen x09): källa ej angiven av användaren, ska fyllas i (`public/models/x09.glb`)

@@ -22,3 +22,13 @@ describe('skeppsinfo', () => {
     TUNING.burstMul = old;
   });
 });
+
+describe('skeppsinfo: vapen', () => {
+  it('Phantom skjuter ett skott och Raptor två med högre takt, ur spelets värden', () => {
+    const f = shipFacts();
+    expect(f.klinga.weapon).toContain('one shot');
+    expect(f.jakt.weapon).toContain('two guns');
+    expect(f.jakt.weapon).toContain(String(Number((TUNING.fireRate * TUNING.raptorFireMul).toFixed(1))));
+    expect(text(sharedFacts())).not.toContain('WEAPON');
+  });
+});

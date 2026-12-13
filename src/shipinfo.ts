@@ -6,6 +6,7 @@ import { LIVES, BOMBS, MAX_BOMBS, BOMB_BOSS, SWERVE_TIME, SWERVE_REST } from './
 export interface ShipFacts {
   name: string;
   colour: string;
+  weapon: string;
   rows: [label: string, title: string, detail: string][];
   strengths: string[];
   limits: string[];
@@ -19,24 +20,25 @@ export function sharedFacts(): [string, string][] {
     ['LIVES', String(LIVES)],
     ['BOMBS', `${BOMBS} at the start of a level, up to ${MAX_BOMBS}`],
     ['SPEED', `${num(TUNING.shipSpeedAngular)} around, ${num(TUNING.shipSpeedVertical)} up and down (units/s)`],
-    ['WEAPON', `two guns, ${num(TUNING.fireRate)} volleys/s, range ${num(TUNING.bulletSpeed * TUNING.bulletLife, 0)} units`],
     ['DODGE', `${num(SWERVE_TIME)} s untouchable, then ${num(SWERVE_REST)} s before the next`],
   ];
 }
 
 export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
-  const od = TUNING.burstMul, rate = TUNING.fireRate;
+  const od = TUNING.burstMul, rate = TUNING.fireRate, range = num(TUNING.bulletSpeed * TUNING.bulletLife, 0);
+  const rRate = rate * TUNING.raptorFireMul, rDmg = 1 / TUNING.raptorFireMul;
   return {
     klinga: {
       name: 'PHANTOM',
       colour: '#d94dff',
+      weapon: `one shot from the nose, ${num(rate)} shots/s, range ${range} units`,
       rows: [
         ['SPECIAL [V]', 'OVERDRIVE', `fire rate x${num(od)} for ${num(TUNING.burstTime)} s, recharge ${num(TUNING.burstCooldown, 0)} s`],
         ['BOMB [B]', 'SHOCK WAVE', `reaches ${num(TUNING.bombRange, 0)} units around you, destroys enemies and enemy shots inside it, takes ${num(BOMB_BOSS * 100, 0)}% of a boss's health`],
         ['DODGE [SHIFT]', '360 ROLL', 'a full roll around the length of the plane'],
       ],
       strengths: [
-        `Highest fire rate: ${num(rate * od)} volleys/s in overdrive, against ${num(rate)} normally.`,
+        `Highest fire rate: ${num(rate * od)} shots/s in overdrive, against ${num(rate)} normally.`,
         'The shock wave also wipes enemy shots, so it works as an emergency button.',
       ],
       limits: [
@@ -47,8 +49,9 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
     jakt: {
       name: 'RAPTOR',
       colour: '#3a9bff',
+      weapon: `two guns, ${num(rRate)} volleys/s, ${num(rDmg * 100, 0)}% damage per shot (same total), range ${range} units`,
       rows: [
-        ['SPECIAL [V]', 'PIERCE', `shots go through enemies, x${num(TUNING.pierceDamage, 0)} damage to half-moons, heavy drones and bosses, ${num(TUNING.pierceTime)} s, recharge ${num(TUNING.pierceCooldown, 0)} s`],
+        ['SPECIAL [V]', 'PIERCE', `longer shots go through enemies, x${num(TUNING.pierceDamage, 0)} damage to half-moons, heavy drones and bosses, ${num(TUNING.pierceTime)} s, recharge ${num(TUNING.pierceCooldown, 0)} s`],
         ['BOMB [B]', 'HOMING MISSILES', `${num(TUNING.missileCount, 0)} per volley, they pick their own targets, blast radius ${num(TUNING.missileBlast)} units, fly up to ${num(TUNING.missileLife)} s`],
         ['DODGE [SHIFT]', 'BREAK TURN', 'a hard banked turn, the nose pulls into the move'],
       ],
@@ -110,9 +113,12 @@ export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
   const two = document.createElement('div');
   Object.assign(two.style, { display: 'flex', gap: 'clamp(16px, 2vw, 32px)', marginTop: 'clamp(8px, 1.2vh, 14px)', padding: '0 4px' });
   two.append(list('STRENGTHS', f.strengths, f.colour), list('LIMITS', f.limits, f.colour));
+  const wp = document.createElement('div');
+  wp.textContent = `WEAPON: ${f.weapon}`;
+  Object.assign(wp.style, { font: `clamp(10px, 0.9vw, 12px) ${MONO}`, color: '#b9c8f5', marginTop: 'clamp(8px, 1.2vh, 14px)', padding: '0 4px' });
   const same = document.createElement('div');
   same.textContent = 'SAME ON BOTH: ' + sharedFacts().map(([k, v]) => `${k.toLowerCase()} ${v}`).join('  \u00B7  ');
   Object.assign(same.style, { font: `clamp(9px, 0.8vw, 11px) ${MONO}`, color: '#6f7fb0', marginTop: 'clamp(6px, 1vh, 10px)', padding: '0 4px' });
-  root.append(cards, two, same);
+  root.append(cards, two, wp, same);
   return root;
 }
