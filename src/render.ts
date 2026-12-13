@@ -1344,6 +1344,7 @@ export class Renderer {
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
       if (!en.alive) continue;
+      if (en.waiting && game.level === 2) continue; // bana 2: en väntande jägare står på andra sidan och ritas inte förrän den släpps in
       if (en.kind === 'dronare') { if (this.drones && dr < DRONARE_MAX) { this.droneGlow!.array[dr] = en.hitFlash * 8; this.writeDrone(dr++, en, e); } continue; } // bana 4: den tunga drönaren
       if (game.level === 4 && this.f4 && en.kind === 'spets') { if (f4 < FIENDE4_MAX) { const left = en.warnUntil - game.time; this.f4Glow!.array[f4] = left > 0 ? 1 - left / L4_WARN : en.shots > 0 ? 1 : 0; this.writeTriangle(f4++, en, e, dt, this.f4); } continue; } // bana 4: den nya fienden ersätter triangeln (typen spets); UFO:na ritas som vanligt
       if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
