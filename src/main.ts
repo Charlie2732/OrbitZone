@@ -192,7 +192,7 @@ let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
 const SLOW_TIME = 2.8;
-const PHANTOM_SLOW_TIME = 1.5; // slow motion när ett skott passerar nära medan Phantom är osynlig (s); tonar in på 0,18 s och ut på 0,8 s
+const PHANTOM_SLOW_TIME = 2.4; // slow motion när ett skott passerar nära medan Phantom är osynlig (s): hela osynlighetsförloppet syns i slow motion
 let lastShotAt = 0;
 const BOSS_SLOW_TIME = 2.4; // slow motion när bossen dör (s)
 let bossSlowLeft = 0;

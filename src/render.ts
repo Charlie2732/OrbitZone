@@ -4,8 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loadShipModel, loadInstancedModel, glowMagenta, phantomCloak, SHIP_MODELS, type ShipModelId } from './shipmodel';
-import { CloakPass, CLOAK_LAYER } from './cloak';
+import { loadShipModel, loadInstancedModel, glowMagenta, SHIP_MODELS, type ShipModelId } from './shipmodel';
+import { CloakPass, CLOAK_LAYER, phantomCloak } from './cloak';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -35,6 +35,23 @@ import { VaporTrails } from './vapor';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
+/** Osynlighetens förlopp (S = fläckarnas spridning, C = andel glas). Tider i sekunder. */
+const CLOAK_FADE = 0.9; // så länge tar en övergång
+const CLOAK_SEQ = 2.4; // hela förloppet vid slow motion (verklig tid)
+const sm01 = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Skeppet blir osynligt: blå fläckar sprider sig över det, sedan försvinner det bit för bit. */
+const cloakHide = (e: number): [number, number] => [sm01(0, 0.45, e) * (1 - sm01(0.55, 0.9, e)), sm01(0.35, 0.9, e)];
+/** Skeppet blir synligt: blå fläckar sprider sig över glaset, sedan kommer det tillbaka bit för bit. */
+const cloakShow = (u: number): [number, number] => [sm01(0, 0.4, u) * (1 - sm01(0.55, 0.9, u)), 1 - sm01(0.3, 0.9, u)];
+/** Slow motion: fläckar sprider sig, skeppet kommer tillbaka, krånglar och syns helt en kort stund, och försvinner sedan bit för bit igen. */
+const cloakSeq = (g: number, now: number): [number, number] => {
+  const fl = Math.sin(Math.floor(now * 14) * 12.9898) * 43758.5453, flick = fl - Math.floor(fl) > 0.5 ? 1 : 0;
+  if (g < 0.55) return [sm01(0, 0.5, g), 1];
+  if (g < 1.2) return [1 - 0.8 * sm01(0.8, 1.2, g), 1 - sm01(0.55, 1.2, g)];
+  if (g < 1.7) return [0.2 * flick, 0.3 * flick]; // krånglar: skeppet syns helt men blinkar till glas
+  return [0.5 * (1 - sm01(1.9, 2.4, g)), sm01(1.7, 2.3, g)];
+};
+
 const PHANTOM_ASPECT = 206 / 1024; // Phantoms skottbild (public/vfx/phantom_skott.png): höjd i förhållande till längd, behålls exakt
 const RAPTOR_ASPECT = 64 / 512; // Raptors skottbild (public/vfx/raptor_skott.png): 8:1
 const BLASTS = 24; // högst så många träffblixtar samtidigt
@@ -239,9 +256,7 @@ export class Renderer {
   private shipMesh: THREE.Group | null = null;
   /** Phantoms osynlighet: böjningspasset i bildkedjan, de små blå gnistorna (phantom_gnistor.png) och flimret när ett skott passerar nära. */
   private cloakPass!: CloakPass;
-  private sparks: THREE.Sprite[] = [];
-  private sparkT = 0;
-  private glitchT = 0;
+  private glitchT = -1; // sekunder sedan flimret startade (-1 = inget flimmer)
   private cloakSaves = 0;
   private cloakNow = 0;
   private shipLift = -1;
@@ -625,36 +640,34 @@ export class Renderer {
   }
 
   /**
-   * Phantoms osynlighet under väjningen (done 0–1): skrovet löses upp i vågor och bakgrunden böjs där skeppet är (se cloak.ts). Skotten går redan igenom under väjningen (entities.ts).
-   * Går ett skott förbi nära (spelet ger då slow motion) krånglar kamouflaget: skeppet flimrar fram och blå gnistor kryper över små delar av skrovet.
+   * Phantoms osynlighet (se cloak.ts). elapsed = sekunder sedan Shift (-1 = inte osynlig). Förloppen som i Predator-filmen:
+   * blå glödfläckar sprider sig och skeppet försvinner bit för bit till glas; vid slutet sprider de sig över glaset och skeppet kommer tillbaka bit för bit.
+   * Går ett skott förbi nära (spelet ger då slow motion) spelas hela förloppet: fläckar, kamouflaget krånglar, skeppet syns helt en kort stund och försvinner igen.
    */
   private cloakShift(elapsed: number, saves: number): void {
-    const q = new URLSearchParams(window.location.search); // test: ?osynlig håller skeppet osynligt, ?flimmer lägger till flimret och gnistorna (för skärmbilder)
-    if (q.has('osynlig') || q.has('flimmer')) elapsed = 2;
-    const now = performance.now() / 1000; // egen klocka: flimret ska vara rappt även i slow motion
+    const q = (window as unknown as { __cloakTest?: string }).__cloakTest ?? new URLSearchParams(window.location.search).get('cloak'); // test: ?cloak=osynlig | hide:0.45 | show:0.45 | slow:1.2 (fast tid i förloppet, för skärmbilder)
+    const [mode, tv] = q ? q.split(':') : ['', ''], tt = Number(tv) || 0;
+    const now = performance.now() / 1000; // egen klocka: förloppet vid slow motion följer verklig tid, inte spelets sänkta
     const dt = Math.min(0.1, now - this.cloakNow); this.cloakNow = now;
-    if (saves !== this.cloakSaves) { this.cloakSaves = saves; if (elapsed >= 0) this.glitchT = 1.6; }
-    this.glitchT = q.has('flimmer') ? 1 : Math.max(0, this.glitchT - dt);
-    let c = elapsed >= 0 ? smooth(0, 0.3, elapsed) * (1 - smooth(CLOAK_TIME - 0.3, CLOAK_TIME, elapsed)) : 0; // korta vågiga övergångar (0,3 s), däremellan helt osynlig
-    if (this.glitchT > 0) { const r = Math.sin(Math.floor(now * 14) * 12.9898) * 43758.5453; c *= r - Math.floor(r) > 0.45 ? 1 : 0.3; }
-    phantomCloak.uCloak.value = c; phantomCloak.uCT.value = now;
-    const p = this.cloakPass;
-    p.env = c; p.trans = 4 * c * (1 - c); p.time = now;
-    p.enabled = c > 0.003 && !this.test.bloom;
-    if (this.jets) this.jets.group.visible = c < 0.5; // inget motorsken på ett osynligt skepp
-    const len = this.shipDef.length * this.shipMeshUnit;
-    this.sparkT -= dt;
-    const spark = this.glitchT > 0;
-    if (spark && this.sparkT <= 0) { // gnistorna hoppar till nya ställen några gånger i sekunden
-      this.sparkT = 0.14;
-      for (const sp of this.sparks) {
-        sp.position.set((Math.random() - 0.5) * 0.7 * len, (Math.random() - 0.4) * 0.14 * len, (Math.random() - 0.5) * 0.36 * len);
-        sp.scale.setScalar(len * (0.08 + 0.1 * Math.random()));
-        (sp.material as THREE.SpriteMaterial).rotation = Math.random() * Math.PI * 2;
-        (sp.material as THREE.SpriteMaterial).opacity = Math.random() < 0.3 ? 0 : 0.55 + 0.45 * Math.random();
-      }
+    if (saves !== this.cloakSaves) { this.cloakSaves = saves; if (elapsed >= 0) this.glitchT = 0; }
+    if (this.glitchT >= 0) { this.glitchT += dt; if (this.glitchT > CLOAK_SEQ || elapsed < 0) this.glitchT = -1; }
+    let S = 0, C = 0; // S = hur långt de blå fläckarna spridit sig, C = hur mycket av skeppet som blivit glas
+    const remaining = CLOAK_TIME - elapsed;
+    if (mode === 'osynlig') { C = 1; }
+    else if (mode === 'hide') { [S, C] = cloakHide(tt); }
+    else if (mode === 'show') { [S, C] = cloakShow(tt); }
+    else if (mode === 'slow') { [S, C] = cloakSeq(tt, now); }
+    else if (elapsed >= 0) {
+      if (this.glitchT >= 0) [S, C] = cloakSeq(this.glitchT, now);
+      else if (elapsed < CLOAK_FADE) [S, C] = cloakHide(elapsed);
+      else if (remaining < CLOAK_FADE) [S, C] = cloakShow(CLOAK_FADE - remaining);
+      else C = 1;
     }
-    for (const sp of this.sparks) sp.visible = spark;
+    phantomCloak.uCloak.value = C; phantomCloak.uSpread.value = S;
+    const p = this.cloakPass;
+    p.trans = 4 * C * (1 - C); p.time = now;
+    p.enabled = (C > 0.003 || S > 0.003) && !this.test.bloom;
+    if (this.jets) this.jets.group.visible = C < 0.5; // inget motorsken på ett osynligt skepp
   }
 
   private loadShip(): void {
@@ -672,18 +685,7 @@ export class Renderer {
       this.wingTips = measureWingTips(g);
       if (this.vapor) { this.scene.remove(this.vapor.group); this.vapor = null; }
       if (this.shipModel === 'jakt') { this.vapor = new VaporTrails(import.meta.env.BASE_URL + 'vfx/raptor_angstrimma.png'); this.scene.add(this.vapor.group); }
-      this.sparks = [];
-      if (def.magenta) {
-        g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
-        const tex = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_gnistor.png');
-        tex.colorSpace = THREE.SRGBColorSpace;
-        for (let i = 0; i < 6; i++) { // några små fläckar utspridda över skrovet, inte en stor över hela
-          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, opacity: 0 }));
-          sp.visible = false; sp.frustumCulled = false;
-          g.add(sp);
-          this.sparks.push(sp);
-        }
-      }
+      if (def.magenta) g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
       this.shipMesh = g;
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, afterburner: this.shipModel === 'jakt', energy: def.energy, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
