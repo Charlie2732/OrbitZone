@@ -7,6 +7,8 @@ export interface ShipFacts {
   name: string;
   colour: string;
   weapon: string;
+  /** Skeppets historia, en kort rad överst i infotexten (valfri). */
+  story?: string;
   rows: [label: string, title: string, detail: string][];
   strengths: string[];
   limits: string[];
@@ -31,6 +33,7 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
     klinga: {
       name: 'PHANTOM',
       colour: '#d94dff',
+      story: 'A crashed alien craft, captured and studied by humans. Now repaired and turned against its own kind.',
       weapon: `one shot from the nose, ${num(rate)} shots/s, range ${range} units`,
       rows: [
         ['SPECIAL [V]', 'OVERDRIVE', `fire rate x${num(od)} for ${num(TUNING.burstTime)} s, recharge ${num(TUNING.burstCooldown, 0)} s`],
@@ -49,6 +52,7 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
     jakt: {
       name: 'RAPTOR',
       colour: '#3a9bff',
+      story: "Humanity's most advanced stealth fighter. Battle-proven, built for one mission: take back our skies.",
       weapon: `two guns, ${num(rRate)} volleys/s, ${num(rDmg * 100, 0)}% damage per shot (same total), range ${range} units`,
       rows: [
         ['SPECIAL [V]', 'PIERCE', `longer shots go through enemies, x${num(TUNING.pierceDamage, 0)} damage to half-moons, heavy drones and bosses, ${num(TUNING.pierceTime)} s, recharge ${num(TUNING.pierceCooldown, 0)} s`],
@@ -119,6 +123,12 @@ export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
   const same = document.createElement('div');
   same.textContent = 'SAME ON BOTH: ' + sharedFacts().map(([k, v]) => `${k.toLowerCase()} ${v}`).join('  \u00B7  ');
   Object.assign(same.style, { font: `clamp(9px, 0.8vw, 11px) ${MONO}`, color: '#6f7fb0', marginTop: 'clamp(6px, 1vh, 10px)', padding: '0 4px' });
+  if (f.story) {
+    const st = document.createElement('div');
+    st.textContent = f.story;
+    Object.assign(st.style, { font: `italic clamp(11px, 1vw, 13px) ${MONO}`, color: '#e6c8ff', lineHeight: '1.4', marginBottom: 'clamp(6px, 1vh, 10px)', padding: '0 4px' });
+    root.append(st);
+  }
   root.append(cards, two, wp, same);
   return root;
 }
