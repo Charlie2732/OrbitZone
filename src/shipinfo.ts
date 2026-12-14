@@ -37,15 +37,17 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
       rows: [
         ['SPECIAL [V]', 'OVERDRIVE', `fire rate x${num(od)} for ${num(TUNING.burstTime)} s, recharge ${num(TUNING.burstCooldown, 0)} s`],
         ['BOMB [B]', 'SHOCK WAVE', `reaches ${num(TUNING.bombRange, 0)} units around you, destroys enemies and enemy shots inside it, takes ${num(BOMB_BOSS * 100, 0)}% of a boss's health`],
-        ['DODGE [SHIFT]', 'CLOAK', `invisible for ${num(CLOAK_TIME, 0)} s like moving glass, enemy fire passes straight through, then ${num(SWERVE_REST)} s before the next. A shot that passes close while you are invisible gives slow motion and a close-up of the ship`],
+        ['DODGE [SHIFT]', 'CLOAK', `invisible for ${num(CLOAK_TIME, 0)} s like moving glass: enemy fire passes straight through, and you keep flying and shooting. Ready again ${num(SWERVE_REST)} s after you reappear.\nPERFECT CLOAK: a shot that passes close while you are invisible gives slow motion and a close-up of the ship, at most once every ${num(TUNING.slowEvery, 0)} s.`],
       ],
       strengths: [
         `Highest fire rate: ${num(rate * od)} shots/s in overdrive, against ${num(rate)} normally.`,
         'The shock wave also wipes enemy shots, so it works as an emergency button.',
+        `The cloak makes you untouchable for ${num(CLOAK_TIME, 0)} s, and you can still steer and shoot.`,
       ],
       limits: [
         `The shock wave only reaches ${num(TUNING.bombRange, 0)} units around you.`,
         `Overdrive lasts ${num(TUNING.burstTime)} s and then needs ${num(TUNING.burstCooldown, 0)} s to recharge.`,
+        `Slow motion from a perfect cloak comes at most once every ${num(TUNING.slowEvery, 0)} s.`,
       ],
     },
     jakt: {
@@ -72,6 +74,9 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
 
 const MONO = 'ui-monospace, Consolas, "Courier New", monospace';
 
+/** Siffran och enheten hålls ihop (0.7 s bryts aldrig mitt i), så raderna ser rena ut. */
+const nb = (t: string): string => t.replace(/(\d) (s|units)(?![a-z])/g, "$1\u00A0$2");
+
 function list(title: string, items: string[], colour: string, sign: string): HTMLDivElement {
   const d = document.createElement('div');
   Object.assign(d.style, { flex: '1 1 0', minWidth: '0' });
@@ -84,7 +89,7 @@ function list(title: string, items: string[], colour: string, sign: string): HTM
     const mark = document.createElement('span');
     mark.textContent = sign;
     Object.assign(mark.style, { color: colour, fontWeight: 'bold', marginRight: '8px', textShadow: `0 0 8px ${colour}` });
-    p.append(mark, x);
+    p.append(mark, nb(x));
     Object.assign(p.style, { font: `clamp(11px, 1vw, 13px) ${MONO}`, color: '#d8e4ff', lineHeight: '1.4', paddingLeft: '1.4em', textIndent: '-1.4em' });
     d.append(p);
   }
@@ -95,9 +100,10 @@ function list(title: string, items: string[], colour: string, sign: string): HTM
 export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
   const f = shipFacts()[id];
   const root = document.createElement('div');
-  Object.assign(root.style, { width: '100%', boxSizing: 'border-box', pointerEvents: 'none' });
+  Object.assign(root.style, { width: '100%', height: '100%', boxSizing: 'border-box', pointerEvents: 'none', display: 'flex', flexDirection: 'column' }); // fyller sin ruta: kortraden överst och vapenraden längst ner, lika på båda skeppen
   const cards = document.createElement('div');
-  Object.assign(cards.style, { display: 'flex', gap: 'clamp(8px, 1vw, 16px)' });
+  cards.dataset.row = '1';
+  Object.assign(cards.style, { display: 'flex', gap: 'clamp(8px, 1vw, 16px)', minHeight: 'var(--rowh, 0px)' });
   for (const [label, title, detail] of f.rows) {
     const c = document.createElement('div');
     Object.assign(c.style, {
@@ -111,16 +117,28 @@ export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
     t.textContent = title;
     Object.assign(t.style, { font: `bold clamp(14px, 1.5vw, 20px) ${MONO}`, letterSpacing: '0.14em', color: f.colour, textShadow: `0 0 10px ${f.colour}`, margin: '3px 0 4px' });
     const dt = document.createElement('div');
-    dt.textContent = detail;
+    const parts = detail.split('\n');
+    dt.textContent = nb(parts[0]);
+    if (parts[1]) { // andra stycket: det som händer vid ett nära skott, i skeppets färg så det syns
+      const extra = document.createElement('div');
+      const key = parts[1].indexOf(':');
+      const k = document.createElement('span');
+      k.textContent = parts[1].slice(0, key + 1);
+      Object.assign(k.style, { color: f.colour, fontWeight: 'bold', textShadow: `0 0 8px ${f.colour}` });
+      extra.append(k, nb(parts[1].slice(key + 1)));
+      Object.assign(extra.style, { marginTop: '6px', paddingTop: '6px', borderTop: `1px solid ${f.colour}55` });
+      dt.append(extra);
+    }
     Object.assign(dt.style, { font: `clamp(11px, 1vw, 13px) ${MONO}`, color: '#eef3ff', lineHeight: '1.4' });
     c.append(l, t, dt);
     cards.append(c);
   }
   const two = document.createElement('div');
-  Object.assign(two.style, { display: 'flex', gap: 'clamp(16px, 2vw, 32px)', marginTop: 'clamp(8px, 1.2vh, 14px)', padding: '0 4px' });
+  two.dataset.two = '1';
+  Object.assign(two.style, { minHeight: 'var(--twoh, 0px)', display: 'flex', gap: 'clamp(16px, 2vw, 32px)', marginTop: 'clamp(8px, 1.2vh, 14px)', padding: '0 4px' });
   two.append(list('STRENGTHS', f.strengths, '#6dffb0', '+'), list('LIMITS', f.limits, '#ff8a7a', '−'));
   const wp = document.createElement('div');
-  wp.textContent = `WEAPON: ${f.weapon}`;
+  wp.textContent = nb(`WEAPON: ${f.weapon}`);
   Object.assign(wp.style, { font: `clamp(10px, 0.9vw, 12px) ${MONO}`, color: '#b9c8f5', marginTop: 'clamp(8px, 1.2vh, 14px)', padding: '0 4px' });
   const same = document.createElement('div');
   same.textContent = 'SAME ON BOTH: ' + sharedFacts().map(([k, v]) => `${k.toLowerCase()} ${v}`).join('  \u00B7  ');

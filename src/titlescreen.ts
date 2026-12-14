@@ -136,7 +136,7 @@ function showSelect(): void {
   el.append(slot, plane.el, arrow('\u25C0', -1), arrow('\u25B6', 1));
   // Planets egna sida under det: tre kort, styrkor och begränsningar. Byts (tonas ut och in) när man bläddrar, tillsammans med rubriken.
   const cardsSlot = document.createElement('div');
-  Object.assign(cardsSlot.style, { position: 'absolute', bottom: '2.5vh', left: '50%', transform: 'translateX(-50%)', width: 'min(94vw, 1100px)', pointerEvents: 'none' });
+  Object.assign(cardsSlot.style, { position: 'absolute', bottom: '2.5vh', left: '50%', transform: 'translateX(-50%)', width: 'min(1280px, calc(100vw - 230px))', pointerEvents: 'none' });
   const cardsFor = (id: string): HTMLDivElement => buildShipCards(id === 'jakt' ? 'jakt' : 'klinga');
   let cards = cardsFor(cur);
   cardsSlot.append(cards);
@@ -144,21 +144,27 @@ function showSelect(): void {
   el.append(cardsSlot);
   // Planet och rubriken placeras i det som blir över ovanför korten, och planet görs så stort att det ryms där: korten är olika höga på de två skeppen
   // och på olika skärmar, så det kan inte vara fasta mått (annars åker planet in i texten).
-  const cardsHeight = (): number => {
+  const cardsHeight = (): { h: number; row: number; two: number } => {
     const probe = document.createElement('div');
-    Object.assign(probe.style, { position: 'absolute', bottom: '0', left: '0', visibility: 'hidden', width: 'min(94vw, 1100px)' });
+    Object.assign(probe.style, { position: 'absolute', bottom: '0', left: '0', visibility: 'hidden', width: 'min(1280px, calc(100vw - 230px))' });
     probe.append(cardsFor('klinga'), cardsFor('jakt'));
     const a = probe.children[0] as HTMLElement, b = probe.children[1] as HTMLElement;
     el!.append(probe);
     const h = Math.max(a.offsetHeight, b.offsetHeight);
+    const row = Math.max((a.querySelector('[data-row]') as HTMLElement).offsetHeight, (b.querySelector('[data-row]') as HTMLElement).offsetHeight);
+    const two = Math.max((a.querySelector('[data-two]') as HTMLElement).offsetHeight, (b.querySelector('[data-two]') as HTMLElement).offsetHeight);
     probe.remove();
-    return h;
+    return { h, row, two };
   };
   const fit = (): void => {
     if (!el) return;
-    const pad = cardsHeight() + window.innerHeight * 0.025 + 14; // korten + deras avstånd till kanten + lite luft
+    const ch = cardsHeight();
+    cardsSlot.style.setProperty('--rowh', `${ch.row}px`); // exakt samma kortrader och listor på båda skeppen: lika höga rutor, vapenraden på samma plats
+    cardsSlot.style.setProperty('--twoh', `${ch.two}px`);
+    cardsSlot.style.height = `${ch.h}px`;
+    const pad = ch.h + window.innerHeight * 0.025 + 14; // korten + deras avstånd till kanten + lite luft
     el.style.paddingBottom = `${pad}px`;
-    const gap = window.innerHeight * 0.015, avail = window.innerHeight - pad - slot.offsetHeight - gap - 8;
+    const gap = window.innerHeight * 0.015, avail = window.innerHeight - pad - slot.offsetHeight - gap - 40;
     const ins = planeInsets(), seen = 1 - ins.top - ins.bottom; // den del av planets ruta där planet faktiskt syns
     const wFit = Math.max(320, Math.min(w, avail * 0.86 / (0.4 * seen)));
     const h = Math.round(wFit * 0.4);
