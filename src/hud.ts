@@ -1,5 +1,5 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
-import { FILL_GOAL, LIVES, type Game } from './entities';
+import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, type Game } from './entities';
 import { TUNING } from './tuning';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
@@ -66,6 +66,8 @@ css(alarm, { position: 'fixed', inset: '0', zIndex: '4', pointerEvents: 'none', 
 
 const set = (k: string, v: string | number, f: () => void) => { if (memo[k] !== v) { memo[k] = v; f(); } };
 
+
+
 function button(text: string, onClick: () => void): HTMLButtonElement {
   const b = document.createElement('button'); b.textContent = text;
   css(b, { font: 'bold 18px monospace', letterSpacing: '3px', padding: '10px 22px', background: 'transparent', color: '#7dfcff', border: '2px solid #4de1ff', cursor: 'pointer', pointerEvents: 'auto' });
@@ -124,13 +126,21 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   // slow motion-laddningen: fylls medan den väntar, full och ljus när nästa perfekta väjning ger slow motion
   const sr = game.ship.slowRest, sReady = sr <= 0, sPct = sReady ? 100 : Math.floor((1 - sr / Math.max(1, TUNING.slowEvery)) * 50) * 2;
   const sShow = !game.skepp2; // skepp 2 har ingen väjning
-  set('slowbar', sShow ? `${sReady ? 'r' : 'c'}${sPct}` : 'off', () => {
+  // Phantom: samma plats och stil, men mätaren visar osynligheten: CLOAK READY (full), CLOAKED (töms medan skeppet är osynligt), CLOAK (fylls medan den laddar om)
+  const ship = game.ship, phantom = game.burst;
+  const cloaked = phantom && ship.dodgeLeft > 0, cloakReady = phantom && !cloaked && ship.dodgeRest <= 0;
+  const cPct = cloaked ? Math.round((ship.dodgeLeft / CLOAK_TIME) * 50) * 2 : cloakReady ? 100 : Math.round((1 - ship.dodgeRest / SWERVE_REST) * 50) * 2;
+  const mode = phantom ? (cloaked ? 'k' : cloakReady ? 'r' : 'c') : sReady ? 'r' : 'c';
+  const mPct = phantom ? Math.max(0, Math.min(100, cPct)) : sPct;
+  set('slowbar', sShow ? `${phantom ? 'p' : ''}${mode}${mPct}` : 'off', () => {
     slowEl.style.display = sShow ? 'flex' : 'none';
-    slowLabel.textContent = sReady ? 'SLOW-MO READY' : 'SLOW-MO';
-    slowFill.style.width = `${sPct}%`;
-    slowEl.style.color = sReady ? '#bdf3ff' : '#9a8ab8';
-    slowEl.style.textShadow = sReady ? '0 0 8px #60d8ff' : 'none';
+    slowLabel.textContent = phantom ? (cloaked ? 'CLOAKED' : cloakReady ? 'CLOAK READY' : 'CLOAK') : sReady ? 'SLOW-MO READY' : 'SLOW-MO';
+    slowFill.style.width = `${mPct}%`;
+    const lit = phantom ? cloakReady : sReady;
+    slowEl.style.color = cloaked ? '#e9b8ff' : lit ? '#bdf3ff' : '#9a8ab8';
+    slowEl.style.textShadow = cloaked ? '0 0 10px #d94dff' : lit ? '0 0 8px #60d8ff' : 'none';
   });
+
   const boss = game.boss;
   const pulse = boss.active && boss.enter > 0 ? Math.round((0.35 + 0.65 * Math.abs(Math.sin(boss.enter * 4))) * 20) / 20 : 0;
   set('alarm', pulse, () => { alarm.style.opacity = String(pulse); });
