@@ -11,12 +11,28 @@ export type ShipModelId = 'klinga' | 'skepp2' | 'jakt';
  * Per modell: fil, motorernas avstånd ut från mitten som andel av längden (uppmätt på modellens akter) och om de gröna
  * neonlinjerna i texturen ska glöda. Båda ligger med nosen längs -x i filen, så MODEL_ROT gäller båda.
  */
-export const SHIP_MODELS: Record<ShipModelId, { file: string; engineSide: number; neon: boolean; blue?: boolean; engineY?: number; light?: boolean; flameSize?: number }> = {
-  klinga: { file: 'klinga.glb', engineSide: 0.147, neon: false },
+export const SHIP_MODELS: Record<ShipModelId, { file: string; engineSide: number; neon: boolean; blue?: boolean; engineY?: number; light?: boolean; flameSize?: number; magenta?: boolean; energy?: boolean; tilt?: number }> = {
+  // Phantom = phantom3.glb (klinga.glb ligger kvar som reserv): nosen längs -x som de andra. Två motorkapslar bak på z = ±0,162 av längden; ingen motorlåga utan ett rosa energisken (energy).
+  klinga: { file: 'phantom3.glb', engineSide: 0.162, engineY: -0.01, neon: false, magenta: true, energy: true, tilt: 14 }, // tilt: extra lutning mot kameran (grader) runt längdaxeln, så att den smala modellen inte ser för tunn ut
   skepp2: { file: 'skepp2.glb', engineSide: 0.104, neon: true }, // motorerna på z = ±0,198 av längden 1,905
   // jakt = Raptor, modellen x09.glb: nosen längs -x; två runda utblås på z = ±0,144 och y = −0,082, radie 0,06 (längden 1,903, uppmätt på användarens bakifrånbild, spännvidd 1,605); blå motorlåga som är lika tjock som utblåset, ljusa detaljer i texturen glöder
   jakt: { file: 'x09.glb', engineSide: 0.0757, engineY: -0.043, neon: false, blue: true, light: true, flameSize: 0.65 },
 };
+
+/**
+ * Phantom (phantom3.glb): de rosa och magenta områdena i texturen (linjer, kärna, motorkapslar) lyser starkt så att bloom tar dem.
+ * Det mörklila skrovet lyser inte. Samma funktion används av spelet och av skriptet som tar startsidans bilder.
+ */
+export function glowMagenta(m: THREE.MeshStandardMaterial): void {
+  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
+  m.color.setScalar(0.5); m.metalnessMap = null; m.roughnessMap = null; m.metalness = 0; m.roughness = 0.85; // mörkt lila skrov utan vita reflexer; det som lyser kommer från emissive och påverkas inte
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float pink = smoothstep(0.55, 0.85, min(emissiveColor.r, emissiveColor.b) - emissiveColor.g); // rosa/magenta ger högt, mörklila skrov ger ~0
+      totalEmissiveRadiance = pink * (min(emissiveColor.r, emissiveColor.b) * 1.6 + 0.4) * vec3(1.0, 0.16, 0.95);`);
+  };
+  m.customProgramCacheKey = () => 'phantom3glod';
+}
 
 /** Motorerna i den färdiga gruppen, som andel av skeppets längd (x) och bredd (z) från mitten. */
 export const MODEL_ENGINES: { x: number; y: number; z: number }[] = [];
@@ -25,7 +41,7 @@ export const MODEL_ENGINES: { x: number; y: number; z: number }[] = [];
  * Laddar modellen, vrider den rätt, centrerar den och skalar så att längden (x) blir `length` världsenheter.
  * Returnerar en grupp med origo i skeppets mitt.
  */
-export async function loadShipModel(url: string, length: number): Promise<THREE.Group> {
+export async function loadShipModel(url: string, length: number, tilt = 0): Promise<THREE.Group> {
   const gltf = await new GLTFLoader().loadAsync(url);
   const inner = gltf.scene;
   inner.rotation.set(...MODEL_ROT);
@@ -39,6 +55,7 @@ export async function loadShipModel(url: string, length: number): Promise<THREE.
   const wrap = new THREE.Group();
   wrap.add(inner);
   wrap.scale.setScalar(k);
+  wrap.rotation.x = tilt;
   pivot.add(wrap);
   pivot.userData.size = size.clone().multiplyScalar(k); // x = längd, y = höjd, z = spännvidd
   return pivot;

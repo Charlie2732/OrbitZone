@@ -26,5 +26,6 @@
 - Fiendemodell bana 4 (tung alien-drönare med ring): Meshy AI (`public/models/dronare.glb`)
 - Musik startsida och skeppsval: "The Mountain" (retrowave), Pixabay (`public/musik/meny.mp3`)
 - Skeppsmodell Raptor (?skepp=3, modellen x09): genererad av användaren i Meshy (Meshy Pro), optimerad av Claude (`public/models/x09.glb`)
+- Skeppsmodell Phantom (?skepp=1, modellen phantom3): genererad av användaren i Meshy (Meshy Pro), optimerad av Claude (`public/models/phantom3.glb`; `klinga.glb` ligger kvar som reserv)
 - Skottbild Phantom och ångstrimma Raptor: genererade av användaren i Meshy (Meshy Pro), beskurna och justerade av Claude (`public/vfx/phantom_skott.png`, `public/vfx/raptor_angstrimma.png`)
 - Skottbild Raptor: ritad av Claude med kod, ingen extern källa (`public/vfx/raptor_skott.png`)

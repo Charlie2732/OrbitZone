@@ -5,7 +5,7 @@ import { gunTips, onTrack } from './guns';
 import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
-import { getShip, DEFAULT_SHIP, type ShipDef, nose } from './ships';
+import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
 import { Boss, bossShape, setScorpion, setUfoBoss, SINK_TIME, BURROW_EVERY, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
@@ -301,6 +301,8 @@ export class Game {
   skepp2 = false;
   /** Raptor (valt i menyn): bomb-knappen avfyrar målsökande robotar (samma antal som bomberna) i stället för chockvågen. */
   raptor = false;
+  /** Nosspetsens höjd under skeppets mitt (andel av längden): skott och mynningsflamma startar där. Sätts av skeppsvalet. */
+  noseDrop = NOSE_DROP;
   /** Phantom: överdrift på V/X (kort tid med mycket högre eldhastighet, laddar om sig själv). */
   burst = false;
   /** Raptor: pierce på V/X (pansarbrytande skott som går igenom fienderna). Delar timer med överdriften. */
@@ -820,7 +822,7 @@ export class Game {
   private fireRail(hooks: Hooks, power: number): void {
     const s = this.ship, r = this.rail;
     if (!this.endlessBombs) r.left--;
-    const m = nose(this.shipDef, TUNING.shipScale);
+    const m = nose(this.shipDef, TUNING.shipScale, this.noseDrop);
     r.theta = wrapAngle(s.theta + (s.facing * m.dx * modelUnit()) / RADIUS);
     r.y = s.y + m.dy * modelUnit();
     r.dir = s.facing; r.fireT = 0; r.power = power;
@@ -1688,7 +1690,7 @@ export class Game {
     const s = this.ship;
     b.alive = true;
     // Skottet startar vid skeppets nosspets.
-    const m = nose(this.shipDef, TUNING.shipScale);
+    const m = nose(this.shipDef, TUNING.shipScale, this.noseDrop);
     b.theta = wrapAngle(s.theta + (s.facing * m.dx * modelUnit()) / RADIUS);
     // Nosen lutar med skeppet, så mynningen gör det också; skottet själv flyger rakt.
     b.y = s.y + (m.dx * Math.sin(s.pitch) + m.dy * Math.cos(s.pitch)) * modelUnit();

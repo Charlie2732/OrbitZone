@@ -86,7 +86,8 @@ export class JetFlames {
    * `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på klinga.glb). `opts.y` = utblåsens höjd över mitten som andel av
    * längden (0 = i mitten), `opts.blue` = blå låga i stället för orange/rosa, `opts.size` = lågans tjocklek i förhållande till standard (1).
    */
-  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number; afterburner?: boolean } = {}) {
+  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number; afterburner?: boolean; energy?: boolean; tilt?: number } = {}) {
+    if (opts.energy) { this.group.rotation.x = opts.tilt ?? 0; this.buildEnergy(); return; } // Phantom: inga lågor, bara ett rosa sken från de två motorkapslarna
     if (opts.afterburner) { // Raptor: kort blåvit kärna vid motorn, orangegul låga utåt
       this.fixedHue = 38; this.root.set(0.35, 0.65, 1.0); this.mid.set(1.0, 0.52, 0.07); this.glowCol.set(0.55, 0.72, 1.0);
     } else if (opts.blue) {
@@ -119,6 +120,24 @@ export class JetFlames {
     }
   }
 
+  /** Phantoms motorer: ett mjukt rosa sken (kamerariktad glödbild) vid vardera motorkapselns bakkant. */
+  private sprites: THREE.Sprite[] = [];
+  private buildEnergy(): void {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.18, 'rgba(255,170,255,0.85)'); gr.addColorStop(0.5, 'rgba(255,40,230,0.3)'); gr.addColorStop(1, 'rgba(255,0,200,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    for (const side of [1, -1]) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      sp.position.set(-0.51 * this.length, (this.opts.y ?? 0) * this.length, side * this.side * this.length);
+      sp.frustumCulled = false;
+      this.group.add(sp);
+      this.sprites.push(sp);
+    }
+  }
+
   private add(mesh: THREE.Mesh, x: number, side: number): void {
     mesh.position.set(x * this.length, (this.opts.y ?? 0) * this.length, side * this.side * this.length);
     mesh.frustumCulled = false; // formen byggs i shadern
@@ -130,6 +149,11 @@ export class JetFlames {
     this.speed += (thrust - this.speed) * Math.min(1, dt * 10); // gasen svarar snabbt men hoppar inte
     const s = this.speed;
     const kick = Math.max(0, thrust - s); // extra långt just när gasen slås på
+    if (this.opts.energy) { // långsam puls, starkare och större när du ger gas
+      const p = 0.5 + 0.5 * Math.sin(time * 2.6), k = (0.7 + 0.6 * s + 0.4 * kick) * (0.8 + 0.2 * p) * TUNING.flamePower * 1.6;
+      for (const sp of this.sprites) { sp.material.color.setRGB(1.0 * k, 0.2 * k, 0.95 * k); sp.scale.setScalar(this.length * 0.13 * (0.92 + 0.1 * p) * (1 + 0.3 * s)); }
+      return;
+    }
     this.tail.setHSL((this.fixedHue ?? TUNING.flameHue) / 360, 1, 0.5);
     const power = TUNING.flamePower * (1 + 0.35 * s + 0.5 * kick);
     const flicker = 1 + 0.02 * Math.sin(time * 47) + 0.015 * Math.sin(time * 83) + s * 0.03 * Math.sin(time * 29) + (this.opts.afterburner ? 0.03 * Math.sin(time * 61) : 0); // stadigare låga (efterbrännaren flimrar lite mer)
