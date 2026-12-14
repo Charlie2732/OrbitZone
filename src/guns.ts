@@ -1,7 +1,7 @@
 // Planets två kanoner: spetsarna på de långa sidospjuten i klinga.glb. Bara geometri, så att den går att testa.
 import { modelUnit, RADIUS } from './world';
 import type { ShipDef } from './ships';
-import { TUNING } from './tuning';
+import { TUNING, baseRollDeg } from './tuning';
 
 /** Spjutspetsarna uppmätta i modellen, som andelar av planets längd från mitten: framåt, upp och ut åt sidan. */
 const TIPS = [
@@ -19,7 +19,7 @@ export interface GunTip { along: number; up: number; out: number }
 export const GUN_SEPARATION = 0.2;
 
 export function gunTips(def: ShipDef, facing: 1 | -1, pitch: number, shipRoll: number): GunTip[] {
-  const roll = shipRoll + (TUNING.shipBaseRoll * Math.PI) / 180; // grundlutningen mot kameran: mynningarna följer med planet
+  const roll = shipRoll + (baseRollDeg(def.id) * Math.PI) / 180; // grundlutningen mot kameran: mynningarna följer med planet
   const length = def.length * modelUnit() * TUNING.shipScale, centre = def.centre * modelUnit();
   const cp = Math.cos(facing * pitch), sp = Math.sin(facing * pitch), cr = Math.cos(roll), sr = Math.sin(roll);
   return TIPS.map((t) => {

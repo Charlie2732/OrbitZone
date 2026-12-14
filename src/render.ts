@@ -9,7 +9,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { TUNING } from './tuning';
+import { TUNING, baseRollDeg } from './tuning';
 import { bossShape, SINK_TIME, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
 import { makeRift } from './rift';
 import { makeSandPlume } from './sandplume';
@@ -1377,12 +1377,12 @@ export class Renderer {
         const nose = done > 0 && ship.dodgeFree ? way * Math.sin(Math.PI * done) * SWERVE_NOSE_FREE : done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
         const bank = SWERVE_BANK * (way !== 0 ? 1 : 0.55) * smooth(0, 0.25, done) * (1 - smooth(0.62, 1, done)); // snabbt in, hålls, mjukt ut
         const jolt = this.landing(ship);
-        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + (holly ? env * (0.22 + 0.25 * Math.max(-1, Math.min(1, ship.velY / 8))) : nose) + nod + jolt.nose, ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? (holly ? HOLLY_BANK * env : bank) : Math.PI * 2 * smooth(0, 1, done)), holly ? HOLLY_OUT * env : 0);
+        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + (holly ? env * (0.22 + 0.25 * Math.max(-1, Math.min(1, ship.velY / 8))) : nose) + nod + jolt.nose, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? (holly ? HOLLY_BANK * env : bank) : Math.PI * 2 * smooth(0, 1, done)), holly ? HOLLY_OUT * env : 0);
         if (holly && this.vapor && this.wingTips && env > 0.05) { // ångstrimmor: ett band från vardera vingspetsen
           [1, -1].forEach((side, i) => this.vapor!.add(i as 0 | 1, new THREE.Vector3(this.wingTips!.x, this.wingTips!.y, side * this.wingTips!.z).applyMatrix4(this.shipMesh!.matrix), this.time));
         }
         this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship)); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
-      else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180);
+      else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);
     }
     else this.setGlow(0);
     this.vapor?.frame(this.time, this.camera.position, TUNING.vaporWidth * this.shipDef.length * modelUnit() * TUNING.shipScale); // banden byggs och tonar ut varje bildruta
@@ -1608,7 +1608,7 @@ export class Renderer {
     const unit = modelUnit(), len = this.shipDef.length * TUNING.shipScale;
     const along = ship.facing * (this.shipDef.centre + 0.04 * len) * unit, up = -0.128 * len * unit;
     const s = Math.sin(ship.theta), c = Math.cos(ship.theta);
-    const roll = ship.roll + (TUNING.shipBaseRoll * Math.PI) / 180;
+    const roll = ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180;
     const r = RADIUS + up * Math.sin(roll) + 0.25; // lite framför skrovet, så den inte skyms
     const x = r * s + along * c, y = ship.y + up * Math.cos(roll), z = r * c - along * s;
     n = this.puff(n, m, col, e, x, y, z, 0.22 * TUNING.modelScale, 1.2 * glow, 0.05 * glow, 0.03 * glow);

@@ -13,7 +13,7 @@ export type ShipModelId = 'klinga' | 'skepp2' | 'jakt';
  */
 export const SHIP_MODELS: Record<ShipModelId, { file: string; engineSide: number; neon: boolean; blue?: boolean; engineY?: number; light?: boolean; flameSize?: number; magenta?: boolean; energy?: boolean; tilt?: number }> = {
   // Phantom = phantom3.glb (klinga.glb ligger kvar som reserv): nosen längs -x som de andra. Två motorkapslar bak på z = ±0,162 av längden; ingen motorlåga utan ett rosa energisken (energy).
-  klinga: { file: 'phantom3.glb', engineSide: 0.162, engineY: -0.01, neon: false, magenta: true, energy: true, tilt: 14 }, // tilt: extra lutning mot kameran (grader) runt längdaxeln, så att den smala modellen inte ser för tunn ut
+  klinga: { file: 'phantom3.glb', engineSide: 0.162, engineY: -0.01, neon: false, magenta: true, energy: true },
   skepp2: { file: 'skepp2.glb', engineSide: 0.104, neon: true }, // motorerna på z = ±0,198 av längden 1,905
   // jakt = Raptor, modellen x09.glb: nosen längs -x; två runda utblås på z = ±0,144 och y = −0,082, radie 0,06 (längden 1,903, uppmätt på användarens bakifrånbild, spännvidd 1,605); blå motorlåga som är lika tjock som utblåset, ljusa detaljer i texturen glöder
   jakt: { file: 'x09.glb', engineSide: 0.0757, engineY: -0.043, neon: false, blue: true, light: true, flameSize: 0.65 },

@@ -271,6 +271,9 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'modelScale', group: 'Kamera', label: 'Storlek skepp/fiender', min: 0.4, max: 3, step: 0.05, value: 1.2 },
 ];
 
+/** Grundlutningen mot kameran i grader: Phantom ligger på 5, alla andra skepp på TUNING.shipBaseRoll. */
+export function baseRollDeg(shipId: string): number { return shipId === 'klinga' ? 5 : TUNING.shipBaseRoll; }
+
 export const TUNING = {} as Tuning;
 
 export function resetTuning(): void {
