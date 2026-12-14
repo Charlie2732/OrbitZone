@@ -38,7 +38,7 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
       rows: [
         ['SPECIAL [V]', 'OVERDRIVE', `fire rate x${num(od)} for ${num(TUNING.burstTime)} s, recharge ${num(TUNING.burstCooldown, 0)} s`],
         ['BOMB [B]', 'SHOCK WAVE', `reaches ${num(TUNING.bombRange, 0)} units around you, destroys enemies and enemy shots inside it, takes ${num(BOMB_BOSS * 100, 0)}% of a boss's health`],
-        ['DODGE [SHIFT]', '360 ROLL', 'a full roll around the length of the plane'],
+        ['DODGE [SHIFT]', 'CLOAK', 'invisible for 5 s like moving glass, enemy fire passes straight through'],
       ],
       strengths: [
         `Highest fire rate: ${num(rate * od)} shots/s in overdrive, against ${num(rate)} normally.`,

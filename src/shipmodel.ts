@@ -23,10 +23,17 @@ export const SHIP_MODELS: Record<ShipModelId, { file: string; engineSide: number
  * Phantom (phantom3.glb): de rosa och magenta områdena i texturen (linjer, kärna, motorkapslar) lyser starkt så att bloom tar dem.
  * Det mörklila skrovet lyser inte. Samma funktion används av spelet och av skriptet som tar startsidans bilder.
  */
+/** Phantoms osynlighet: hur mycket av skrovet som löst upp sig (0 = helt, 1 = borta) och en klocka till vågmönstret. Sätts av render.ts. */
+export const phantomCloak = { uCloak: { value: 0 }, uCT: { value: 0 } };
+
 export function glowMagenta(m: THREE.MeshStandardMaterial): void {
   m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
   m.color.setScalar(0.5); m.metalnessMap = null; m.roughnessMap = null; m.metalness = 0; m.roughness = 0.85; // mörkt lila skrov utan vita reflexer; det som lyser kommer från emissive och påverkas inte
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.uCloak = phantomCloak.uCloak; shader.uniforms.uCT = phantomCloak.uCT;
+    shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vCl;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCl = position;');
+    // osynligheten: skrovet löses upp i vågiga band (både när det försvinner och när det kommer tillbaka)
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying vec3 vCl; uniform float uCloak, uCT;\nvoid main() {').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (0.5 + 0.25 * sin(vCl.x * 14.0 + uCT * 9.0) + 0.25 * sin(vCl.y * 22.0 - vCl.z * 9.0 - uCT * 7.0) < uCloak * 1.2 - 0.1) discard;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float pink = smoothstep(0.55, 0.85, min(emissiveColor.r, emissiveColor.b) - emissiveColor.g); // rosa/magenta ger högt, mörklila skrov ger ~0
       totalEmissiveRadiance = pink * (min(emissiveColor.r, emissiveColor.b) * 1.6 + 0.4) * vec3(1.0, 0.16, 0.95);`);

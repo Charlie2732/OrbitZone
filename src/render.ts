@@ -4,7 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loadShipModel, loadInstancedModel, glowMagenta, SHIP_MODELS, type ShipModelId } from './shipmodel';
+import { loadShipModel, loadInstancedModel, glowMagenta, phantomCloak, SHIP_MODELS, type ShipModelId } from './shipmodel';
+import { CloakPass, CLOAK_LAYER } from './cloak';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -28,7 +29,7 @@ import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymaterial';
 import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
-import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, shipThrust, type Game } from './entities';
+import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { VaporTrails } from './vapor';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
@@ -236,6 +237,13 @@ export class Renderer {
   private debris: THREE.InstancedMesh;
   /** Skeppsmodellen (glb). Tills den laddats, eller om den inte går att ladda, ritas voxelskeppet. */
   private shipMesh: THREE.Group | null = null;
+  /** Phantoms osynlighet: böjningspasset i bildkedjan, de små blå gnistorna (phantom_gnistor.png) och flimret när ett skott passerar nära. */
+  private cloakPass!: CloakPass;
+  private sparks: THREE.Sprite[] = [];
+  private sparkT = 0;
+  private glitchT = 0;
+  private cloakSaves = 0;
+  private cloakNow = 0;
   private shipLift = -1;
   /** Mörka hörn som en CSS-overlay över spelytan. */
   private vignetteEl = document.createElement('div');
@@ -393,6 +401,8 @@ export class Renderer {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 2 : 4, stencilBuffer: true });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.cloakPass = new CloakPass(this.scene, this.camera);
+    this.composer.addPass(this.cloakPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), TUNING.bloomStrength, TUNING.bloomRadius, TUNING.bloomThreshold);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -592,7 +602,7 @@ export class Renderer {
   private landing(ship: Game['ship']): { y: number; nose: number; roll: number } {
     const now = performance.now() / 1000; // egen klocka: skakningen ska vara rapp även om spelet går segt
     if (ship.saves !== this.saves) { this.saves = ship.saves; this.slowDodge = true; }
-    if (this.slowDodge && ship.dodgeLeft <= 0) {
+    if (this.slowDodge && ship.dodgeLeft <= 0) { if (this.shipModel === 'klinga') { this.slowDodge = false; return { y: 0, nose: 0, roll: 0 }; } // Phantom: inget hopp
       this.slowDodge = false;
       if (ship.alive) this.landedAt = now;
     }
@@ -614,6 +624,39 @@ export class Renderer {
     this.loadShip();
   }
 
+  /**
+   * Phantoms osynlighet under väjningen (done 0–1): skrovet löses upp i vågor och bakgrunden böjs där skeppet är (se cloak.ts). Skotten går redan igenom under väjningen (entities.ts).
+   * Går ett skott förbi nära (spelet ger då slow motion) krånglar kamouflaget: skeppet flimrar fram och blå gnistor kryper över små delar av skrovet.
+   */
+  private cloakShift(elapsed: number, saves: number): void {
+    const q = new URLSearchParams(window.location.search); // test: ?osynlig håller skeppet osynligt, ?flimmer lägger till flimret och gnistorna (för skärmbilder)
+    if (q.has('osynlig') || q.has('flimmer')) elapsed = 2;
+    const now = performance.now() / 1000; // egen klocka: flimret ska vara rappt även i slow motion
+    const dt = Math.min(0.1, now - this.cloakNow); this.cloakNow = now;
+    if (saves !== this.cloakSaves) { this.cloakSaves = saves; if (elapsed >= 0) this.glitchT = 1.6; }
+    this.glitchT = q.has('flimmer') ? 1 : Math.max(0, this.glitchT - dt);
+    let c = elapsed >= 0 ? smooth(0, 0.3, elapsed) * (1 - smooth(CLOAK_TIME - 0.3, CLOAK_TIME, elapsed)) : 0; // korta vågiga övergångar (0,3 s), däremellan helt osynlig
+    if (this.glitchT > 0) { const r = Math.sin(Math.floor(now * 14) * 12.9898) * 43758.5453; c *= r - Math.floor(r) > 0.45 ? 1 : 0.3; }
+    phantomCloak.uCloak.value = c; phantomCloak.uCT.value = now;
+    const p = this.cloakPass;
+    p.env = c; p.trans = 4 * c * (1 - c); p.time = now;
+    p.enabled = c > 0.003 && !this.test.bloom;
+    if (this.jets) this.jets.group.visible = c < 0.5; // inget motorsken på ett osynligt skepp
+    const len = this.shipDef.length * this.shipMeshUnit;
+    this.sparkT -= dt;
+    const spark = this.glitchT > 0;
+    if (spark && this.sparkT <= 0) { // gnistorna hoppar till nya ställen några gånger i sekunden
+      this.sparkT = 0.14;
+      for (const sp of this.sparks) {
+        sp.position.set((Math.random() - 0.5) * 0.7 * len, (Math.random() - 0.4) * 0.14 * len, (Math.random() - 0.5) * 0.36 * len);
+        sp.scale.setScalar(len * (0.08 + 0.1 * Math.random()));
+        (sp.material as THREE.SpriteMaterial).rotation = Math.random() * Math.PI * 2;
+        (sp.material as THREE.SpriteMaterial).opacity = Math.random() < 0.3 ? 0 : 0.55 + 0.45 * Math.random();
+      }
+    }
+    for (const sp of this.sparks) sp.visible = spark;
+  }
+
   private loadShip(): void {
     const loadId = ++this.shipLoadId; // ett äldre skepp som laddar klart efter ett byte ska inte läggas in
     this.shipMeshUnit = modelUnit();
@@ -629,6 +672,18 @@ export class Renderer {
       this.wingTips = measureWingTips(g);
       if (this.vapor) { this.scene.remove(this.vapor.group); this.vapor = null; }
       if (this.shipModel === 'jakt') { this.vapor = new VaporTrails(import.meta.env.BASE_URL + 'vfx/raptor_angstrimma.png'); this.scene.add(this.vapor.group); }
+      this.sparks = [];
+      if (def.magenta) {
+        g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
+        const tex = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_gnistor.png');
+        tex.colorSpace = THREE.SRGBColorSpace;
+        for (let i = 0; i < 6; i++) { // några små fläckar utspridda över skrovet, inte en stor över hela
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, opacity: 0 }));
+          sp.visible = false; sp.frustumCulled = false;
+          g.add(sp);
+          this.sparks.push(sp);
+        }
+      }
       this.shipMesh = g;
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, afterburner: this.shipModel === 'jakt', energy: def.energy, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
@@ -1377,7 +1432,8 @@ export class Renderer {
         const nose = done > 0 && ship.dodgeFree ? way * Math.sin(Math.PI * done) * SWERVE_NOSE_FREE : done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
         const bank = SWERVE_BANK * (way !== 0 ? 1 : 0.55) * smooth(0, 0.25, done) * (1 - smooth(0.62, 1, done)); // snabbt in, hålls, mjukt ut
         const jolt = this.landing(ship);
-        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + (holly ? env * (0.22 + 0.25 * Math.max(-1, Math.min(1, ship.velY / 8))) : nose) + nod + jolt.nose, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? (holly ? HOLLY_BANK * env : bank) : Math.PI * 2 * smooth(0, 1, done)), holly ? HOLLY_OUT * env : 0);
+        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + (holly ? env * (0.22 + 0.25 * Math.max(-1, Math.min(1, ship.velY / 8))) : nose) + nod + jolt.nose, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? (holly ? HOLLY_BANK * env : bank) : this.shipModel === 'klinga' ? 0 : Math.PI * 2 * smooth(0, 1, done)), holly ? HOLLY_OUT * env : 0); // Phantom rullar inte: osynlighet i stället (se cloakShift)
+        if (this.shipModel === 'klinga') this.cloakShift(ship.dodgeLeft > 0 ? CLOAK_TIME - ship.dodgeLeft : -1, ship.saves);
         if (holly && this.vapor && this.wingTips && env > 0.05) { // ångstrimmor: ett band från vardera vingspetsen
           [1, -1].forEach((side, i) => this.vapor!.add(i as 0 | 1, new THREE.Vector3(this.wingTips!.x, this.wingTips!.y, side * this.wingTips!.z).applyMatrix4(this.shipMesh!.matrix), this.time));
         }

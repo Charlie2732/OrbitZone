@@ -131,6 +131,8 @@ export class Ship {
   dodgeLeft = 0; dodgeFrom = 0; dodgePeak = 0; dodgeRest = 0;
   /** Raptor: väjningen är en vridning i flykten och styr inte höjden. freeDodge sätts av spelet; dodgeFree = den här väjningen gör det (du höll upp eller ner). */
   freeDodge = false; dodgeFree = false;
+  /** Phantom: väjningen är osynlighet i CLOAK_TIME sekunder utan hopp (du styr höjden som vanligt). Sätts av spelet. */
+  cloak = false;
   /** Räddningar i sista ögonblicket (ger slow motion), om den här väjningen redan bedömts, och vilan tills nästa kan räknas. */
   saves = 0; judged = false; slowRest = 0;
   /** Sant medan spelet går i slow motion. */
@@ -144,6 +146,7 @@ const TURN_FIRE_HOLD = 0.32; // elden väntar medan planet svänger runt
 export const ARRIVE_TIME = 1.2;
 export const SWERVE_TIME = 0.7;
 export const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
+export const CLOAK_TIME = 5; // Phantom: så här länge är skeppet osynligt (och går inte att träffa); vilan till nästa räknas från att det blir synligt igen
 const SWERVE_LIFT = 2; // det lilla lyftet när du flyger rakt fram
 const SWERVE_DISTANCE = 6; // så långt ur skottlinjen planet går
 const ARRIVE_FROM = 40; // så långt bakifrån (enheter) planet kommer: utanför bildens vänstra kant, så det flyger in i full fart
@@ -257,16 +260,16 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
   if (input.dodge && ship.dodgeRest <= 0 && ship.dodgeLeft <= 0) {
     // full båge upp eller ner om du styr dit; flyger du rakt fram blir det ett litet lyft ur skottlinjen. Aldrig ovanför taket eller ner i husen.
     const dir = Math.sign(input.moveY);
-    ship.dodgeLeft = SWERVE_TIME; ship.dodgeRest = SWERVE_REST;
+    ship.dodgeLeft = ship.cloak ? CLOAK_TIME : SWERVE_TIME; ship.dodgeRest = ship.cloak ? CLOAK_TIME + SWERVE_REST : SWERVE_REST;
     ship.dodgeFrom = ship.y;
     ship.judged = false;
-    ship.dodgeFree = ship.freeDodge && dir !== 0; // Raptor: håller du upp eller ner fortsätter planet dit, utan hopp eller studs
-    ship.dodgePeak = dir === 0 ? Math.min(Y_MAX, ship.y + SWERVE_LIFT) : dir > 0 ? Math.min(Y_MAX, ship.y + SWERVE_DISTANCE) : Math.max(Math.min(ship.y, Y_MIN), ship.y - SWERVE_DISTANCE);
+    ship.dodgeFree = ship.cloak || (ship.freeDodge && dir !== 0); // Raptor: håller du upp eller ner fortsätter planet dit, utan hopp eller studs
+    ship.dodgePeak = ship.cloak ? ship.y : dir === 0 ? Math.min(Y_MAX, ship.y + SWERVE_LIFT) : dir > 0 ? Math.min(Y_MAX, ship.y + SWERVE_DISTANCE) : Math.max(Math.min(ship.y, Y_MIN), ship.y - SWERVE_DISTANCE);
   }
   input.dodge = false;
   if (ship.dodgeLeft > 0) { // en båge ur skottlinjen och tillbaka till samma höjd
     // i slow motion går väjningen fort i början och lugnt i slutet: planet är ur vägen innan skottet är framme
-    const pace = ship.hurry ? 1.3 + 0.9 * Math.cos(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME)) : 1;
+    const pace = ship.hurry && !ship.cloak ? 1.3 + 0.9 * Math.cos(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME)) : 1;
     ship.dodgeLeft = Math.max(0, ship.dodgeLeft - dt * pace);
     if (ship.dodgeFree) ship.y += ship.velY * dt;
     else ship.y = ship.dodgeFrom + (ship.dodgePeak - ship.dodgeFrom) * Math.sin(Math.PI * (1 - ship.dodgeLeft / SWERVE_TIME)) ** 2; // i takt med snurren: båda börjar och slutar mjukt
@@ -901,6 +904,7 @@ export class Game {
       const keepX = input.moveX, keepDir = input.fireDir;
       if (this.level === 4) { input.moveX = Math.max(0, keepX); input.fireDir = 1; }
       ship.freeDodge = this.raptor;
+      ship.cloak = this.burst; // Phantom
       stepShip(ship, input, dt);
       if (this.level === 4) { input.moveX = keepX; input.fireDir = keepDir; ship.facing = 1; }
       if (ship.turning > 0) ship.turning -= dt;
@@ -1761,6 +1765,11 @@ export class Game {
     if (!ship.alive || ship.shield > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
     if (ship.arrive > 0) return; // inte heller under entrén
     if (this.boss.enter > 0) return; // under entrén skadar ingenting
+    if (ship.dodgeLeft > 0 && ship.cloak) { // Phantom: osynlig, allt går förbi. Bedöms hela tiden: passerar ett skott nära ger det slow motion (en gång per vilotid)
+      ship.dodgeFrom = ship.y;
+      if (this.alwaysSlow ? !ship.judged : ship.slowRest <= 0 && this.lastMoment()) { ship.judged = true; ship.saves++; ship.slowRest = TUNING.slowEvery; }
+      return;
+    }
     if (ship.dodgeLeft > 0) { // väjningen: allt går förbi
       if (!ship.judged) { // bedöms bara i ögonblicket du väjer
         ship.judged = true;

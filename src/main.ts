@@ -192,6 +192,7 @@ let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
 const SLOW_TIME = 2.8;
+const PHANTOM_SLOW_TIME = 1.5; // slow motion när ett skott passerar nära medan Phantom är osynlig (s); tonar in på 0,18 s och ut på 0,8 s
 let lastShotAt = 0;
 const BOSS_SLOW_TIME = 2.4; // slow motion när bossen dör (s)
 let bossSlowLeft = 0;
@@ -233,7 +234,7 @@ function frame(now: number): void {
   }
   // slow motion vid en riktig räddning: nästan stillastående, glider mjukt in och ännu mjukare ut
   if (game.ship.saves !== saves) {
-    saves = game.ship.saves; slowLeft = SLOW_TIME;
+    saves = game.ship.saves; slowLeft = game.burst ? PHANTOM_SLOW_TIME : SLOW_TIME; // Phantom: kort slow motion när ett skott passerar nära medan skeppet är osynligt
     hitstop = Math.max(hitstop, 0.07); // en kort frysning markerar ögonblicket
     renderer.flashFocus();
     announce('PERFECT DODGE');
