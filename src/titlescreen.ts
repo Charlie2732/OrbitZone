@@ -3,7 +3,7 @@
 // 2. Skeppsvalet: det valda skeppet stort med namnet under. Vänster/höger byter, Enter eller Start/A på handkontrollen bekräftar och startar spelet.
 // Spelet syns inte förrän skeppet är bekräftat.
 import { pixelText, pixelWidth, INTRO } from './studiointro';
-import { makeTitlePlane } from './titleplane';
+import { makeTitlePlane, planeInsets } from './titleplane';
 import { buildShipCards } from './shipinfo';
 
 let el: HTMLDivElement | null = null;
@@ -103,7 +103,7 @@ function showSelect(): void {
   stage = 'select';
   for (const child of [...el.children]) if (!(child instanceof HTMLCanvasElement && child.style.zIndex === '-1')) child.remove(); // stjärnorna står kvar
   const cur = picker?.current ?? 'klinga';
-  const w = Math.round(Math.min(window.innerWidth * 0.92, window.innerHeight * 2.1, 1200));
+  const w = Math.round(Math.min(window.innerWidth * 0.96, window.innerHeight * 2.6, 1700));
   const plane = makeTitlePlane(w, cur, {}, 0); // namnet står i rubriken ovanför, inte i bilden
   planeSetShip = plane.setShip;
   const labelOf = (id: string): string => picker?.options.find((o) => o.id === id)?.label ?? id.toUpperCase();
@@ -133,9 +133,6 @@ function showSelect(): void {
     return a;
   };
   plane.el.style.opacity = '0';
-  // planet och rubriken lyfts upp i det tomma gapet, så att planet inte hamnar bakom korten som står längst ner
-  el.style.paddingBottom = '24vh';
-  plane.el.style.marginTop = '-22vh';
   el.append(slot, plane.el, arrow('\u25C0', -1), arrow('\u25B6', 1));
   // Planets egna sida under det: tre kort, styrkor och begränsningar. Byts (tonas ut och in) när man bläddrar, tillsammans med rubriken.
   const cardsSlot = document.createElement('div');
@@ -145,6 +142,34 @@ function showSelect(): void {
   cardsSlot.append(cards);
   cardsSlot.style.opacity = '0';
   el.append(cardsSlot);
+  // Planet och rubriken placeras i det som blir över ovanför korten, och planet görs så stort att det ryms där: korten är olika höga på de två skeppen
+  // och på olika skärmar, så det kan inte vara fasta mått (annars åker planet in i texten).
+  const cardsHeight = (): number => {
+    const probe = document.createElement('div');
+    Object.assign(probe.style, { position: 'absolute', bottom: '0', left: '0', visibility: 'hidden', width: 'min(94vw, 1100px)' });
+    probe.append(cardsFor('klinga'), cardsFor('jakt'));
+    const a = probe.children[0] as HTMLElement, b = probe.children[1] as HTMLElement;
+    el!.append(probe);
+    const h = Math.max(a.offsetHeight, b.offsetHeight);
+    probe.remove();
+    return h;
+  };
+  const fit = (): void => {
+    if (!el) return;
+    const pad = cardsHeight() + window.innerHeight * 0.025 + 14; // korten + deras avstånd till kanten + lite luft
+    el.style.paddingBottom = `${pad}px`;
+    const gap = window.innerHeight * 0.015, avail = window.innerHeight - pad - slot.offsetHeight - gap - 8;
+    const ins = planeInsets(), seen = 1 - ins.top - ins.bottom; // den del av planets ruta där planet faktiskt syns
+    const wFit = Math.max(320, Math.min(w, avail * 0.86 / (0.4 * seen)));
+    const h = Math.round(wFit * 0.4);
+    plane.el.style.width = `${Math.round(wFit)}px`;
+    plane.el.style.height = `${h}px`;
+    plane.el.style.marginTop = `${-Math.round(ins.top * h)}px`; // rutans tomma kanter får gå in över rubriken och texten, planet själv gör det inte
+    plane.el.style.marginBottom = `${-Math.round(ins.bottom * h)}px`;
+  };
+  fit();
+  void document.fonts?.ready.then(fit);
+  window.addEventListener('resize', fit);
   const baseHeaderSet = headerSet;
   let cardSwap = 0;
   headerSet = (id: string): void => {

@@ -7,11 +7,21 @@
  * scale/dy: planets visade storlek och sänkning (procent av bildens höjd), så att båda planen får ungefär lika stor yta och inget går upp över rubriken.
  * Raptors bild är hög (planet sett uppifrån), Phantoms är bred, därför olika faktorer.
  */
-const PLANES: Record<string, { still: string; flame?: string; glow: string; scale: number; dy: number }> = {
-  klinga: { still: 'plan-start.webp', flame: 'plan-start-eld.webp', glow: '#c05cff', scale: 0.65, dy: 0 },
-  jakt: { still: 'plan-start-jakt.png', flame: 'plan-start-jakt-eld.png', glow: '#4aa8ff', scale: 0.74, dy: 8 }, // Raptor (x09): bilden uppifrån och en blå eld bakom utblåsen
+const PLANES: Record<string, { still: string; flame?: string; glow: string; scale: number; dy: number; y0: number; y1: number }> = {
+  klinga: { still: 'plan-start.webp', flame: 'plan-start-eld.webp', glow: '#c05cff', scale: 0.92, dy: 0, y0: 0.156, y1: 0.878 },
+  jakt: { still: 'plan-start-jakt.png', flame: 'plan-start-jakt-eld.png', glow: '#4aa8ff', scale: 1.0, dy: 6, y0: 0.314, y1: 0.908 }, // Raptor (x09): bilden uppifrån och en blå eld bakom utblåsen
 };
 const SWITCH_MS = 420;
+
+/** y0/y1 = var planet (med sken) börjar och slutar i bildens höjd. Härifrån räknas hur mycket av planets ruta som är tomt över och under för båda planen, så att skeppsvalet kan placera rutan utan att planet kommer in i texten. */
+export function planeInsets(): { top: number; bottom: number } {
+  let top = 1, bottom = 1;
+  for (const p of Object.values(PLANES)) {
+    top = Math.min(top, (1 - p.scale) / 2 + p.scale * p.y0 + p.dy / 100);
+    bottom = Math.min(bottom, 1 - ((1 - p.scale) / 2 + p.scale * p.y1 + p.dy / 100));
+  }
+  return { top: Math.max(0, top), bottom: Math.max(0, bottom) };
+}
 
 /** Planet som ett litet block med bredden `width`. ready löser när bilderna är avkodade och kan visas. setShip byter skepp med en övertoning. */
 export function makeTitlePlane(width: number, first = 'klinga', names: Record<string, string> = {}, captionPx = 16): { el: HTMLDivElement; ready: Promise<void>; setShip: (id: string) => void } {
