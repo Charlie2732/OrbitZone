@@ -36,6 +36,7 @@ import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } f
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
 /** Osynlighetens förlopp (S = fläckarnas spridning, C = andel glas). Tider i sekunder. */
+const BOLT_CLUSTERS = 5, BOLTS_PER = 4, BOLT_VARIANTS = 8, BOLT_HZ = 9; // elektriska slingor: klungor, slingor per klunga, former i bildatlasen, hur många gånger i sekunden de byter
 const CLOAK_FADE = 0.9; // så länge tar en övergång
 const CLOAK_SEQ = 2.4; // hela förloppet vid slow motion (verklig tid)
 const sm01 = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -256,6 +257,10 @@ export class Renderer {
   private shipMesh: THREE.Group | null = null;
   /** Phantoms osynlighet: böjningspasset i bildkedjan, de små blå gnistorna (phantom_gnistor.png) och flimret när ett skott passerar nära. */
   private cloakPass!: CloakPass;
+  /** De blå elektriska slingorna: färdiga slingbilder (ritas en gång i makeBoltAtlas) som små ytor i klungor över skeppet. */
+  private bolts: THREE.Sprite[] = [];
+  private boltT = 0;
+  private pZoom = 0; private zoomNow = 0; private zoomTarget = 0; // Phantoms inzoomning vid slow motion (0–1, mjukad)
   private glitchT = -1; // sekunder sedan flimret startade (-1 = inget flimmer)
   private cloakSaves = 0;
   private cloakNow = 0;
@@ -668,6 +673,34 @@ export class Renderer {
     p.trans = 4 * C * (1 - C); p.time = now;
     p.enabled = (C > 0.003 || S > 0.003) && !this.test.bloom;
     if (this.jets) this.jets.group.visible = C < 0.5; // inget motorsken på ett osynligt skepp
+    this.updateBolts(S, now, dt);
+    this.zoomTarget = mode === 'slow' ? 1 : 0; // testläget ?cloak=slow:t zoomar också
+  }
+
+  /** De elektriska slingorna: BOLT_CLUSTERS klungor som kryper längs skrovet; varje klunga byter form och plats BOLT_HZ gånger i sekunden. S = hur långt förloppet kommit (0 = inga). */
+  private updateBolts(S: number, now: number, dt: number): void {
+    this.boltT -= dt;
+    const len = this.shipDef.length * this.shipMeshUnit, power = sm01(0.02, 0.3, S);
+    const active = Math.ceil(S * BOLT_CLUSTERS - 0.001);
+    const redo = this.boltT <= 0;
+    if (redo) this.boltT = 1 / BOLT_HZ;
+    this.bolts.forEach((sp, i) => {
+      const k = Math.floor(i / BOLTS_PER), on = k < active && power > 0;
+      sp.visible = on;
+      if (!on) return;
+      const m = sp.material as THREE.SpriteMaterial;
+      if (redo) { // ny form, ny plats i klungan, nytt läge
+        const cx = Math.sin(now * 0.7 + k * 1.9) * 0.32 * len, cz = Math.sin(now * 0.9 + k * 2.3) * 0.2 * len, cy = 0.03 * len;
+        sp.position.set(cx + (Math.random() - 0.5) * 0.14 * len, cy + (Math.random() - 0.5) * 0.05 * len, cz + (Math.random() - 0.5) * 0.1 * len);
+        sp.scale.setScalar(len * (0.13 + 0.1 * Math.random()));
+        m.rotation = Math.random() * Math.PI * 2;
+        const v = Math.floor(Math.random() * BOLT_VARIANTS);
+        m.map!.offset.set(v / BOLT_VARIANTS, 0);
+        m.userData.base = Math.random() < 0.2 ? 0 : 0.7 + 0.3 * Math.random(); // några slocknar
+      }
+      m.opacity = (m.userData.base ?? 1) * power;
+      m.color.setScalar(1.7); // över 1: bloom tar den vita kärnan och det blå skenet
+    });
   }
 
   private loadShip(): void {
@@ -686,6 +719,18 @@ export class Renderer {
       if (this.vapor) { this.scene.remove(this.vapor.group); this.vapor = null; }
       if (this.shipModel === 'jakt') { this.vapor = new VaporTrails(import.meta.env.BASE_URL + 'vfx/raptor_angstrimma.png'); this.scene.add(this.vapor.group); }
       if (def.magenta) g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
+      this.bolts = [];
+      if (def.magenta) {
+        const atlas = makeBoltAtlas();
+        for (let i = 0; i < BOLT_CLUSTERS * BOLTS_PER; i++) {
+          const tex = atlas.clone(); tex.needsUpdate = true; // egen utsnittsruta per yta
+          tex.repeat.set(1 / BOLT_VARIANTS, 1);
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false, opacity: 0 }));
+          sp.visible = false; sp.frustumCulled = false; sp.renderOrder = 5;
+          g.add(sp);
+          this.bolts.push(sp);
+        }
+      }
       this.shipMesh = g;
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, afterburner: this.shipModel === 'jakt', energy: def.energy, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
@@ -1546,13 +1591,19 @@ export class Renderer {
   /** Slow motion: bilden zoomar in på planet och drar det in mot mitten, så att det syns helt. */
   private focusOn(theta: number, y: number): void {
     if (this.zoomed) { this.camera.clearViewOffset(); this.zoomed = false; }
-    if (this.slow <= 0) return;
+    let sl = this.slow;
+    if (this.shipModel === 'klinga') { // Phantom: mjuk inzoomning till ungefär dubbel storlek under hela förloppet, och mjukt tillbaka
+      const now = performance.now() / 1000, dt = Math.min(0.1, now - this.zoomNow); this.zoomNow = now;
+      this.pZoom += (Math.max(this.slow, this.zoomTarget) - this.pZoom) * (1 - Math.exp(-5 * dt));
+      sl = this.pZoom < 0.004 ? 0 : this.pZoom;
+    }
+    if (sl <= 0) return;
     this.camera.updateMatrixWorld();
     const p = new THREE.Vector3(RADIUS * Math.sin(theta), y, RADIUS * Math.cos(theta)).project(this.camera);
-    const zoom = 1 + 0.6 * this.slow, w = window.innerWidth, h = window.innerHeight;
+    const zoom = 1 + (this.shipModel === 'klinga' ? 1.0 : 0.6) * sl, w = window.innerWidth, h = window.innerHeight;
     const px = ((p.x + 1) / 2) * w, py = ((1 - p.y) / 2) * h; // planets plats utan zoom
     const at = (from: number, size: number) => { // var utsnittet börjar för att planet ska hamna en bit närmare mitten
-      const on = from + (size / 2 - from) * 0.7 * this.slow;
+      const on = from + (size / 2 - from) * 0.7 * sl;
       return Math.min(size * (1 - 1 / zoom), Math.max(0, from - on / zoom));
     };
     this.camera.setViewOffset(w, h, at(px, w), at(py, h), w / zoom, h / zoom);
@@ -1984,6 +2035,38 @@ export class Renderer {
     this.camera.position.y += ny * amp;
     this.camera.lookAt(RADIUS * s, this.camY - ny * amp, RADIUS * c);
   }
+}
+
+/** Slingbilderna: BOLT_VARIANTS färdiga, taggiga elektriska slingor (vit-cyan kärna, blå ytterkant med sken) i en rad. Ritas en gång med fast slumpföljd. */
+function makeBoltAtlas(): THREE.CanvasTexture {
+  const cell = 128, c = document.createElement('canvas');
+  c.width = cell * BOLT_VARIANTS; c.height = cell;
+  const g = c.getContext('2d')!;
+  let seed = 12345;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let v = 0; v < BOLT_VARIANTS; v++) {
+    const ox = v * cell, paths: [number, number][][] = [];
+    const walk = (x: number, y: number, ang: number, steps: number, step: number): void => { // en ringlande, taggig linje
+      const pts: [number, number][] = [[x, y]];
+      for (let i = 0; i < steps; i++) { ang += (rnd() - 0.5) * 1.9; x += Math.cos(ang) * step * (0.6 + rnd() * 0.8); y += Math.sin(ang) * step * (0.6 + rnd() * 0.8); pts.push([x, y]); if (i > 1 && rnd() < 0.18 && steps > 6) walk(x, y, ang + (rnd() < 0.5 ? 1 : -1) * (0.7 + rnd() * 0.8), Math.floor(steps / 2.5), step * 0.85); }
+      paths.push(pts);
+    };
+    walk(cell * (0.18 + rnd() * 0.12), cell * (0.3 + rnd() * 0.4), (rnd() - 0.5) * 1.2, 11, 9);
+    const stroke = (w: number, col: string, blur: number): void => {
+      g.save(); g.beginPath(); g.rect(ox, 0, cell, cell); g.clip();
+      g.strokeStyle = col; g.lineWidth = w; g.shadowColor = 'rgba(40,110,255,1)'; g.shadowBlur = blur;
+      for (const p of paths) { g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(ox + x, y) : g.moveTo(ox + x, y))); g.stroke(); }
+      g.restore();
+    };
+    stroke(6, 'rgba(20,70,255,0.35)', 10); // sken
+    stroke(3, 'rgba(50,130,255,0.95)', 6); // blå ytterkant
+    stroke(1.2, 'rgba(225,252,255,1)', 2); // vit-cyan kärna
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  return tex;
 }
 
 /** Himmel: lodrät toning från lila till nästan svart. */
