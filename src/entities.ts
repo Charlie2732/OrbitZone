@@ -29,6 +29,15 @@ export const BOMBS = 2; // så många bomber har du när banan börjar
 export const MAX_BOMBS = 3;
 export const BOMB_TIME = 0.6; // så länge tar chockvågen att nå ut
 export const BOMB_BOSS = 0.1; // andel av bossens liv som en bomb tar
+// Plasma storm (?plasma, Phantoms bomb på test): blå blixtar hoppar från skeppet mellan fienderna i kedjor
+export const STORM_TIME = 1.3; // så länge stormen pågår (s)
+export const STORM_RANGE = 60; // första målet måste finnas så här nära skeppet
+export const STORM_JUMP = 28; // en blixt hoppar högst så här långt till nästa mål
+export const STORM_CHAINS = 4; // så många kedjor som startar från skeppet
+export const STORM_HOPS = 6; // högst så många hopp per kedja
+export const STORM_TICK = 0.06; // tid mellan hoppen (s)
+export const STORM_CLEAR = 6; // fiendeskott så här nära en träff slocknar
+export const STORM_SHOW = 0.6; // så länge en blixt syns (s)
 export const RAIL_RANGE = 45; // skepp 2: så långt fram strålen når (lite längre än synfältet)
 export const RAIL_SHOW = 0.4; // sekunder strålen syns
 const RAIL_MIN_POWER = 0.25; // ett kort tryck ger en svag stråle
@@ -300,6 +309,14 @@ export class Game {
   endlessBombs = false; // ?bomber: bomberna tar aldrig slut, bara för test
   /** Bombens chockvåg: var den startade och hur länge den vuxit. */
   wave = { active: false, t: 0, theta: 0, y: 0, hitBoss: false };
+  /** ?plasma: Phantoms bomb är en plasma storm i stället för chockvågen (test). strikes = blixtarna som syns, chains = kedjornas nuvarande ände. */
+  plasma = false;
+  plasmaStorm = {
+    active: false, t: 0, tick: 0, hitBoss: false,
+    strikes: [] as { a: { theta: number; y: number }; b: { theta: number; y: number }; age: number }[],
+    chains: [] as { theta: number; y: number; hops: number }[],
+    struck: new Set<object>(),
+  };
   /** Skepp 2 (?skepp=2): bomben som Klinga, och railgun på väja-knappen (Shift/LT) i stället för roll och slow motion. */
   skepp2 = false;
   /** Raptor (valt i menyn): bomb-knappen avfyrar målsökande robotar (samma antal som bomberna) i stället för chockvågen. */
@@ -806,6 +823,48 @@ export class Game {
     hooks.bomb?.(s);
   }
 
+  /** Plasma storm: STORM_CHAINS kedjor av blixtar startar från skeppet och hoppar från fiende till fiende. En i taget. */
+  private useStorm(hooks: Hooks): void {
+    const s = this.ship, st = this.plasmaStorm;
+    if (!s.alive || this.state !== 'play' || this.bombs <= 0 || st.active) return;
+    if (!this.endlessBombs) this.bombs--;
+    st.active = true; st.t = 0; st.tick = 0; st.hitBoss = false; st.struck.clear();
+    st.chains = Array.from({ length: STORM_CHAINS }, () => ({ theta: s.theta, y: s.y, hops: 0 }));
+    hooks.bomb?.(s);
+  }
+
+  /** Varje tick hoppar varje kedja till närmaste mål (högst STORM_JUMP bort, första hoppet högst STORM_RANGE från skeppet). Fienden sprängs, skott i närheten slocknar, bossen tar en gång lika mycket som en bomb. */
+  private updateStorm(dt: number, hooks: Hooks): void {
+    const st = this.plasmaStorm;
+    for (const k of st.strikes) k.age += dt;
+    while (st.strikes.length && st.strikes[0].age > STORM_SHOW) st.strikes.shift();
+    if (!st.active) return;
+    st.t += dt; st.tick -= dt;
+    const dist = (a: { theta: number; y: number }, b: { theta: number; y: number }) => Math.hypot(angleDiff(a.theta, b.theta) * RADIUS, a.y - b.y);
+    while (st.tick <= 0 && st.t < STORM_TIME) {
+      st.tick += STORM_TICK;
+      for (const c of st.chains) {
+        if (c.hops >= STORM_HOPS) continue;
+        const reach = c.hops === 0 ? STORM_RANGE : STORM_JUMP;
+        let best: { theta: number; y: number } | null = null, bestEnemy: Enemy | null = null, bestD = reach;
+        for (const e of this.enemies) {
+          if (!e.alive || e.waiting || st.struck.has(e)) continue;
+          const d = dist(c, e);
+          if (d < bestD) { bestD = d; best = e; bestEnemy = e; }
+        }
+        let bossTarget = false;
+        if (this.boss.active && !st.hitBoss) { const d = dist(c, this.boss); if (d < bestD) { bestD = d; best = this.boss; bestEnemy = null; bossTarget = true; } }
+        if (!best) { c.hops = STORM_HOPS; continue; } // kedjan är slut
+        st.strikes.push({ a: { theta: c.theta, y: c.y }, b: { theta: best.theta, y: best.y }, age: 0 });
+        c.theta = best.theta; c.y = best.y; c.hops++;
+        for (const b of this.enemyBullets) if (b.alive && dist(b, best) < STORM_CLEAR) b.alive = false;
+        if (bossTarget) { st.hitBoss = true; this.damageBoss(TUNING.bossHealth * BOMB_BOSS, false, hooks); }
+        else if (bestEnemy) { st.struck.add(bestEnemy); this.killEnemy(bestEnemy, hooks, true); }
+      }
+    }
+    if (st.t >= STORM_TIME) st.active = false;
+  }
+
   /** Railgun (skepp 2): håll in Shift/LT för att ladda, släpp för att skjuta. Ju längre laddning (upp till laddtiden), desto kraftigare stråle. */
   private runRail(dt: number, input: Input, hooks: Hooks): void {
     const r = this.rail, s = this.ship;
@@ -889,7 +948,7 @@ export class Game {
   update(dt: number, input: Input, hooks: Hooks): void {
     if (this.introHold > 0 || this.ship.arrive > 0) input = { moveX: 0, moveY: 0, fire: false, fireDir: 0 }; // banintrot och entrén: ingenting du trycker styr skeppet, och du kan varken skjuta eller ta skada
     if (this.skepp2) this.runRail(dt, input, hooks); // skepp 2: Shift/LT laddar railgun (ingen roll, ingen slow motion)
-    if (input.bomb) { input.bomb = false; if (this.raptor) this.useMissiles(hooks); else this.useBomb(hooks); } // bomben: chockvåg på Phantom, målsökande robotar på Raptor
+    if (input.bomb) { input.bomb = false; if (this.raptor) this.useMissiles(hooks); else if (this.plasma && this.burst) this.useStorm(hooks); else this.useBomb(hooks); } // bomben: chockvåg på Phantom, målsökande robotar på Raptor
     this.time += dt;
     this.stormT = this.level === 2 ? this.stormT + dt : 0; // samma klocka som sandstormens utseende (render.ts): 0 utanför bana 2
     if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
@@ -1062,6 +1121,7 @@ export class Game {
       }
     }
     this.updateWave(dt, hooks);
+    this.updateStorm(dt, hooks);
     this.updateMissiles(dt, hooks);
     this.updateBurst(dt, input, hooks);
     this.updatePulse(dt);

@@ -21,6 +21,7 @@ import { cityBuildings, CITY_BASE_Y } from './city';
 import { makeCrystalMesh } from './crystal';
 import { makeShieldMesh } from './shield';
 import { makeShockwave } from './shockwave';
+import { makePlasma } from './plasmastorm';
 import { makeDesert, type Desert } from './desert';
 import { makeIce, type IceWorld } from './ice';
 import { makeVolcano, type VolcanoWorld } from './volcano';
@@ -366,7 +367,7 @@ export class Renderer {
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, makeCityGround(RADIUS), this.citySky.mesh];
-    this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.shock.mesh, this.rift.mesh, this.sand.group);
+    this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.shock.mesh, this.plasmaStorm.mesh, this.rift.mesh, this.sand.group);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera, this.sandstorm);
@@ -1366,6 +1367,7 @@ export class Renderer {
   private gemDummy = new THREE.Object3D();
   private shield = makeShieldMesh();
   private shock = makeShockwave(RADIUS + 0.6);
+  private plasmaStorm = makePlasma(RADIUS + 0.8);
   /** 0–1: hur djupt i slow motion bilden är. */
   slow = 0;
   private rift = makeRift();
@@ -1654,6 +1656,7 @@ export class Renderer {
     n = this.writeCrystals(n, m, col, e, game);
     this.placeShield(game);
     this.shock.update(game.wave);
+    this.plasmaStorm.update(game.plasmaStorm, game.time, this.camera);
     this.greens.count = this.greenCount;
     this.greens.instanceMatrix.needsUpdate = true;
     this.greens.instanceColor!.needsUpdate = true;

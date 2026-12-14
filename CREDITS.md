@@ -30,3 +30,4 @@
 - Elektriska slingor (Phantoms osynlighet): ritade av Claude med kod (`makeBoltAtlas` i `src/render.ts`), ingen extern bild
 - Skottbild Phantom och ångstrimma Raptor: genererade av användaren i Meshy (Meshy Pro), beskurna och justerade av Claude (`public/vfx/phantom_skott.png`, `public/vfx/raptor_angstrimma.png`)
 - Skottbild Raptor: ritad av Claude med kod, ingen extern källa (`public/vfx/raptor_skott.png`)
+- Plasma storm (Phantoms bomb, ?plasma): blixtbild och träffbild genererade av användaren i Meshy (Meshy Pro), beskurna av Claude (`public/vfx/plasma_blixt.png`, `public/vfx/plasma_traff.png`)
