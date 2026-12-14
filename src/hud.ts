@@ -1,5 +1,5 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
-import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, type Game } from './entities';
+import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game } from './entities';
 import { TUNING } from './tuning';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
@@ -40,7 +40,7 @@ css(bombs, { position: 'fixed', top: '42px', left: '14px', zIndex: '5', pointerE
 const burstEl = document.createElement('div');
 css(burstEl, { position: 'fixed', top: '66px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
 const burstLabel = document.createElement('span');
-css(burstLabel, { display: 'inline-block', width: 'calc(13ch + 26px)' }); // lika bred som den längsta texten, så båda staplarna börjar och slutar på samma ställe
+css(burstLabel, { display: 'inline-block', width: 'calc(18ch + 26px)', whiteSpace: 'nowrap' }); // lika bred som den längsta texten, så båda staplarna börjar och slutar på samma ställe
 const burstTrack = document.createElement('div');
 css(burstTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
 const burstFill = document.createElement('div');
@@ -52,7 +52,7 @@ burstEl.append(burstLabel, burstTrack);
 const slowEl = document.createElement('div');
 css(slowEl, { position: 'fixed', top: '88px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
 const slowLabel = document.createElement('span');
-css(slowLabel, { display: 'inline-block', width: 'calc(13ch + 26px)' });
+css(slowLabel, { display: 'inline-block', width: 'calc(18ch + 26px)', whiteSpace: 'nowrap' });
 const slowTrack = document.createElement('div');
 css(slowTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
 const slowFill = document.createElement('div');
@@ -127,18 +127,20 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   const sr = game.ship.slowRest, sReady = sr <= 0, sPct = sReady ? 100 : Math.floor((1 - sr / Math.max(1, TUNING.slowEvery)) * 50) * 2;
   const sShow = !game.skepp2; // skepp 2 har ingen väjning
   // Phantom: samma plats och stil, men mätaren visar osynligheten: CLOAK READY (full), CLOAKED (töms medan skeppet är osynligt), CLOAK (fylls medan den laddar om)
-  const ship = game.ship, phantom = game.burst;
-  const cloaked = phantom && ship.dodgeLeft > 0, cloakReady = phantom && !cloaked && ship.dodgeRest <= 0;
-  const cPct = cloaked ? Math.round((ship.dodgeLeft / CLOAK_TIME) * 50) * 2 : cloakReady ? 100 : Math.round((1 - ship.dodgeRest / SWERVE_REST) * 50) * 2;
-  const mode = phantom ? (cloaked ? 'k' : cloakReady ? 'r' : 'c') : sReady ? 'r' : 'c';
-  const mPct = phantom ? Math.max(0, Math.min(100, cPct)) : sPct;
-  set('slowbar', sShow ? `${phantom ? 'p' : ''}${mode}${mPct}` : 'off', () => {
+  // Raptor: samma sak för BREAK TURN: BREAK TURN READY (full), BREAK TURN (töms under svängen, och fylls sedan medan den laddar om)
+  const ship = game.ship, phantom = game.burst, raptor = game.raptor && !phantom, own = phantom || raptor;
+  const activeFor = phantom ? CLOAK_TIME : SWERVE_TIME, restFor = phantom ? SWERVE_REST : SWERVE_REST - SWERVE_TIME; // vilan som återstår när själva förmågan är slut
+  const abilOn = own && ship.dodgeLeft > 0, abilReady = own && !abilOn && ship.dodgeRest <= 0;
+  const aPct = abilOn ? Math.round((ship.dodgeLeft / activeFor) * 50) * 2 : abilReady ? 100 : Math.round((1 - ship.dodgeRest / restFor) * 50) * 2;
+  const mode = own ? (abilOn ? 'k' : abilReady ? 'r' : 'c') : sReady ? 'r' : 'c';
+  const mPct = own ? Math.max(0, Math.min(100, aPct)) : sPct;
+  set('slowbar', sShow ? `${phantom ? 'p' : raptor ? 'j' : ''}${mode}${mPct}` : 'off', () => {
     slowEl.style.display = sShow ? 'flex' : 'none';
-    slowLabel.textContent = phantom ? (cloaked ? 'CLOAKED' : cloakReady ? 'CLOAK READY' : 'CLOAK') : sReady ? 'SLOW-MO READY' : 'SLOW-MO';
+    slowLabel.textContent = phantom ? (abilOn ? 'CLOAKED' : abilReady ? 'CLOAK READY' : 'CLOAK') : raptor ? (abilReady ? 'BREAK TURN READY' : 'BREAK TURN') : sReady ? 'SLOW-MO READY' : 'SLOW-MO';
     slowFill.style.width = `${mPct}%`;
-    const lit = phantom ? cloakReady : sReady;
-    slowEl.style.color = cloaked ? '#e9b8ff' : lit ? '#bdf3ff' : '#9a8ab8';
-    slowEl.style.textShadow = cloaked ? '0 0 10px #d94dff' : lit ? '0 0 8px #60d8ff' : 'none';
+    const lit = own ? abilReady : sReady;
+    slowEl.style.color = abilOn ? (phantom ? '#e9b8ff' : '#a8d4ff') : lit ? '#bdf3ff' : '#9a8ab8';
+    slowEl.style.textShadow = abilOn ? (phantom ? '0 0 10px #d94dff' : '0 0 10px #3a9bff') : lit ? '0 0 8px #60d8ff' : 'none';
   });
 
   const boss = game.boss;

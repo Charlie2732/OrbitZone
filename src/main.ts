@@ -237,7 +237,7 @@ function frame(now: number): void {
     saves = game.ship.saves; slowLeft = game.burst ? PHANTOM_SLOW_TIME : SLOW_TIME; // Phantom: kort slow motion när ett skott passerar nära medan skeppet är osynligt
     hitstop = Math.max(hitstop, 0.07); // en kort frysning markerar ögonblicket
     renderer.flashFocus();
-    announce(game.burst ? 'PERFECT CLOAK' : 'PERFECT DODGE'); // Phantom: samma ruta, men det är osynligheten som räddade
+    announce(game.burst ? 'PERFECT CLOAK' : game.raptor ? 'PERFECT BREAK TURN' : 'PERFECT DODGE'); // Phantom: samma ruta, men det är osynligheten som räddade
     rumble(0.3, 0.7, 220, TUNING.rumble);
   }
   slowLeft = Math.max(0, slowLeft - dt);

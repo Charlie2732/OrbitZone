@@ -58,7 +58,8 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
       rows: [
         ['SPECIAL [V]', 'PIERCE', `longer shots go through enemies, x${num(TUNING.pierceDamage, 0)} damage to half-moons, heavy drones and bosses, ${num(TUNING.pierceTime)} s, recharge ${num(TUNING.pierceCooldown, 0)} s`],
         ['BOMB [B]', 'HOMING MISSILES', `${num(TUNING.missileCount, 0)} per volley, they pick their own targets, blast radius ${num(TUNING.missileBlast)} units, fly up to ${num(TUNING.missileLife)} s`],
-        ['DODGE [SHIFT]', 'BREAK TURN', `a hard banked turn, the nose pulls into the move, ${num(SWERVE_TIME)} s untouchable, then ${num(SWERVE_REST)} s before the next`],
+        ['DODGE [SHIFT]', 'BREAK TURN', `a hard banked turn, the nose pulls into the move. ${num(SWERVE_TIME)} s untouchable, ready again ${num(SWERVE_REST)} s after you start.
+PERFECT BREAK TURN: start the turn at the last moment before a shot or enemy reaches you and you get slow motion, at most once every ${num(TUNING.slowEvery, 0)} s.`],
       ],
       strengths: [
         'Pierce hits every enemy lined up in the path of a shot, and each shot keeps going.',
