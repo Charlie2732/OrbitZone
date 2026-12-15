@@ -19,7 +19,7 @@ import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from '.
 import { type VoxelModel } from './voxels';
 import { cityBuildings, CITY_BASE_Y } from './city';
 import { makeCrystalMesh } from './crystal';
-import { makeShieldMesh } from './shield';
+import { makeShieldMesh, makeCarriedShieldMesh } from './shield';
 import { makeShockwave } from './shockwave';
 import { makePlasma } from './plasmastorm';
 import { makeDesert, type Desert } from './desert';
@@ -63,7 +63,7 @@ const BLAST_TINT: number[][] = [[1.0, 0.3, 0.9], [1.0, 0.55, 0.12], [0.3, 0.7, 1
 /** Färgton per bana (1–4): färgad skugga mot kanterna och ett mycket svagt skimmer över hela bilden. Neon, öken, is, lava. */
 const tintOf = (r: number, g: number, b: number, edge: number, wash: number): string => `radial-gradient(ellipse at center, rgba(${r},${g},${b},0) 45%, rgba(${r},${g},${b},${edge}) 100%), linear-gradient(rgba(${r},${g},${b},${wash}), rgba(${r},${g},${b},${wash}))`;
 const LEVEL_TINT = [tintOf(50, 0, 85, 0.6, 0.04), 'none', 'none', 'none']; // bara bana 1 har en ton (lila hörn); banorna 2–4 är orörda
-const STREAKS = 256; // högst så många spårljusstreck samtidigt (128 skott x 2 kanoner)
+const STREAKS = 384; // högst så många spårljusstreck samtidigt (128 skott x 3 kanoner)
 
 const BODY_CAPACITY = 40000;
 const TURN_TIME = 0.55; // så länge tar den branta svängen
@@ -375,7 +375,7 @@ export class Renderer {
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, makeCityGround(RADIUS), this.citySky.mesh];
-    this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.shock.mesh, this.plasmaStorm.mesh, this.rift.mesh, this.sand.group);
+    this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.carry, this.shock.mesh, this.plasmaStorm.mesh, this.rift.mesh, this.sand.group);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
     this.scene.add(this.camera, this.sandstorm);
@@ -1376,6 +1376,7 @@ export class Renderer {
   private gems = makeCrystalMesh(80);
   private gemDummy = new THREE.Object3D();
   private shield = makeShieldMesh();
+  private carry = makeCarriedShieldMesh();
   private shock = makeShockwave(RADIUS + 0.6);
   private plasmaStorm = makePlasma(RADIUS + 0.8);
   /** 0–1: hur djupt i slow motion bilden är. */
@@ -1669,6 +1670,7 @@ export class Renderer {
     n = this.writeMissiles(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     this.placeShield(game);
+    this.placeCarriedShield(game);
     this.shock.update(game.wave);
     this.plasmaStorm.update(game.plasmaStorm, game.time, this.camera);
     this.greens.count = this.greenCount;
@@ -1755,17 +1757,17 @@ export class Renderer {
     const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? (isRaptor ? this.raptorTex : this.phantomTex) : this.tracerTex;
     if (smat.map !== want) { smat.map = want; smat.needsUpdate = true; }
     for (const b of game.bullets) {
-      if (!b.alive || n + 4 > MAX_PARTICLES || s + b.guns.length > STREAKS) continue;
+      if (!b.alive || n + 4 > MAX_PARTICLES || s + b.gunCount > STREAKS) continue;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
       const length = Math.min(sprite && !isRaptor ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * (sprite && b.pierce ? 1.5 : 1) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
       const width = 0.3 * TUNING.modelScale;
       let gi = 0;
       const sepDir = this.gunSepDir(b.y, b.guns[0].y - b.guns[1].y, b.guns[0].out - b.guns[1].out); // vilken kanon som ligger högst i bilden just nu
       const single = this.shipModel === 'klinga'; // Phantom: ett skott ur nosen i stället för ett ur vardera spjutspets (träffen räknas redan i mitten, så skadan är densamma)
-      for (const gun of single ? b.guns.slice(0, 1).map(() => ({ theta: 0, y: 0, out: 0 })) : b.guns) {
+      for (const gun of single ? b.guns.slice(0, 1).map(() => ({ theta: 0, y: 0, out: 0 })) : b.guns.slice(0, b.gunCount)) {
         const first = gi++ === 0;
         const len = first ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
-        const th = b.theta + gun.theta, y = b.y + gun.y + (single ? 0 : (first ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale), r = RADIUS + gun.out; // litet lodrätt avstånd, bara i bilden: mitt i bild ligger kanonerna annars exakt bakom varandra
+        const th = b.theta + gun.theta, y = b.y + gun.y + (single || gi === 3 ? 0 : (first ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale), r = RADIUS + gun.out; // litet lodrätt avstånd, bara i bilden: mitt i bild ligger kanonerna annars exakt bakom varandra
         const sn = Math.sin(th), cs = Math.cos(th);
         const dx = (vt / speed) * cs, dy = b.velY / speed, dz = -(vt / speed) * sn; // flygriktningen i världen
         let sx = dy * view[2] - dz * view[1], sy = dz * view[0] - dx * view[2], sz = dx * view[1] - dy * view[0]; // sidled: vinkelrätt mot flygriktning och blick
@@ -1988,6 +1990,17 @@ export class Renderer {
     sh.rotation.y = ship.theta;
     sh.scale.set(R * 1.15, R * 0.7, R * 0.7);
     sh.material.uniforms.uTime.value = this.time;
+  }
+
+  /** Den burna skölden (roulettens SHIELD): en tunn guldgrön ring runt skeppet som pulserar, tydligt annorlunda än den blå bubblan efter en död. */
+  private placeCarriedShield(game: Game): void {
+    const ship = game.ship, m = this.carry;
+    m.visible = ship.alive && ship.carried;
+    if (!m.visible) return;
+    const R = 2.4 * TUNING.shipScale * (1 + 0.03 * Math.sin(this.time * 5));
+    m.position.set(RADIUS * Math.sin(ship.theta), ship.y, RADIUS * Math.cos(ship.theta));
+    m.rotation.y = ship.theta;
+    m.scale.set(R, R, R);
   }
 
   /** Laserstrålar: en rad röda glödpuffar bakåt längs färdriktningen, vitrosa i spetsen och allt rödare och mindre bakåt. */

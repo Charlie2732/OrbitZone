@@ -1,5 +1,5 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
-import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game } from './entities';
+import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game, type Reward } from './entities';
 import { TUNING } from './tuning';
 import { COMBO_MAX, gradeFor, getRecord, saveRecord, type Grade } from './score';
 
@@ -69,6 +69,28 @@ css(slowFill, { height: '100%', background: 'currentColor', width: '0%' });
 slowTrack.append(slowFill);
 slowEl.append(slowLabel, slowTrack);
 
+// Rouletten när POWER-mätaren blivit full (bana 1–2): en liten ruta under mätaren som snurrar och stannar, och en stor text mitt på skärmen när den stannat.
+const REWARD_TEXT: Record<Reward, { name: string; color: string }> = {
+  bomb: { name: 'BOMB', color: '#ffd27a' }, shield: { name: 'SHIELD', color: '#b6ff5a' }, weapon: { name: 'WEAPON UP', color: '#ff8a5a' }, life: { name: 'EXTRA LIFE', color: '#ff6a9a' },
+};
+const REWARD_ORDER: Reward[] = ['bomb', 'shield', 'weapon', 'life'];
+const rouletteEl = document.createElement('div');
+css(rouletteEl, { position: 'fixed', top: '56px', left: '50%', transform: 'translateX(-50%)', zIndex: '5', pointerEvents: 'none', display: 'none', minWidth: '150px', padding: '3px 14px', boxSizing: 'border-box', textAlign: 'center', font: 'bold 15px monospace', letterSpacing: '3px', border: '2px solid currentColor', background: 'rgba(4,14,24,0.75)' });
+const rewardBig = document.createElement('div');
+css(rewardBig, { position: 'fixed', top: '36%', left: '0', right: '0', zIndex: '6', pointerEvents: 'none', textAlign: 'center', font: 'bold 56px monospace', letterSpacing: '8px', opacity: '0' });
+let rewardTimer = 0;
+// WEAPON UP: nedräkning (samma stil som de andra staplarna)
+const weaponEl = document.createElement('div');
+css(weaponEl, { position: 'fixed', top: '110px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px', color: '#ff8a5a', textShadow: '0 0 8px #ff5a20' });
+const weaponLabel = document.createElement('span');
+css(weaponLabel, { display: 'inline-block', width: 'calc(18ch + 26px)', whiteSpace: 'nowrap' });
+const weaponTrack = document.createElement('div');
+css(weaponTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
+const weaponFill = document.createElement('div');
+css(weaponFill, { height: '100%', background: 'currentColor', width: '100%' });
+weaponTrack.append(weaponFill);
+weaponEl.append(weaponLabel, weaponTrack);
+
 // Rött pulserande sken i kanterna medan bossen är på väg.
 const alarm = document.createElement('div');
 css(alarm, { position: 'fixed', inset: '0', zIndex: '4', pointerEvents: 'none', opacity: '0', background: 'radial-gradient(ellipse at center, transparent 45%, rgba(255,20,20,0.5) 100%)' });
@@ -128,7 +150,7 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, slowEl, bar, end);
+  if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, slowEl, weaponEl, rouletteEl, rewardBig, bar, end);
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
   const hideBar = game.introHold > 0;
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
@@ -155,6 +177,30 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     burstFill.style.width = `${pct}%`;
     burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#9a8ab8';
     burstEl.style.textShadow = active ? '0 0 10px #ffb020' : ready ? '0 0 8px #30b8ff' : 'none';
+  });
+  // roulett: snurrar (byter ruta ca 14 gånger i sekunden) och stannar på belöningen; stor text mitt på skärmen när den stannat
+  const rl = game.roulette, spinning = rl.t >= 0 && !rl.stopped;
+  const shown: Reward = spinning ? REWARD_ORDER[Math.floor(rl.t * 14) % 4] : rl.reward;
+  set('roulette', rl.t < 0 ? 'off' : `${shown}${spinning ? 's' : 'k'}`, () => {
+    rouletteEl.style.display = rl.t < 0 ? 'none' : 'block';
+    rouletteEl.textContent = REWARD_TEXT[shown].name;
+    rouletteEl.style.color = REWARD_TEXT[shown].color;
+    rouletteEl.style.boxShadow = spinning ? 'none' : `0 0 14px ${REWARD_TEXT[shown].color}`;
+  });
+  set('rewardbig', rl.t >= 0 && rl.stopped ? `${game.fills}:${rl.reward}` : 'off', () => {
+    window.clearTimeout(rewardTimer);
+    if (!(rl.t >= 0 && rl.stopped)) return;
+    const r = REWARD_TEXT[rl.reward];
+    rewardBig.textContent = r.name; rewardBig.style.color = r.color; rewardBig.style.textShadow = `0 0 22px ${r.color}`;
+    rewardBig.style.transition = 'none'; rewardBig.style.opacity = '1';
+    rewardTimer = window.setTimeout(() => { rewardBig.style.transition = 'opacity 0.8s ease'; rewardBig.style.opacity = '0'; }, 1100);
+  });
+  // WEAPON UP: nedräkning medan det varar
+  const wl = game.weaponT, wPct = Math.ceil((wl / Math.max(0.1, TUNING.weaponUpTime)) * 50) * 2;
+  set('weaponup', wl > 0 ? `${Math.ceil(wl * 10)}:${wPct}` : 'off', () => {
+    weaponEl.style.display = wl > 0 ? 'flex' : 'none';
+    weaponLabel.textContent = `WEAPON UP ${wl.toFixed(1)}`;
+    weaponFill.style.width = `${Math.min(100, wPct)}%`;
   });
   // slow motion-laddningen: fylls medan den väntar, full och ljus när nästa perfekta väjning ger slow motion
   const sr = game.ship.slowRest, sReady = sr <= 0, sPct = sReady ? 100 : Math.floor((1 - sr / Math.max(1, TUNING.slowEvery)) * 50) * 2;

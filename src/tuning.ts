@@ -117,6 +117,16 @@ export interface Tuning {
   burstTime: number; // Phantom: så länge överdriften varar (s)
   burstMul: number; // Phantom: eldhastigheten under överdriften (gånger)
   burstCooldown: number; // Phantom: tid tills den kan användas igen (s)
+  rouletteBomb: number; // bana 1–2, full POWER-mätare: vikt för BOMB (chansen = vikten delat med summan av vikterna som går att få)
+  rouletteShield: number; // vikt för SHIELD
+  rouletteWeapon: number; // vikt för WEAPON UP
+  rouletteLife: number; // vikt för EXTRA LIFE (sällsynt: 10 av 100 = 1 gång på 10)
+  rouletteSpin: number; // hur länge rouletten snurrar innan den stannar (s)
+  weaponUpTime: number; // WEAPON UP: så länge det varar (s)
+  weaponUpFan: number; // WEAPON UP på Phantom: vinkeln (grader) mellan mittskottet och sidoskotten i solfjädern
+  weaponUpRaptorDmg: number; // WEAPON UP på Raptor: skadan per skott (gånger) med den tredje kanonen i mitten
+  shieldGrace: number; // SHIELD: sekunder skydd efter att den burna skölden tagit en träff
+  maxLives: number; // flest liv man kan ha (EXTRA LIFE)
   pierceTime: number; // Raptor: så länge pansarbrytande skott varar (s)
   pierceCooldown: number; // Raptor: laddtid (s)
   raptorFireMul: number; // Raptor: eldhastighet (gånger); skadan per skott delas med samma tal, så totala styrkan är densamma
@@ -276,6 +286,16 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'missileCount', group: 'Raptor', label: 'Robotar: antal per salva', min: 1, max: 12, step: 1, value: 2 },
   { key: 'burstTime', group: 'Phantom', label: 'Överdrift: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
   { key: 'burstMul', group: 'Phantom', label: 'Överdrift: eldhastighet (x)', min: 1, max: 5, step: 0.1, value: 2.9 },
+  { key: 'rouletteBomb', group: 'Roulett', label: 'Vikt: BOMB', min: 0, max: 100, step: 1, value: 30 },
+  { key: 'rouletteShield', group: 'Roulett', label: 'Vikt: SHIELD', min: 0, max: 100, step: 1, value: 30 },
+  { key: 'rouletteWeapon', group: 'Roulett', label: 'Vikt: WEAPON UP', min: 0, max: 100, step: 1, value: 30 },
+  { key: 'rouletteLife', group: 'Roulett', label: 'Vikt: EXTRA LIFE (10 = ca 1 av 10)', min: 0, max: 100, step: 1, value: 10 },
+  { key: 'rouletteSpin', group: 'Roulett', label: 'Snurr (s)', min: 0.2, max: 2, step: 0.1, value: 0.6 },
+  { key: 'weaponUpTime', group: 'Roulett', label: 'WEAPON UP: längd (s)', min: 3, max: 30, step: 1, value: 10 },
+  { key: 'weaponUpFan', group: 'Roulett', label: 'WEAPON UP: solfjäderns vinkel (°)', min: 2, max: 25, step: 1, value: 9 },
+  { key: 'weaponUpRaptorDmg', group: 'Roulett', label: 'WEAPON UP Raptor: skada (x)', min: 1, max: 2, step: 0.05, value: 1.5 },
+  { key: 'shieldGrace', group: 'Roulett', label: 'SHIELD: skydd efter träff (s)', min: 0.3, max: 3, step: 0.1, value: 1.2 },
+  { key: 'maxLives', group: 'Roulett', label: 'Flest liv', min: 3, max: 9, step: 1, value: 5 },
   { key: 'burstCooldown', group: 'Phantom', label: 'Överdrift: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
   { key: 'pierceTime', group: 'Raptor', label: 'Pierce: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
   { key: 'pierceCooldown', group: 'Raptor', label: 'Pierce: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },

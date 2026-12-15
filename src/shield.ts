@@ -34,3 +34,11 @@ export function makeShieldMesh(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderM
   mesh.visible = false;
   return mesh;
 }
+
+/** Den burna skölden: en tunn ring (inte en bubbla) i guldgrönt, så den aldrig förväxlas med skyddet efter en död. Ritas additivt över 1 i färg, så bloom tar den. */
+export function makeCarriedShieldMesh(): THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial> {
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.2, 0.5), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  const mesh = new THREE.Mesh(new THREE.TorusGeometry(1, 0.018, 8, 64), mat);
+  mesh.visible = false;
+  return mesh;
+}

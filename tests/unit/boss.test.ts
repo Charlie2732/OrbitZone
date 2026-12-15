@@ -303,10 +303,10 @@ describe('kristaller och bossens ankomst', () => {
     const c = g.crystals[0]; c.alive = true; c.life = 10; c.velTheta = 0; c.velY = 0; c.theta = g.ship.theta; c.y = g.ship.y;
     g.update(1 / 120, none, h);
   };
-  it('bana 1–2: full POWER-mätare ger +1 bomb, mätaren börjar om och bossen kommer aldrig av den', () => {
+  it('bana 1–2: full POWER-mätare startar rouletten (här BOMB: +1 bomb), mätaren börjar om och bossen kommer aldrig av den', () => {
     for (const level of [1, 2]) {
       const g = new Game(8, true), h = mk();
-      g.startLevel(level); g.bombs = 1;
+      g.startLevel(level); g.bombs = 1; g.pickReward = () => 'bomb'; // belöningarna testas i roulette.test.ts
       take(g, h);
       expect(g.fills).toBe(1);
       expect(g.bombs).toBe(2);

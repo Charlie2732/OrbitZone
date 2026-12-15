@@ -148,6 +148,13 @@ const hooks: Hooks = {
     announce('EXTRA BOMB'); // bana 1: bossen kommer när manuset är slut, inte när mätaren är full
     playPickup();
   },
+  roulette() { playPickup(); }, // rouletten har stannat (texten visas av hud.ts)
+  shieldBroke(s) { // den burna skölden tog en träff: inget liv förloras
+    rumble(0.7, 0.5, 250, TUNING.rumble);
+    renderer.addTrauma(0.2);
+    renderer.addExplosionLight(s.theta, s.y, 14, 0xb6ff5a);
+    playExplosion(true);
+  },
   l1Event(name) { // bana 1:s manus: varje stor våg varnas i förväg
     announce(name === 'alert' ? 'SWARM INCOMING' : name === 'heavy' ? 'HEAVY WAVE INCOMING' : name === 'warning' ? 'WARNING' : '');
   },

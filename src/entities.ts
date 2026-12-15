@@ -28,6 +28,8 @@ const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sk
 export const LIVES = 3;
 export const BOMBS = 2; // så många bomber har du när banan börjar
 export const MAX_BOMBS = 3;
+export type Reward = 'bomb' | 'shield' | 'weapon' | 'life';
+export const REWARDS: Reward[] = ['bomb', 'shield', 'weapon', 'life'];
 export const BOMB_TIME = 0.6; // så länge tar chockvågen att nå ut
 export const BOMB_BOSS = 0.1; // andel av bossens liv som en bomb tar
 // Plasma storm (?plasma, Phantoms bomb på test): blå blixtar hoppar från skeppet mellan fienderna i kedjor
@@ -147,8 +149,10 @@ export class Ship {
   theta = 0; y = HEIGHT / 2; velTheta = 0; velY = 0;
   facing: 1 | -1 = 1;
   fireCooldown = 0; alive = true; respawnTimer = 0;
-  /** Sekunder kvar av skyddet efter att skeppet dykt upp. Under tiden tar det ingen skada. */
+  /** Sekunder kvar av skyddet efter att skeppet dykt upp. under tiden tar det ingen skada. */
   shield = 0;
+  /** Roulettens SHIELD: en sköld man bär med sig tills man blir träffad (en ring runt skeppet), och sekunder av skydd efter att den tagit en träff. */
+  carried = false; grace = 0;
   /** Lutning (radianer): nosen upp och vingarna vridna när skeppet flyger upp, tvärtom när det flyger ner. */
   pitch = 0; roll = 0;
   /** Väjningen: sekunder kvar (då går planet inte att träffa), hemhöjden, längsta utslaget och vilan till nästa. */
@@ -229,7 +233,9 @@ export class Bullet {
   dmg = 1;
   hits: Enemy[] = [];
   /** Bara utseendet: skottet ritas från båda sidospjuten. Förskjutning i vinkel, höjd och ut mot kameran. */
-  guns = [{ theta: 0, y: 0, out: 0 }, { theta: 0, y: 0, out: 0 }];
+  guns = [{ theta: 0, y: 0, out: 0 }, { theta: 0, y: 0, out: 0 }, { theta: 0, y: 0, out: 0 }];
+  /** Hur många av kanonerna som syns: 2, eller 3 med WEAPON UP på Raptor (den tredje i mitten). */
+  gunCount = 2;
 }
 
 /** Raptors målsökande robot: flyger i en båge och svänger mot sitt mål. Bara utseendet och banan: ritas som ett lysande blått streck. */
@@ -261,6 +267,10 @@ export interface Hooks {
   gameOver?(): void;
   /** Mätaren blev full: fills = hur många gånger den fyllts (2 = bossen). */
   weapon?(fills: number): void;
+  /** Bana 1–2: mätaren blev full och rouletten har stannat på en belöning. */
+  roulette?(reward: Reward): void;
+  /** Den burna skölden tog en träff. */
+  shieldBroke?(s: Ship): void;
   /** Bana 1:s manus: en stor våg varnas i förväg. */
   /** En poängsiffra: points = redan med multiplikatorn. 'sum' = en summa för alla kills från en bomb (visas vid skeppet). */
   scored?(points: number, combo: number, theta: number, y: number, kind: 'enemy' | 'boss' | 'sum'): void;
@@ -333,6 +343,10 @@ export class Game {
   fills = 0;
   bossDone = false;
   bombs = BOMBS;
+  /** Rouletten (bana 1–2, full POWER-mätare): t = sekunder sedan den började snurra (-1 = ingen), reward = vad den stannar på. Belöningen gäller direkt; snurran är bara för ögat. */
+  roulette = { t: -1, reward: 'bomb' as Reward, stopped: false };
+  /** WEAPON UP: sekunder kvar. */
+  weaponT = 0;
   endlessBombs = false; // ?bomber: bomberna tar aldrig slut, bara för test
   /** Bombens chockvåg: var den startade och hur länge den vuxit. */
   wave = { active: false, t: 0, theta: 0, y: 0, hitBoss: false };
@@ -398,6 +412,7 @@ export class Game {
     this.boss.active = false; this.boss.beam = 'off';
     this.stageTime = 0; this.fleetCount = 0; // bana 2:s manus börjar om
     this.score = 0; this.combo = 1; this.comboT = 0; this.bestCombo = 1; this.kills = 0; this.runTime = 0; this.bombSum = 0; this.bombSumT = 0;
+    this.roulette.t = -1; this.roulette.stopped = false; this.weaponT = 0;
     this.l1 = { alert: false, swarm: false, heavy: false, peak: false, quiet: false, warning: false, side: 1, timer: 0, n: 0 }; this.l1Flee = false; this.cityAlert = 0;
     for (const c of this.crystals) c.alive = false;
     this.reset();
@@ -408,7 +423,7 @@ export class Game {
     const s = this.ship;
     s.theta = this.boss.active ? wrapAngle(this.boss.theta - 0.7) : 0; // under bosskampen dyker du upp en bit från bossen
     s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
-    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.arrive = 0; s.turning = 0; s.dodgeLeft = 0; s.dodgeRest = 0; s.slowRest = 0;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.carried = false; s.grace = 0; s.arrive = 0; s.turning = 0; s.dodgeLeft = 0; s.dodgeRest = 0; s.slowRest = 0;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
@@ -704,10 +719,8 @@ export class Game {
         hooks.crystal?.(c);
         if (endless && this.crystalPoints >= FILL_GOAL) {
           this.fills++;
-          this.bombs = Math.min(MAX_BOMBS, this.bombs + 1); // tills vidare: full mätare = +1 bomb (belöningarna byggs senare)
-          this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
           this.crystalPoints -= FILL_GOAL;
-          hooks.weapon?.(this.fills);
+          this.spinRoulette();
         } else if (!endless && this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
           this.fills++;
           this.bombs = Math.min(MAX_BOMBS, this.bombs + 1);
@@ -1064,6 +1077,8 @@ export class Game {
     if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
     const ship = this.ship;
     if (ship.alive && ship.shield > 0) ship.shield -= dt;
+    if (ship.grace > 0) ship.grace -= dt;
+    if (this.state === 'play') this.tickRoulette(dt / this.timeScale, hooks);
 
     if (ship.alive) {
       const faced = ship.facing;
@@ -1080,7 +1095,7 @@ export class Game {
       if (ship.facing !== faced) ship.turning = TURN_FIRE_HOLD;
       if (ship.y <= crashY()) {
         if (this.invincible) { ship.y = Y_MIN; ship.velY = 0; } // ?ododlig: studsar upp i stället för att explodera
-        else this.killShip(hooks); // krock med husen: skyddet hjälper inte
+        else this.killShip(hooks, false); // krock med husen: skyddet hjälper inte
       }
     }
     if (ship.arrive > 0 && this.introHold <= 0) ship.arrive -= dt; // under banintrot står skeppet still: entrén börjar först när texten är borta
@@ -1835,8 +1850,9 @@ export class Game {
     e.fireTimer = this.nextInterval(e.kind); // ett skott i taget, så det går att hinna undan
   }
 
-  private killShip(hooks: Hooks): void {
+  private killShip(hooks: Hooks, absorbable = true): void {
     const ship = this.ship;
+    if (absorbable && ship.carried) { ship.carried = false; ship.grace = TUNING.shieldGrace; hooks.shieldBroke?.(ship); return; } // den burna skölden tar träffen: inget liv förloras
     ship.alive = false;
     this.combo = 1; this.comboT = 0; // blir du träffad nollställs kombot
     if (this.level === 3) this.boss.pressure = -0.5; // tefatet blir lugnare när du dött
@@ -1861,7 +1877,44 @@ export class Game {
     }
   }
 
+  /** Slumpar en belöning efter vikterna i tuning.ts. Det som inte går att få just nu (full bombrad, sköld redan på, fulla liv) tas bort, och de andra delar på chansen. r = 0–1 (för test). */
+  pickReward(r = Math.random()): Reward {
+    const w: Record<Reward, number> = { bomb: TUNING.rouletteBomb, shield: TUNING.rouletteShield, weapon: TUNING.rouletteWeapon, life: TUNING.rouletteLife };
+    if (this.bombs >= MAX_BOMBS) w.bomb = 0;
+    if (this.ship.carried) w.shield = 0;
+    if (this.lives >= TUNING.maxLives) w.life = 0;
+    const total = REWARDS.reduce((a, k) => a + w[k], 0);
+    if (total <= 0) return 'weapon'; // WEAPON UP går alltid att få (förlänger tiden)
+    let x = r * total;
+    for (const k of REWARDS) { if ((x -= w[k]) < 0) return k; }
+    return 'weapon';
+  }
+
+  /** Mätaren är full: belöningen gäller direkt, rouletten snurrar TUNING.rouletteSpin sekunder bara för visningen. */
+  private spinRoulette(): void {
+    const reward = this.pickReward();
+    this.roulette.t = 0; this.roulette.reward = reward; this.roulette.stopped = false;
+    if (reward === 'bomb') { this.bombs = Math.min(MAX_BOMBS, this.bombs + 1); this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); } // skepp 2: railgunen fylls på som bomberna
+    else if (reward === 'shield') this.ship.carried = true;
+    else if (reward === 'weapon') this.weaponT = TUNING.weaponUpTime;
+    else this.lives = Math.min(TUNING.maxLives, this.lives + 1);
+  }
+
+  private tickRoulette(dt: number, hooks: Hooks): void {
+    const r = this.roulette;
+    if (this.weaponT > 0) this.weaponT = Math.max(0, this.weaponT - dt);
+    if (r.t < 0) return;
+    r.t += dt;
+    if (!r.stopped && r.t >= TUNING.rouletteSpin) { r.stopped = true; hooks.roulette?.(r.reward); }
+    if (r.t > TUNING.rouletteSpin + 2) r.t = -1; // visningen försvinner
+  }
+
   private spawnBullet(): void {
+    if (this.weaponT > 0 && !this.raptor) { // WEAPON UP på Phantom (och skepp 2): tre skott i solfjäder
+      const vy = TUNING.bulletSpeed * Math.tan((TUNING.weaponUpFan * Math.PI) / 180);
+      this.spawnOneBullet(-vy); this.spawnOneBullet(0); this.spawnOneBullet(vy);
+      return;
+    }
     this.spawnOneBullet(0);
   }
 
@@ -1879,8 +1932,11 @@ export class Game {
     b.velY = vy + (s.dodgeLeft > 0 ? 0 : s.velY) * TUNING.bulletInherit; // skotten följer en del av skeppets rörelse upp eller ner, så raden ser ut att komma från planet
     b.life = TUNING.bulletLife;
     b.pierce = this.pierce && this.burstT > 0; b.hits.length = 0;
-    b.dmg = this.raptor ? 1 / TUNING.raptorFireMul : 1; // Raptor: tätare skott, mindre skada var
+    const three = this.weaponT > 0 && this.raptor; // WEAPON UP på Raptor: en tredje kanon i mitten som ger mer skada
+    b.gunCount = three ? 3 : 2;
+    b.dmg = this.raptor ? (1 / TUNING.raptorFireMul) * (three ? TUNING.weaponUpRaptorDmg : 1) : 1; // Raptor: tätare skott, mindre skada var
     // träffen räknas som förut i mitten (samma skada), men det syns ett skott ur vardera spjutspetsen
+    b.guns[2].theta = 0; b.guns[2].y = 0; b.guns[2].out = 0; // den tredje kanonen: i nosen, mitt emellan
     gunTips(this.shipDef, s.facing, s.pitch, s.roll).forEach((tip, i) => {
       const at = onTrack(tip);
       b.guns[i].theta = angleDiff(wrapAngle(s.theta + at.angle), b.theta);
@@ -1939,7 +1995,7 @@ export class Game {
         }
       }
     }
-    if (!ship.alive || ship.shield > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
+    if (!ship.alive || ship.shield > 0 || ship.grace > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
     if (ship.arrive > 0) return; // inte heller under entrén
     if (this.boss.enter > 0) return; // under entrén skadar ingenting
     if (ship.dodgeLeft > 0 && ship.cloak) { // Phantom: osynlig, allt går förbi. Bedöms hela tiden: passerar ett skott nära ger det slow motion (en gång per vilotid)
@@ -1957,7 +2013,7 @@ export class Game {
     if (this.boss.active && !this.boss.burrow && !this.invincible) { // flyger du in i bossen exploderar du
       const sh = bossShape();
       const bx = angleDiff(ship.theta, this.boss.theta) * RADIUS, by = ship.y - this.boss.y;
-      if ((bx / (sh.rx + TUNING.shipHit)) ** 2 + (by / (sh.ry + TUNING.shipHit)) ** 2 < 1) { this.killShip(hooks); return; }
+      if ((bx / (sh.rx + TUNING.shipHit)) ** 2 + (by / (sh.ry + TUNING.shipHit)) ** 2 < 1) { this.killShip(hooks, false); return; } // in i bossen: skölden räddar inte
     }
     for (const e of this.enemies) {
       if (!e.alive) continue;
