@@ -52,6 +52,14 @@ export interface Tuning {
   l1Build: number; // fiender samtidigt i uppbyggnaden (grupper från båda håll)
   l1Swarm: number; // hur många som kommer upp bakom husen
   l1Peak: number; // fiender samtidigt i toppen (utöver den tunga)
+  l2HunterAt: number; // tidpunkten då första jägaren kommer in (i fas 1)
+  l2ShooterAt: number; // tidpunkten då första sköldskytten kommer (i fas 1)
+  l2Fleets: number; // så många formationer om 5 som får vara ute samtidigt från fas 2 (nästa kommer från andra hållet)
+  l2FleetGap: number; // tid (s) innan en andra formation kommer, när det finns plats för fler
+  l2Hunters: number; // jägare ute samtidigt i fas 4 och 5
+  l2Shooters: number; // sköldskyttar samtidigt i fas 4 och 5
+  l2BreatherAt: number; // när andningspausen före sista fasen börjar (inga nya fiender)
+  l2BreatherLen: number; // andningspausens längd
   gradeS: number; // poäng för betyg S
   gradeA: number; // poäng för betyg A
   gradeB: number; // poäng för betyg B (under det blir det C)
@@ -216,6 +224,14 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'l1Build', group: 'Bana 1: manus', label: 'Uppbyggnad: antal fiender', min: 0, max: 30, step: 1, value: 6 },
   { key: 'l1Swarm', group: 'Bana 1: manus', label: 'Svärmen: antal fiender', min: 0, max: 30, step: 1, value: 8 },
   { key: 'l1Peak', group: 'Bana 1: manus', label: 'Toppen: antal fiender', min: 0, max: 40, step: 1, value: 10 },
+  { key: 'l2HunterAt', group: 'Bana 2: manus', label: 'Första jägaren kommer vid (s)', min: 0, max: 120, step: 1, value: 15 },
+  { key: 'l2ShooterAt', group: 'Bana 2: manus', label: 'Första sköldskytten kommer vid (s)', min: 0, max: 120, step: 1, value: 30 },
+  { key: 'l2Fleets', group: 'Bana 2: manus', label: 'Krigsskeppsformationer samtidigt (från fas 2)', min: 1, max: 4, step: 1, value: 2 },
+  { key: 'l2FleetGap', group: 'Bana 2: manus', label: 'Andra formationen kommer efter (s)', min: 1, max: 12, step: 0.5, value: 3 },
+  { key: 'l2Hunters', group: 'Bana 2: manus', label: 'Jägare samtidigt i fas 4–5', min: 0, max: 8, step: 1, value: 3 },
+  { key: 'l2Shooters', group: 'Bana 2: manus', label: 'Sköldskyttar samtidigt i fas 4–5', min: 0, max: 6, step: 1, value: 2 },
+  { key: 'l2BreatherAt', group: 'Bana 2: manus', label: 'Andningspaus börjar vid (s)', min: 30, max: 300, step: 1, value: 113 },
+  { key: 'l2BreatherLen', group: 'Bana 2: manus', label: 'Andningspaus: längd (s)', min: 0, max: 20, step: 1, value: 7 },
   { key: 'gradeS', group: 'Poäng', label: 'Betyg S från (poäng)', min: 1000, max: 200000, step: 500, value: 28000 },
   { key: 'gradeA', group: 'Poäng', label: 'Betyg A från (poäng)', min: 1000, max: 200000, step: 500, value: 16000 },
   { key: 'gradeB', group: 'Poäng', label: 'Betyg B från (poäng)', min: 1000, max: 200000, step: 500, value: 8000 },

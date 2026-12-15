@@ -110,11 +110,25 @@ export type FleetPattern = 'svang' | 'v' | 'dubbel' | 'kors' | 'trappa';
 export interface Stage2Phase { from: number; patterns: FleetPattern[]; pauseMul: number; speedMul: number; hunters: number; lead: number; dodge: number; salvo: number; shooters: number }
 export const STAGE2: Stage2Phase[] = [
   { from: 0, patterns: ['svang'], pauseMul: 1, speedMul: 1, hunters: 0, lead: 0, dodge: 0, salvo: 1, shooters: 0 }, // uppvärmning: bara krigsskepp
-  { from: 50, patterns: ['svang', 'v'], pauseMul: 1, speedMul: 1, hunters: 1, lead: 0.6, dodge: 0, salvo: 1, shooters: 0 }, // jägaren kommer in: siktar lite framför dig
+  { from: 50, patterns: ['svang', 'v'], pauseMul: 1, speedMul: 1, hunters: 1, lead: 0.6, dodge: 0, salvo: 1, shooters: 1 }, // jägaren kommer in: siktar lite framför dig
   { from: 60, patterns: ['v', 'dubbel', 'trappa'], pauseMul: 0.85, speedMul: 1.1, hunters: 1, lead: 1, dodge: 0.25, salvo: 1, shooters: 1 }, // en sköldskytt från bana 1 håller sig nära och skjuter, // siktar rätt och väjer ibland
   { from: 90, patterns: ['dubbel', 'kors', 'trappa', 'v'], pauseMul: 0.75, speedMul: 1.15, hunters: 2, lead: 1, dodge: 0.4, salvo: 2, shooters: 1 }, // två spjut i en salva
   { from: 120, patterns: ['kors', 'dubbel', 'trappa', 'v'], pauseMul: 0.6, speedMul: 1.25, hunters: 2, lead: 1, dodge: 0.5, salvo: 3, shooters: 2 }, // högsta trycket: tre spjut
 ];
+/**
+ * Hur många jägare, sköldskyttar och krigsskeppsformationer som får vara ute just nu. Siffrorna ligger i tuning.ts (l2...): i fas 1 kommer första jägaren och
+ * första skytten vid egna tider, från fas 2 får två formationer vara ute samtidigt, fas 4–5 har fler jägare och skyttar, och en kort andningspaus
+ * (inga nya fiender) kommer före sista fasen. Returnerar ett delat objekt (läs värdena direkt).
+ */
+const counts = { hunters: 0, shooters: 0, fleets: 1 };
+export function stage2Counts(t: number): { hunters: number; shooters: number; fleets: number } {
+  const p = stage2Phase(t), T = TUNING, first = p === STAGE2[0], late = t >= STAGE2[3].from;
+  counts.hunters = first ? (t >= T.l2HunterAt ? 1 : 0) : late ? T.l2Hunters : p.hunters;
+  counts.shooters = first ? (t >= T.l2ShooterAt ? 1 : 0) : late ? T.l2Shooters : p.shooters;
+  counts.fleets = first ? 1 : T.l2Fleets;
+  if (t >= T.l2BreatherAt && t < T.l2BreatherAt + T.l2BreatherLen) { counts.hunters = 0; counts.shooters = 0; counts.fleets = 0; }
+  return counts;
+}
 export const stage2Phase = (t: number): Stage2Phase => { let p = STAGE2[0]; for (const q of STAGE2) if (t >= q.from) p = q; return p; };
 
 /** Skeppets plats i formationen: hur långt efter ledaren (flugen sträcka) och förskjutning i höjd vid start och vid målet. */
@@ -248,6 +262,8 @@ export interface Hooks {
   /** Mätaren blev full: fills = hur många gånger den fyllts (2 = bossen). */
   weapon?(fills: number): void;
   /** Bana 1:s manus: en stor våg varnas i förväg. */
+  /** En poängsiffra: points = redan med multiplikatorn. 'sum' = en summa för alla kills från en bomb (visas vid skeppet). */
+  scored?(points: number, combo: number, theta: number, y: number, kind: 'enemy' | 'boss' | 'sum'): void;
   l1Event?(name: 'alert' | 'heavy' | 'quiet' | 'warning'): void;
 }
 
@@ -311,6 +327,7 @@ export class Game {
   l1Flee = false; cityAlert = 0;
   /** Bana 1 följer manuset (runLevel1). Sätts av main.ts i riktigt spel; testerna kör bana 1 utan manus som förut. */
   script1 = false;
+  bombSum = 0; bombSumT = 0; // poäng från en bomb samlas ihop till en summa
   score = 0; combo = 1; comboT = 0; bestCombo = 1; kills = 0; runTime = 0;
   /** Antal fulla mätare. */
   fills = 0;
@@ -380,7 +397,7 @@ export class Game {
     this.state = 'play'; this.lives = LIVES; this.fills = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
     this.stageTime = 0; this.fleetCount = 0; // bana 2:s manus börjar om
-    this.score = 0; this.combo = 1; this.comboT = 0; this.bestCombo = 1; this.kills = 0; this.runTime = 0;
+    this.score = 0; this.combo = 1; this.comboT = 0; this.bestCombo = 1; this.kills = 0; this.runTime = 0; this.bombSum = 0; this.bombSumT = 0;
     this.l1 = { alert: false, swarm: false, heavy: false, peak: false, quiet: false, warning: false, side: 1, timer: 0, n: 0 }; this.l1Flee = false; this.cityAlert = 0;
     for (const c of this.crystals) c.alive = false;
     this.reset();
@@ -455,7 +472,9 @@ export class Game {
     this.kills++;
     if (this.comboT > 0) this.combo = Math.min(COMBO_MAX, this.combo + 1); // en kill till inom luckan: multiplikatorn höjs
     this.comboT = TUNING.comboWindow; this.bestCombo = Math.max(this.bestCombo, this.combo);
-    this.score += ENEMY_SCORE[e.kind] * this.combo;
+    const pts = ENEMY_SCORE[e.kind] * this.combo;
+    this.score += pts;
+    if (byBomb) { this.bombSum += pts; this.bombSumT = 0.45; } else hooks.scored?.(pts, this.combo, e.theta, e.y, 'enemy');
     hooks.enemyKilled(e, byBomb);
     if (e.kind === 'halvmane' || e.kind === 'tefat') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa tur
     if (e.kind === 'krigsskepp') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa formation
@@ -1031,6 +1050,7 @@ export class Game {
     if (this.skepp2) this.runRail(dt, input, hooks); // skepp 2: Shift/LT laddar railgun (ingen roll, ingen slow motion)
     if (input.bomb) { input.bomb = false; if (this.raptor) this.useMissiles(hooks); else if (this.plasma && this.burst) this.useStorm(hooks); else this.useBomb(hooks); } // bomben: chockvåg på Phantom, målsökande robotar på Raptor
     this.time += dt;
+    if (this.bombSumT > 0 && (this.bombSumT -= dt) <= 0) { hooks.scored?.(this.bombSum, 1, this.ship.theta, this.ship.y + 2, 'sum'); this.bombSum = 0; } // bomben är slut: en summa vid skeppet
     if (this.state === 'play' && this.introHold <= 0) { this.runTime += dt; if (this.comboT > 0 && (this.comboT -= dt) <= 0) { this.comboT = 0; this.combo = 1; } }
     this.stormT = this.level === 2 ? this.stormT + dt : 0; // samma klocka som sandstormens utseende (render.ts): 0 utanför bana 2
     if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
@@ -1233,7 +1253,7 @@ export class Game {
   /** Bana 2:s manus: sköldskytten från bana 1 kommer in i fasen och håller sig nära dig och skjuter. Skjuts den ner kommer nästa efter en paus. */
   private shooterPause = 0;
   private sendShooter(dt: number): void {
-    const want = stage2Phase(this.stageTime).shooters;
+    const want = stage2Counts(this.stageTime).shooters;
     if (this.boss.active || this.targetEnemies <= 0 || this.enemies.filter((e) => e.alive && e.kind === 'skold').length >= want) return;
     this.shooterPause -= dt;
     if (this.shooterPause > 0) return;
@@ -1254,7 +1274,7 @@ export class Game {
     this.hunterPause -= dt;
     if (this.hunterPause > 0) return;
     const busy = this.enemies.filter((e) => e.alive && e.kind === 'jagare' && !e.waiting).length;
-    const slots = stage2Phase(this.stageTime).hunters; // manuset: jägaren kommer först i fas 2, och fler senare
+    const slots = stage2Counts(this.stageTime).hunters; // manuset: jägaren kommer först i fas 2, och fler senare
     const waiting = this.enemies.filter((e) => e.alive && e.waiting);
     if (busy >= slots || !waiting.length) return;
     this.launchHunter(waiting[Math.floor(Math.random() * waiting.length)]);
@@ -1598,14 +1618,16 @@ export class Game {
 
   /** Krigsskeppen: fem i tätt led som dyker upp långt framför dig, svänger en gång mot din höjd och flyger rakt förbi. Skjuter inte. */
   private sendFleet(dt: number): void {
-    if (this.noFleet || this.targetEnemies <= 0 || this.enemies.some((e) => e.alive && e.kind === 'krigsskepp')) return;
+    const out = this.enemies.filter((e) => e.alive && e.kind === 'krigsskepp');
+    if (this.noFleet || this.targetEnemies <= 0 || out.length > FLEET_SIZE * (stage2Counts(this.stageTime).fleets - 1)) return; // fas 1: en formation; från fas 2 högst l2Fleets
     this.fleetPause -= dt;
     if (this.fleetPause > 0) return;
     const phase = stage2Phase(this.stageTime);
-    this.fleetPause = TUNING.fleetEvery * phase.pauseMul;
+    // finns det plats för en formation till kommer den snart (l2FleetGap), annars väntar vi som förut
+    this.fleetPause = out.length + FLEET_SIZE < FLEET_SIZE * stage2Counts(this.stageTime).fleets ? TUNING.l2FleetGap : TUNING.fleetEvery * phase.pauseMul;
     const pattern = phase.patterns[this.fleetCount++ % phase.patterns.length];
     const ship = this.ship;
-    const dir: 1 | -1 = ship.facing === 1 ? -1 : 1; // mot dig
+    const dir: 1 | -1 = out.length ? (out[0].dir === 1 ? -1 : 1) : ship.facing === 1 ? -1 : 1; // mot dig; en andra formation kommer från andra hållet än den som redan är ute
     const toY = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y)); // din höjd när de dyker upp: byt höjd och de går förbi
     const fromY = toY + FLEET_DROP < Y_MAX - 0.5 ? toY + FLEET_DROP : toY - FLEET_DROP;
     const lo = Y_MIN + 0.5, hi = Y_MAX - 0.5;
@@ -1618,7 +1640,7 @@ export class Game {
       e.dir = e.facing = dir;
       e.fromY = Math.min(hi, Math.max(lo, fromY + lay.fromOff)); e.toY = Math.min(hi, Math.max(lo, toY + lay.toOff));
       e.travel = lay.travel; // i grundformationen följer de efter varandra längs exakt samma bana
-      e.theta = wrapAngle(ship.theta + (ship.facing * (FLEET_SPAWN - lay.travel)) / RADIUS);
+      e.theta = wrapAngle(ship.theta - (dir * (FLEET_SPAWN - lay.travel)) / RADIUS);
       e.y = fromY;
       e.velTheta = (dir * TUNING.fleetSpeed * phase.speedMul) / RADIUS; e.velY = 0;
       if (++i >= FLEET_SIZE) break;
@@ -1822,6 +1844,7 @@ export class Game {
     hooks.bossHit?.(strong, boss);
     if (boss.hp <= 0) {
       this.score += BOSS_SCORE;
+      hooks.scored?.(BOSS_SCORE, 1, boss.theta, boss.y, 'boss');
       boss.active = false; this.bossDone = true; this.state = 'won'; boss.beam = 'off';
       for (const x of this.bullets) x.alive = false;
         for (const x of this.enemyBullets) x.alive = false;

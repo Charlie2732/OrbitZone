@@ -84,6 +84,7 @@ function button(text: string, onClick: () => void): HTMLButtonElement {
   return b;
 }
 
+const COMBO_COLORS = ['#6f8aa8', '#4de1ff', '#4dff8a', '#c6ff4d', '#ffe27a', '#ffb020', '#ff6a3a', '#ff3ab8']; // kombomätarens färg per multiplikator (x1–x8)
 let endShownAt = 0;
 
 /** Handkontrollen i slutmenyn: upp/ner byter knapp, A trycker. Kort spärr så att man inte råkar trycka mitt i skjutandet. */
@@ -133,7 +134,13 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
   set('introscore', hideBar ? 1 : 0, () => { scoreEl.style.opacity = hideBar ? '0' : '1'; });
   set('score', game.score, () => { scoreText.textContent = game.score.toLocaleString('en-US'); });
-  set('combo', game.combo, () => { comboText.textContent = 'x' + game.combo + (game.combo >= COMBO_MAX ? ' MAX' : ''); comboText.style.color = game.combo > 1 ? '#ffe27a' : '#6f8aa8'; });
+  set('combo', game.combo, () => { // ju högre kombo, desto färgstarkare: från svagt blått (x1) via grönt och gult till orange och rosa (x8), med starkare sken
+    const c = COMBO_COLORS[Math.min(COMBO_MAX, game.combo) - 1];
+    comboText.textContent = 'x' + game.combo + (game.combo >= COMBO_MAX ? ' MAX' : '');
+    comboText.style.color = c; comboText.style.textShadow = game.combo > 1 ? `0 0 ${3 + game.combo * 2}px ${c}` : 'none';
+    comboTrack.style.borderColor = c; comboTrack.style.boxShadow = game.combo > 1 ? `0 0 ${2 + game.combo * 2}px ${c}` : '0 0 8px rgba(77,225,255,0.5)';
+    comboFill.style.background = game.combo > 1 ? c : 'linear-gradient(90deg,#1aa8ff,#7dfcff)';
+  });
   set('combobar', Math.round(Math.min(1, game.comboT / TUNING.comboWindow) * 25), () => { comboFill.style.width = `${Math.round(Math.min(1, game.comboT / TUNING.comboWindow) * 25) * 4}%`; });
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
   set('bombs', game.bombs, () => { bombs.textContent = `BOMB ${'●'.repeat(game.bombs)}`; });

@@ -9,6 +9,8 @@ import { rumble } from './gamepad';
 import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu } from './hud';
+import { COMBO_MAX } from './score';
+import { makePops } from './scorepop';
 import { bossShape } from './boss';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
@@ -38,6 +40,7 @@ const renderer = new Renderer(document.getElementById('game') as HTMLCanvasEleme
 
 if (params.level === 1) renderer.preloadDrone(); // bana 1:s topp har en tung drönare
 const particles = new Particles();
+const pops = makePops((theta, y, out) => renderer.project(theta, y, out)); // poängsiffror där fiender dör
 let pendingStage = params.level; // banintrot visas först när startbilden är borta (och vid varje ny bana)
 function goToLevel(level: number): void {
   pendingStage = level;
@@ -127,17 +130,19 @@ const hooks: Hooks = {
     playExplosion(true);
   },
   enemyKilled(e, byBomb) {
+    const boost = 1 + (0.5 * (game.combo - 1)) / (COMBO_MAX - 1); // kombon gör explosion och skakning större: x1 = 1,0 till x8 = 1,5
     const w = KILL_WEIGHT[e.kind] ?? 1; // tunga fiender ger större skakning, längre hit-stop och starkare vibration
     hitstop = Math.max(hitstop, (TUNING.hitstop * w) / 1000);
     rumble(0.35 * w, 0.5 * w, 130, TUNING.rumble);
     const green = e.kind === 'jagare';
     // krigsskeppet är tungt: större eldexplosion
-    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, e.kind === 'krigsskepp' ? 1.6 : 1, green ? 'green' : e.kind !== 'krigsskepp');
-    if (!byBomb) renderer.addTrauma(0.35 * w); // bomben skakar en gång, inte en gång per fiende
+    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, (e.kind === 'krigsskepp' ? 1.6 : 1) * boost, green ? 'green' : e.kind !== 'krigsskepp');
+    if (!byBomb) renderer.addTrauma(0.35 * w * boost); // bomben skakar en gång, inte en gång per fiende
     renderer.addExplosionLight(e.theta, e.y, 8, green ? 0x50ff40 : undefined);
-    if (!byBomb) renderer.addBlast(e.theta, e.y, e.kind === 'krigsskepp' ? 7 : 4.5, game.level, green); // träffblixt i två lager (bomben har sin egen stora effekt)
+    if (!byBomb) renderer.addBlast(e.theta, e.y, (e.kind === 'krigsskepp' ? 7 : 4.5) * boost, game.level, green); // träffblixt i två lager (bomben har sin egen stora effekt)
     playExplosion();
   },
+  scored(points, combo, theta, y, kind) { pops.add(points, combo, theta, y, kind); },
   crystal() { playPickup(); },
   weapon() {
     announce('EXTRA BOMB'); // bana 1: bossen kommer när manuset är slut, inte när mätaren är full
@@ -267,6 +272,7 @@ function frame(now: number): void {
   }
   renderer.draw(dt * scale, game, particles, quality.level);
   updateHud(game, () => goToLevel(2));
+  pops.update(dt);
   if (renderer.storm > 0 !== stormOn) { stormOn = renderer.storm > 0; if (stormOn) { announce('SANDSTORM'); playWind(); } }
 
   statTimer += dt;

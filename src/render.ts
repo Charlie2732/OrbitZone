@@ -330,6 +330,14 @@ export class Renderer {
   private bloomAllowed = true;
   private bloomFade = 1; // 0..1, hur mycket av glöden som är på just nu
   private tmp = [0, 0, 0];
+  private projV = new THREE.Vector3();
+  /** Var en punkt i banan (theta, y) hamnar på skärmen i pixlar (för poängsiffrorna). ok = framför kameran och inom bild. */
+  project(theta: number, y: number, out: { x: number; y: number; ok: boolean }): void {
+    localToWorld(theta, y, 1, 0, 0, 0, this.tmp);
+    const v = this.projV.set(this.tmp[0], this.tmp[1], this.tmp[2]).project(this.camera);
+    out.x = (v.x * 0.5 + 0.5) * window.innerWidth; out.y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+    out.ok = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
+  }
   private shipLight = new THREE.PointLight(0x4de8ff, 0, 0, 2);
   private boomLight = new THREE.PointLight(0xffa050, 0, 0, 2);
   private fillLight = new THREE.PointLight(0xf4eaff, 0, 14, 2); // nära skeppet, ovanför och framför: lyser upp skrovet (inte kanten)
@@ -1058,7 +1066,7 @@ export class Renderer {
     loadInstancedModel(import.meta.env.BASE_URL + 'models/krigsskepp.glb', WARSHIP_ROT).then(({ geometry, material }) => {
       const m = material as THREE.MeshStandardMaterial;
       if (m.isMeshStandardMaterial) glowCore(m);
-      const mesh = new THREE.InstancedMesh(geometry, material, FLEET_SIZE);
+      const mesh = new THREE.InstancedMesh(geometry, material, FLEET_SIZE * 4); // plats för upp till fyra formationer (l2Fleets högst 4)
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;
@@ -1504,7 +1512,7 @@ export class Renderer {
       if (en.waiting && game.level === 2) continue; // bana 2: en väntande jägare står på andra sidan och ritas inte förrän den släpps in
       if (en.kind === 'dronare') { if (this.drones && dr < DRONARE_MAX) { this.droneGlow!.array[dr] = en.hitFlash * 8; this.writeDrone(dr++, en, e); } continue; } // bana 4: den tunga drönaren
       if (game.level === 4 && this.f4 && en.kind === 'spets') { if (f4 < FIENDE4_MAX) { const left = en.warnUntil - game.time; this.f4Glow!.array[f4] = left > 0 ? 1 - left / L4_WARN : en.shots > 0 ? 1 : 0; this.writeTriangle(f4++, en, e, dt, this.f4); } continue; } // bana 4: den nya fienden ersätter triangeln (typen spets); UFO:na ritas som vanligt
-      if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE) { this.writeWarship(w++, en); continue; }
+      if (this.warships && en.kind === 'krigsskepp' && w < FLEET_SIZE * 4) { this.writeWarship(w++, en); continue; }
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
       if (en.kind === 'tefat') { if (this.tefat) this.writeTefat(tf++, en); continue; }

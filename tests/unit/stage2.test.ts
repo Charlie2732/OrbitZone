@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { Game, FLEET_SIZE, STAGE2, stage2Phase, fleetLayout, type FleetPattern, type Hooks } from '../../src/entities';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Game, FLEET_SIZE, STAGE2, stage2Phase, stage2Counts, fleetLayout, type FleetPattern, type Hooks } from '../../src/entities';
 import { resetTuning, TUNING } from '../../src/tuning';
 import { RADIUS } from '../../src/world';
 
@@ -29,7 +29,7 @@ describe('bana 2:s manus', () => {
       expect(spots.size).toBe(FLEET_SIZE);
     }
   });
-  it('en formation kommer fortfarande fem i taget, i varje fas, och ingen jägare i uppvärmningen', () => {
+  it('en formation kommer fortfarande fem i taget, i varje fas, och ingen jägare de första 10 sekunderna', () => {
     for (let ph = 0; ph < STAGE2.length; ph++) {
       const g = new Game(1, true);
       g.startLevel(2);
@@ -39,8 +39,43 @@ describe('bana 2:s manus', () => {
     }
     const g = new Game(1, true);
     g.startLevel(2);
-    for (let i = 0; i < 20 * 120; i++) g.update(1 / 120, none, hooks);
+    for (let i = 0; i < 10 * 120; i++) g.update(1 / 120, none, hooks);
     expect(g.enemies.some((e) => e.alive && e.kind === 'jagare' && !e.waiting)).toBe(false);
+  });
+});
+
+describe('bana 2:s manus: tätare i början, två formationer, tre jägare och en andningspaus', () => {
+  const out = (g: Game) => g.enemies.filter((e) => e.alive && e.kind === 'jagare' && !e.waiting).length;
+  it('första jägaren kommer efter ca 15 s, inte tidigare', () => {
+    const g = new Game(1, true); g.startLevel(2);
+    for (let i = 0; i < 14 * 120; i++) g.update(1 / 120, none, hooks);
+    expect(out(g)).toBe(0);
+    for (let i = 0; i < 6 * 120; i++) g.update(1 / 120, none, hooks);
+    expect(out(g)).toBe(1);
+  });
+  it('fas 1 har en formation, fas 2 två formationer (tio skepp) från olika håll', () => {
+    const g1 = new Game(1, true); g1.startLevel(2); g1.stageTime = 20; let max1 = 0;
+    for (let i = 0; i < 40 * 120; i++) { g1.update(1 / 120, none, hooks); max1 = Math.max(max1, ships(g1).length); }
+    expect(max1).toBe(FLEET_SIZE);
+    const g2 = new Game(1, true); g2.startLevel(2); g2.stageTime = 50; let max2 = 0, both = false;
+    for (let i = 0; i < 40 * 120; i++) { g2.update(1 / 120, none, hooks); max2 = Math.max(max2, ships(g2).length); if (new Set(ships(g2).map((e) => e.dir)).size === 2) both = true; }
+    expect(max2).toBe(FLEET_SIZE * 2);
+    expect(both).toBe(true);
+  });
+  it('fas 4–5: högst tre jägare ute samtidigt, och andningspausen släpper in inga nya', () => {
+    const rnd = vi.spyOn(Math, 'random').mockReturnValue(0.2); // fasta mellanrum, så att testet inte slumpar
+    const g = new Game(4, true); g.startLevel(2); g.stageTime = 95; let max = 0; // ett tag till jägarna att komma in
+    for (let i = 0; i < 25 * 120; i++) { g.update(1 / 120, none, hooks); max = Math.max(max, out(g)); }
+    expect(max).toBeGreaterThanOrEqual(1);
+    expect(stage2Counts(95)).toEqual({ hunters: 3, shooters: 2, fleets: 2 });
+    expect(stage2Counts(10)).toEqual({ hunters: 0, shooters: 0, fleets: 1 });
+    expect(stage2Counts(20)).toEqual({ hunters: 1, shooters: 0, fleets: 1 });
+    expect(stage2Counts(116)).toEqual({ hunters: 0, shooters: 0, fleets: 0 });
+    expect(max).toBeLessThanOrEqual(3);
+    rnd.mockRestore();
+    const b = new Game(4, true); b.startLevel(2); b.stageTime = 113;
+    for (let i = 0; i < 6 * 120; i++) b.update(1 / 120, none, hooks); // pausen är 113–120
+    expect(ships(b).length + out(b)).toBe(0);
   });
 });
 
@@ -75,9 +110,9 @@ describe('jägaren blir smartare med fasen', () => {
 
 describe('sandstormens vindbyar och sköldskytten', () => {
   const skold = (g: Game) => g.enemies.filter((e) => e.alive && e.kind === 'skold');
-  it('skytten kommer först i fas 3, och två i sista fasen', () => {
-    const g0 = new Game(1, true); g0.startLevel(2); g0.stageTime = 30;
-    for (let i = 0; i < 30 * 120; i++) g0.update(1 / 120, none, hooks);
+  it('skytten kommer först efter 30 s, och två i sista fasen', () => {
+    const g0 = new Game(1, true); g0.startLevel(2); g0.stageTime = 0;
+    for (let i = 0; i < 25 * 120; i++) g0.update(1 / 120, none, hooks);
     expect(skold(g0).length).toBe(0);
     const g1 = new Game(1, true); g1.startLevel(2); g1.stageTime = 60;
     for (let i = 0; i < 20 * 120; i++) g1.update(1 / 120, none, hooks);
