@@ -60,6 +60,9 @@ export interface Tuning {
   l2Shooters: number; // sköldskyttar samtidigt i fas 4 och 5
   l2BreatherAt: number; // när andningspausen före sista fasen börjar (inga nya fiender)
   l2BreatherLen: number; // andningspausens längd
+  l2BossAt: number; // när bossen kommer på bana 2 (s sedan banan började): efter sista fasen (från 120 s)
+  crystalScore: number; // bana 1–2: poäng per kristall (ingen kombomultiplikator)
+  crystalComboTime: number; // bana 1–2: så många sekunder förlänger en kristall kombots tid (aldrig över comboWindow)
   gradeS: number; // poäng för betyg S
   gradeA: number; // poäng för betyg A
   gradeB: number; // poäng för betyg B (under det blir det C)
@@ -232,6 +235,9 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'l2Shooters', group: 'Bana 2: manus', label: 'Sköldskyttar samtidigt i fas 4–5', min: 0, max: 6, step: 1, value: 2 },
   { key: 'l2BreatherAt', group: 'Bana 2: manus', label: 'Andningspaus börjar vid (s)', min: 30, max: 300, step: 1, value: 113 },
   { key: 'l2BreatherLen', group: 'Bana 2: manus', label: 'Andningspaus: längd (s)', min: 0, max: 20, step: 1, value: 7 },
+  { key: 'l2BossAt', group: 'Bana 2: manus', label: 'Bossen kommer vid (s)', min: 60, max: 400, step: 1, value: 180 },
+  { key: 'crystalScore', group: 'Poäng', label: 'Poäng per kristall (bana 1–2)', min: 0, max: 500, step: 5, value: 50 },
+  { key: 'crystalComboTime', group: 'Poäng', label: 'Kristall förlänger kombot (s)', min: 0, max: 2, step: 0.1, value: 0.5 },
   { key: 'gradeS', group: 'Poäng', label: 'Betyg S från (poäng)', min: 1000, max: 200000, step: 500, value: 28000 },
   { key: 'gradeA', group: 'Poäng', label: 'Betyg A från (poäng)', min: 1000, max: 200000, step: 500, value: 16000 },
   { key: 'gradeB', group: 'Poäng', label: 'Betyg B från (poäng)', min: 1000, max: 200000, step: 500, value: 8000 },

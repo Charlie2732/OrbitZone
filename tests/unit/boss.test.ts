@@ -303,16 +303,53 @@ describe('kristaller och bossens ankomst', () => {
     const c = g.crystals[0]; c.alive = true; c.life = 10; c.velTheta = 0; c.velY = 0; c.theta = g.ship.theta; c.y = g.ship.y;
     g.update(1 / 120, none, h);
   };
-  it('första fyllningen ger en extra bomb men ingen boss', () => {
-    const g = new Game(8, true), h = mk();
-    take(g, h);
-    expect(g.fills).toBe(1);
-    expect(g.crystalPoints).toBe(0);
-    expect(g.boss.active).toBe(false);
+  it('bana 1–2: full POWER-mätare ger +1 bomb, mätaren börjar om och bossen kommer aldrig av den', () => {
+    for (const level of [1, 2]) {
+      const g = new Game(8, true), h = mk();
+      g.startLevel(level); g.bombs = 1;
+      take(g, h);
+      expect(g.fills).toBe(1);
+      expect(g.bombs).toBe(2);
+      expect(g.crystalPoints).toBe(0);
+      take(g, h); take(g, h);
+      expect(g.fills).toBe(3); // fortsätter fyllas hela banan
+      expect(g.boss.active).toBe(false);
+    }
   });
-  it('andra fyllningen: bossen kommer, alla andra fiender försvinner', () => {
+  it('bana 1–2: en kristall ger poäng och förlänger kombots tid (men inte över fönstret)', () => {
+    for (const level of [1, 2]) {
+      const g = new Game(8, true), h = mk();
+      g.startLevel(level);
+      g.comboT = 0.5; const s0 = g.score;
+      take(g, h);
+      expect(g.score - s0).toBe(TUNING.crystalScore);
+      expect(g.comboT).toBeCloseTo(0.5 + TUNING.crystalComboTime - 1 / 120, 2);
+      g.comboT = TUNING.comboWindow; take(g, h);
+      expect(g.comboT).toBeLessThanOrEqual(TUNING.comboWindow);
+      g.comboT = 0; g.combo = 1; take(g, h);
+      expect(g.comboT).toBe(0); // inget kombo att förlänga
+    }
+  });
+  it('bana 2: bossen kommer av manuset (l2BossAt), inte före', () => {
+    const g = new Game(8, true), h = mk();
+    g.startLevel(2); g.ship.arrive = 0;
+    g.stageTime = TUNING.l2BossAt - 1;
+    g.update(1 / 120, none, h);
+    expect(g.boss.active).toBe(false);
+    g.stageTime = TUNING.l2BossAt;
+    g.update(1 / 120, none, h);
+    expect(g.boss.active).toBe(true);
+  });
+  it('bana 3–4: mätaren är som förut, andra fyllningen startar bossen på bana 4', () => {
+    const g = new Game(8, true), h = mk();
+    g.startLevel(4); g.score = 0;
+    take(g, h); expect(g.fills).toBe(1); expect(g.score).toBe(0);
+    take(g, h); expect(g.fills).toBe(2); expect(g.boss.active).toBe(true);
+  });
+  it('(bana 4) andra fyllningen: bossen kommer, alla andra fiender försvinner', () => {
     TUNING.enemySpeed = 0;
     const g = new Game(8, true), h = mk();
+    g.startLevel(4);
     take(g, h); take(g, h);
     expect(g.fills).toBe(2);
     expect(g.boss.active).toBe(true);

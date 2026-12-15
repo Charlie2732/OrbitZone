@@ -105,7 +105,7 @@ export type FleetPattern = 'svang' | 'v' | 'dubbel' | 'kors' | 'trappa';
 /**
  * Bana 2:s manus: fas efter fas, i takt med tiden (sekunder sedan banan började, bara medan du lever och bossen inte är här). Varje fas bestämmer
  * vilka formationer som kommer, hur tätt, hur fort och hur många jägare som får vara ute samtidigt. Sista fasen gäller tills bossen kommer
- * (den kommer som förut när kristallmätaren är full).
+ * (bossen kommer när manuset är slut, l2BossAt i tuning.ts; kristallmätaren styr den inte).
  */
 export interface Stage2Phase { from: number; patterns: FleetPattern[]; pauseMul: number; speedMul: number; hunters: number; lead: number; dodge: number; salvo: number; shooters: number }
 export const STAGE2: Stage2Phase[] = [
@@ -699,14 +699,22 @@ export class Game {
       if (d < CRYSTAL_PICKUP) {
         c.alive = false;
         this.crystalPoints += TUNING.crystalValue;
+        const endless = this.level === 1 || this.level === 2; // bana 1–2: POWER fylls hela banan och bossen kommer av manuset, aldrig av mätaren
+        if (endless) { this.score += TUNING.crystalScore; if (this.comboT > 0) this.comboT = Math.min(TUNING.comboWindow, this.comboT + TUNING.crystalComboTime); }
         hooks.crystal?.(c);
-        if (this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
+        if (endless && this.crystalPoints >= FILL_GOAL) {
+          this.fills++;
+          this.bombs = Math.min(MAX_BOMBS, this.bombs + 1); // tills vidare: full mätare = +1 bomb (belöningarna byggs senare)
+          this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
+          this.crystalPoints -= FILL_GOAL;
+          hooks.weapon?.(this.fills);
+        } else if (!endless && this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
           this.fills++;
           this.bombs = Math.min(MAX_BOMBS, this.bombs + 1);
           this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
-          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3 && !(this.level === 1 && this.script1)) { this.startBoss(hooks); return; } // bana 1: bossen kommer när manuset är slut (runLevel1)
+          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3) { this.startBoss(hooks); return; }
         }
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
         const pull = (1 - d / TUNING.crystalMagnet) * 20 * dt;
@@ -1103,6 +1111,7 @@ export class Game {
     this.assignGuards();
     if (this.level === 2 && ship.alive) {
       if (this.introHold <= 0 && !this.boss.active) this.stageTime += dt;
+      if (!this.boss.active && !this.bossDone && this.targetEnemies > 0 && this.stageTime >= TUNING.l2BossAt) { this.startBoss(hooks); } // manuset är slut: bossen kommer (som bana 1)
       this.sendHunter(dt); this.sendFleet(dt); this.sendShooter(dt); this.applyWind(dt);
     }
     if (this.level === 1 && this.script1) this.runLevel1(dt, hooks); // bana 1: fas för fas, se runLevel1
