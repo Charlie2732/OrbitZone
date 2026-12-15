@@ -1,5 +1,6 @@
 // Spelets tillstånd och regler: skepp, fiender, skott, kollisioner.
 // Ingen rendering här. Händelser (skott, död) skickas ut via Hooks så main.ts kan lägga på effekter.
+import { ENEMY_SCORE, BOSS_SCORE, COMBO_MAX } from './score';
 import { TUNING } from './tuning';
 import { gunTips, onTrack } from './guns';
 import { stormAmount } from './storm';
@@ -302,6 +303,8 @@ export class Game {
   /** play = spelet pågår, over = alla liv slut, won = bossen besegrad (bana 2 finns inte än). */
   state: 'play' | 'over' | 'won' = 'play';
   crystalPoints = 0;
+  /** Poäng och kombo (score.ts). combo = multiplikatorn (x1–x8), comboT = tid kvar innan den nollställs. */
+  score = 0; combo = 1; comboT = 0; bestCombo = 1; kills = 0; runTime = 0;
   /** Antal fulla mätare. */
   fills = 0;
   bossDone = false;
@@ -370,6 +373,7 @@ export class Game {
     this.state = 'play'; this.lives = LIVES; this.fills = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
     this.stageTime = 0; this.fleetCount = 0; // bana 2:s manus börjar om
+    this.score = 0; this.combo = 1; this.comboT = 0; this.bestCombo = 1; this.kills = 0; this.runTime = 0;
     for (const c of this.crystals) c.alive = false;
     this.reset();
   }
@@ -440,6 +444,10 @@ export class Game {
 
   private killEnemy(e: Enemy, hooks: Hooks, byBomb = false): void {
     e.alive = false;
+    this.kills++;
+    if (this.comboT > 0) this.combo = Math.min(COMBO_MAX, this.combo + 1); // en kill till inom luckan: multiplikatorn höjs
+    this.comboT = TUNING.comboWindow; this.bestCombo = Math.max(this.bestCombo, this.combo);
+    this.score += ENEMY_SCORE[e.kind] * this.combo;
     hooks.enemyKilled(e, byBomb);
     if (e.kind === 'halvmane' || e.kind === 'tefat') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa tur
     if (e.kind === 'krigsskepp') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa formation
@@ -950,6 +958,7 @@ export class Game {
     if (this.skepp2) this.runRail(dt, input, hooks); // skepp 2: Shift/LT laddar railgun (ingen roll, ingen slow motion)
     if (input.bomb) { input.bomb = false; if (this.raptor) this.useMissiles(hooks); else if (this.plasma && this.burst) this.useStorm(hooks); else this.useBomb(hooks); } // bomben: chockvåg på Phantom, målsökande robotar på Raptor
     this.time += dt;
+    if (this.state === 'play' && this.introHold <= 0) { this.runTime += dt; if (this.comboT > 0 && (this.comboT -= dt) <= 0) { this.comboT = 0; this.combo = 1; } }
     this.stormT = this.level === 2 ? this.stormT + dt : 0; // samma klocka som sandstormens utseende (render.ts): 0 utanför bana 2
     if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
     const ship = this.ship;
@@ -1724,6 +1733,7 @@ export class Game {
   private killShip(hooks: Hooks): void {
     const ship = this.ship;
     ship.alive = false;
+    this.combo = 1; this.comboT = 0; // blir du träffad nollställs kombot
     if (this.level === 3) this.boss.pressure = -0.5; // tefatet blir lugnare när du dött
     ship.respawnTimer = RESPAWN_DELAY;
     hooks.shipKilled(ship);
@@ -1737,6 +1747,7 @@ export class Game {
     boss.flash = 0.12;
     hooks.bossHit?.(strong, boss);
     if (boss.hp <= 0) {
+      this.score += BOSS_SCORE;
       boss.active = false; this.bossDone = true; this.state = 'won'; boss.beam = 'off';
       for (const x of this.bullets) x.alive = false;
         for (const x of this.enemyBullets) x.alive = false;

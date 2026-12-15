@@ -40,6 +40,10 @@ export interface Tuning {
   flameLength: number; // motoreldens längd (x)
   flameHue: number; // färgen längst bak i elden (grader på färgcirkeln: 300 = magenta, 260 = lila, 210 = blå)
   flamePower: number; // motoreldens ljusstyrka (x)
+  gradeS: number; // poäng för betyg S
+  gradeA: number; // poäng för betyg A
+  gradeB: number; // poäng för betyg B (under det blir det C)
+  comboWindow: number; // sekunder utan kill innan kombot nollställs
   crystalValue: number; // poäng per kristall (mätaren tar 500 per fyllning, två fyllningar till bossen)
   crashMargin: number; // krashhöjd relativt stadens högsta punkt: lägre (mer negativt) = du kan dyka längre ner mellan husen
   enemyDodge: number; // chans (0–1) att en fiende väjer när ett av dina skott är på väg mot den. 0 = väjer aldrig
@@ -188,6 +192,10 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'flameLength', group: 'Motoreld', label: 'Eldens längd (x)', min: 0.4, max: 2.5, step: 0.05, value: 1 },
   { key: 'flameHue', group: 'Motoreld', label: 'Eldens färg längst bak', min: 0, max: 360, step: 1, value: 300 },
   { key: 'flamePower', group: 'Motoreld', label: 'Eldens styrka (x)', min: 0.2, max: 2.5, step: 0.05, value: 1 },
+  { key: 'gradeS', group: 'Poäng', label: 'Betyg S från (poäng)', min: 1000, max: 200000, step: 500, value: 28000 },
+  { key: 'gradeA', group: 'Poäng', label: 'Betyg A från (poäng)', min: 1000, max: 200000, step: 500, value: 16000 },
+  { key: 'gradeB', group: 'Poäng', label: 'Betyg B från (poäng)', min: 1000, max: 200000, step: 500, value: 8000 },
+  { key: 'comboWindow', group: 'Poäng', label: 'Kombo: tid mellan kills (s)', min: 0.5, max: 5, step: 0.1, value: 2 },
   { key: 'crystalValue', group: 'Boss', label: 'Poäng per kristall', min: 5, max: 500, step: 5, value: 30 },
   { key: 'enemyBehindMul', group: 'Fiende', label: 'Fart bakifrån (x)', min: 1, max: 3, step: 0.05, value: 2.0 },
   { key: 'hunterCount', group: 'Jägare (bana 2)', label: 'Antal (vid ny omgång)', min: 0, max: 12, step: 1, value: 4 },

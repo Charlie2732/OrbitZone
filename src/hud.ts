@@ -1,6 +1,7 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
 import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game } from './entities';
 import { TUNING } from './tuning';
+import { COMBO_MAX, gradeFor, getRecord, saveRecord, type Grade } from './score';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
 const lives = document.createElement('div');
@@ -9,6 +10,14 @@ const label = document.createElement('div');
 const track = document.createElement('div');
 const fill = document.createElement('div');
 const end = document.createElement('div');
+// Poäng uppe till höger: poängen, multiplikatorn och en liten mätare som töms medan kombot håller på att ta slut
+const scoreEl = document.createElement('div'), scoreText = document.createElement('div'), comboRow = document.createElement('div'), comboText = document.createElement('span'), comboTrack = document.createElement('div'), comboFill = document.createElement('div');
+css(scoreEl, { position: 'fixed', top: '12px', right: '14px', zIndex: '5', pointerEvents: 'none', textAlign: 'right', font: 'bold 13px monospace', letterSpacing: '2px', color: '#9fefff', textShadow: '0 0 8px #30b8ff' });
+css(scoreText, { font: 'bold 22px monospace', letterSpacing: '3px', color: '#ffffff' });
+css(comboRow, { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' });
+css(comboTrack, { width: '90px', height: '8px', border: '1px solid #4de1ff', background: 'rgba(4,14,24,0.7)', boxShadow: '0 0 8px rgba(77,225,255,0.5)' });
+css(comboFill, { height: '100%', width: '0%', background: 'linear-gradient(90deg,#1aa8ff,#7dfcff)' });
+comboTrack.append(comboFill); comboRow.append(comboText, comboTrack); scoreEl.append(scoreText, comboRow);
 
 css(lives, { position: 'fixed', top: '12px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 22px monospace', letterSpacing: '4px', textShadow: '0 0 8px #ff2a5a' });
 css(bar, { position: 'fixed', top: '12px', left: '50%', transform: 'translateX(-50%)', width: 'min(52vw, 520px)', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '2px', textAlign: 'center' });
@@ -90,13 +99,26 @@ export function padMenu(nav: -1 | 0 | 1, ok: boolean): void {
   if (ok && performance.now() - endShownAt > 900) buttons[i]?.click();
 }
 
-function showEnd(title: string, sub: string, color: string, level: number, next?: () => void): void {
+interface EndStats { score: number; record: number; isNew: boolean; grade: Grade | null; time: number; kills: number; bestCombo: number }
+const GRADE_COLOR: Record<Grade, string> = { S: '#ffe27a', A: '#7dfcff', B: '#4dff8a', C: '#c9c2e8' };
+const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function showEnd(title: string, sub: string, color: string, level: number, next?: () => void, stats?: EndStats): void {
   end.innerHTML = '';
   const h = document.createElement('div'); h.textContent = title; h.style.color = color;
   const s = document.createElement('div'); s.textContent = sub; css(s, { font: '16px monospace', letterSpacing: '2px', color: '#c9c2e8', maxWidth: '80vw' });
   // Ny omgång utan testparametrar; efter game over på bana 2 börjar du om på bana 2.
   const again = button('PLAY AGAIN', () => { window.location.href = window.location.pathname + (level >= 2 && !next && title === 'GAME OVER' ? '?bana=' + level : ''); });
   end.append(h, s);
+  if (stats) {
+    if (stats.grade) { const g = document.createElement('div'); g.textContent = stats.grade; css(g, { font: 'bold 88px monospace', lineHeight: '1', color: GRADE_COLOR[stats.grade], textShadow: `0 0 24px ${GRADE_COLOR[stats.grade]}` }); end.append(g); }
+    const box = document.createElement('div');
+    css(box, { display: 'grid', gridTemplateColumns: 'auto auto', columnGap: '36px', rowGap: '6px', font: 'bold 16px monospace', letterSpacing: '2px', color: '#c9c2e8', textAlign: 'left' });
+    const rows: [string, string][] = [['SCORE', stats.score.toLocaleString('en-US')], ['RECORD', stats.record.toLocaleString('en-US')], ['TIME', fmtTime(stats.time)], ['ENEMIES SHOT DOWN', String(stats.kills)], ['HIGHEST COMBO', 'x' + stats.bestCombo]];
+    for (const [k, v] of rows) { const a = document.createElement('div'); a.textContent = k; const b = document.createElement('div'); b.textContent = v; css(b, { textAlign: 'right', color: '#ffffff' }); box.append(a, b); }
+    end.append(box);
+    if (stats.isNew) { const n = document.createElement('div'); n.textContent = 'NEW RECORD'; css(n, { font: 'bold 24px monospace', letterSpacing: '5px', color: '#ffe27a', textShadow: '0 0 14px #ffb020' }); end.append(n); }
+  }
   if (next) end.append(button('NEXT LEVEL', () => { end.style.display = 'none'; next(); }));
   end.append(again);
   end.style.display = 'flex';
@@ -105,10 +127,14 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(alarm, lives, bombs, burstEl, slowEl, bar, end);
+  if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, slowEl, bar, end);
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
   const hideBar = game.introHold > 0;
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
+  set('introscore', hideBar ? 1 : 0, () => { scoreEl.style.opacity = hideBar ? '0' : '1'; });
+  set('score', game.score, () => { scoreText.textContent = game.score.toLocaleString('en-US'); });
+  set('combo', game.combo, () => { comboText.textContent = 'x' + game.combo + (game.combo >= COMBO_MAX ? ' MAX' : ''); comboText.style.color = game.combo > 1 ? '#ffe27a' : '#6f8aa8'; });
+  set('combobar', Math.round(Math.min(1, game.comboT / TUNING.comboWindow) * 25), () => { comboFill.style.width = `${Math.round(Math.min(1, game.comboT / TUNING.comboWindow) * 25) * 4}%`; });
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
   set('bombs', game.bombs, () => { bombs.textContent = `BOMB ${'●'.repeat(game.bombs)}`; });
   // Phantoms överdrift: en jämn stapel som töms medan den är på och fylls medan den laddar; full och blå när den är redo
@@ -161,10 +187,16 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     const p = Math.min(FILL_GOAL, Math.round(game.crystalPoints));
     set('fill', `${game.fills}:${p}`, () => { fill.style.transform = `scaleX(${p / FILL_GOAL})`; label.textContent = `CRYSTALS ${p} / ${FILL_GOAL}   (${game.fills + 1} of 2)`; });
   }
-  if (game.state === 'over') set('end', 'over', () => showEnd('GAME OVER', 'All lives lost.', '#ff4d7a', game.level));
+  const shipKey = game.skepp2 ? 'skepp2' : game.raptor ? 'jakt' : 'klinga';
+  const results = (won: boolean): EndStats => { // rekordet jämförs och sparas en gång när slutskärmen visas
+    const record = getRecord(shipKey, game.level), isNew = game.score > record;
+    if (isNew) saveRecord(shipKey, game.level, game.score);
+    return { score: game.score, record: Math.max(record, game.score), isNew, grade: won ? gradeFor(game.score) : null, time: game.runTime, kills: game.kills, bestCombo: game.bestCombo };
+  };
+  if (game.state === 'over') set('end', 'over', () => showEnd('GAME OVER', 'All lives lost.', '#ff4d7a', game.level, undefined, results(false)));
   else if (game.state === 'won') {
     set('end', 'won', () => (game.level === 1
-      ? showEnd('YOU WIN!', 'The boss is defeated. Level 2: the desert.', '#7dfcff', 1, nextLevel)
-      : showEnd('YOU WIN!', 'You have cleared both levels.', '#7dfcff', 2)));
+      ? showEnd('YOU WIN!', 'The boss is defeated. Level 2: the desert.', '#7dfcff', 1, nextLevel, results(true))
+      : showEnd('YOU WIN!', 'You have cleared both levels.', '#7dfcff', 2, undefined, results(true))));
   } else set('end', 'play', () => { end.style.display = 'none'; });
 }
