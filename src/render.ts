@@ -1011,6 +1011,8 @@ export class Renderer {
    * Bana 4:s tunga drönare: vit med ring. Den lila kärnan och de cyan linjerna (de blåvioletta områdena i texturen) lyser själva, och bloom tar dem.
    * Ringen sitter ihop med resten av modellen, så hela drönaren snurrar sakta runt sin egen axel (mot kameran). Träffblixten lyser upp den en stund.
    */
+  /** Bana 1:s topp har en tung drönare: modellen hämtas från start (ritas bara medan den finns). */
+  preloadDrone(): void { this.loadDronare(); }
   private loadDronare(): void {
     if (this.drones || this.droneLoading) return;
     this.droneLoading = true;
@@ -1412,12 +1414,15 @@ export class Renderer {
   }
 
   /** Bana 1: de blinkande fönstrens tid, andel och takt (värdena kommer från panelen) skickas till stadens shader. */
+  /** Bana 1:s varning: fönstren blinkar rött (0/1, kommer från manuset). */
+  game1Alert = 0;
   private updateWindows(): void {
     const u = ((this.city as THREE.Mesh | undefined)?.material as THREE.Material | undefined)?.userData.windowUniforms;
     if (!u) return;
     u.uTime.value = this.time;
     u.uBlink.value = TUNING.windowBlink;
     u.uBlinkSpeed.value = TUNING.windowBlinkSpeed;
+    u.uAlert.value = this.game1Alert;
   }
 
   /** Stormen räknar bara tid medan bana 2 spelas, så den står still på startsidan. */
@@ -1548,6 +1553,7 @@ export class Renderer {
       this.pulseFx.update(game.pulse, TUNING.shockRadius);
     }
     this.updateStorm(dt, game);
+    this.game1Alert = game.cityAlert;
     this.updateWindows();
     if (game.level === 1) this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup

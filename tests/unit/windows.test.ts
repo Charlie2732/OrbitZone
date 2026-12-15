@@ -11,7 +11,7 @@ describe('bana 1: blinkande fönster', () => {
   it('stadens material har tid, andel och takt som uniforms, och shadern har blinkandet', () => {
     const mat = makeCityMaterial();
     const u = mat.userData.windowUniforms;
-    expect(Object.keys(u).sort()).toEqual(['uBlink', 'uBlinkSpeed', 'uTime']);
+    expect(Object.keys(u).sort()).toEqual(['uAlert', 'uBlink', 'uBlinkSpeed', 'uTime']);
     const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <common>#include <begin_vertex>', fragmentShader: '#include <common>#include <color_fragment>#include <roughnessmap_fragment>#include <metalnessmap_fragment>#include <emissivemap_fragment>' };
     (mat.onBeforeCompile as unknown as (s: typeof shader) => void)(shader);
     expect(shader.uniforms.uBlink).toBe(u.uBlink);

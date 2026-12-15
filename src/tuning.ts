@@ -40,6 +40,18 @@ export interface Tuning {
   flameLength: number; // motoreldens längd (x)
   flameHue: number; // färgen längst bak i elden (grader på färgcirkeln: 300 = magenta, 260 = lila, 210 = blå)
   flamePower: number; // motoreldens ljusstyrka (x)
+  l1CalmEnd: number; // när den lugna starten tar slut och uppbyggnaden börjar
+  l1AlertAt: number; // tidpunkten då stadens fönster blinkar rött (svärmen kommer en sekund senare)
+  l1AlertLen: number; // hur länge fönstren blinkar rött före svärmen
+  l1SwarmLen: number; // hur länge svärmens fas varar innan andningspausen
+  l1BreatherLen: number; // andningspausens längd, nästan inga fiender
+  l1PeakAt: number; // när den svåraste vågen kommer (varning 3 s före)
+  l1PeakLen: number; // hur länge toppen varar
+  l1QuietLen: number; // tid utan fiender, med varning, före bossen
+  l1Calm: number; // fiender samtidigt i den lugna starten
+  l1Build: number; // fiender samtidigt i uppbyggnaden (grupper från båda håll)
+  l1Swarm: number; // hur många som kommer upp bakom husen
+  l1Peak: number; // fiender samtidigt i toppen (utöver den tunga)
   gradeS: number; // poäng för betyg S
   gradeA: number; // poäng för betyg A
   gradeB: number; // poäng för betyg B (under det blir det C)
@@ -192,6 +204,18 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'flameLength', group: 'Motoreld', label: 'Eldens längd (x)', min: 0.4, max: 2.5, step: 0.05, value: 1 },
   { key: 'flameHue', group: 'Motoreld', label: 'Eldens färg längst bak', min: 0, max: 360, step: 1, value: 300 },
   { key: 'flamePower', group: 'Motoreld', label: 'Eldens styrka (x)', min: 0.2, max: 2.5, step: 0.05, value: 1 },
+  { key: 'l1CalmEnd', group: 'Bana 1: manus', label: 'Lugn start slutar (s)', min: 5, max: 120, step: 1, value: 20 },
+  { key: 'l1AlertAt', group: 'Bana 1: manus', label: 'Överraskning: varning vid (s)', min: 20, max: 200, step: 1, value: 50 },
+  { key: 'l1AlertLen', group: 'Bana 1: manus', label: 'Överraskning: blinktid (s)', min: 0.5, max: 4, step: 0.1, value: 1 },
+  { key: 'l1SwarmLen', group: 'Bana 1: manus', label: 'Svärmen: längd (s)', min: 5, max: 40, step: 1, value: 14 },
+  { key: 'l1BreatherLen', group: 'Bana 1: manus', label: 'Andningspaus (s)', min: 3, max: 20, step: 1, value: 8 },
+  { key: 'l1PeakAt', group: 'Bana 1: manus', label: 'Toppen börjar vid (s)', min: 30, max: 300, step: 1, value: 90 },
+  { key: 'l1PeakLen', group: 'Bana 1: manus', label: 'Toppen: längd (s)', min: 10, max: 120, step: 1, value: 30 },
+  { key: 'l1QuietLen', group: 'Bana 1: manus', label: 'Tyst före bossen (s)', min: 3, max: 20, step: 1, value: 6 },
+  { key: 'l1Calm', group: 'Bana 1: manus', label: 'Lugn start: antal fiender', min: 0, max: 30, step: 1, value: 3 },
+  { key: 'l1Build', group: 'Bana 1: manus', label: 'Uppbyggnad: antal fiender', min: 0, max: 30, step: 1, value: 6 },
+  { key: 'l1Swarm', group: 'Bana 1: manus', label: 'Svärmen: antal fiender', min: 0, max: 30, step: 1, value: 8 },
+  { key: 'l1Peak', group: 'Bana 1: manus', label: 'Toppen: antal fiender', min: 0, max: 40, step: 1, value: 10 },
   { key: 'gradeS', group: 'Poäng', label: 'Betyg S från (poäng)', min: 1000, max: 200000, step: 500, value: 28000 },
   { key: 'gradeA', group: 'Poäng', label: 'Betyg A från (poäng)', min: 1000, max: 200000, step: 500, value: 16000 },
   { key: 'gradeB', group: 'Poäng', label: 'Betyg B från (poäng)', min: 1000, max: 200000, step: 500, value: 8000 },

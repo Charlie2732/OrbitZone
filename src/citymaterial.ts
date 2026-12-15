@@ -11,7 +11,7 @@ export const LIT_SHARE = 0.3; // andel tända fönster
 export function makeCityMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.6 });
   // blinkande fönster: tid, andel (0–1) och takt. Renderaren uppdaterar värdena varje bild (se Renderer.draw).
-  const windowUniforms = { uTime: { value: 0 }, uBlink: { value: 0.15 }, uBlinkSpeed: { value: 1 } };
+  const windowUniforms = { uTime: { value: 0 }, uBlink: { value: 0.15 }, uBlinkSpeed: { value: 1 }, uAlert: { value: 0 } };
   mat.userData.windowUniforms = windowUniforms;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, windowUniforms);
@@ -27,7 +27,7 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vLocal; varying vec3 vFaceN; varying vec3 vDim; varying vec4 vInfo; varying float vWY;
-        uniform float uTime; uniform float uBlink; uniform float uBlinkSpeed;
+        uniform float uTime; uniform float uBlink; uniform float uBlinkSpeed; uniform float uAlert;
         vec3 gEmis; float gRough; float gMetal;
         float hash31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         void facade(inout vec3 base) {
@@ -76,9 +76,11 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
                 lit = burst > 0.5 ? fl : lit;
               }
             }
+            lit = max(lit, uAlert); // bana 1:s varning: alla fönster tänds
             float h2 = hash31(vec3(iu + 5.0, iv + 9.0, seed));
             vec3 warm = vec3(1.25, 0.9, 0.5), cyan = vec3(0.2, 0.95, 1.25); // lyser, men inte så mycket att bloom flyter ihop
             gEmis = (h2 < 0.62 ? warm : cyan) * dim * (0.8 + 0.5 * hash31(vec3(iv, iu, seed + 3.0))) * lit;
+            gEmis = mix(gEmis, vec3(1.9, 0.07, 0.05) * dim * (0.8 + 0.5 * hash31(vec3(iv, iu, seed + 3.0))), uAlert); // och lyser rött
             base = vec3(0.012, 0.022, 0.04) * dim * (1.0 - lit); // mörkt glas som speglar lite av omgivningen; helt tänt: svart under ljuset
             gRough = mix(0.12, 0.42, lit); gMetal = mix(0.9, 0.6, lit);
           }

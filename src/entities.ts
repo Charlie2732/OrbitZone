@@ -247,6 +247,8 @@ export interface Hooks {
   gameOver?(): void;
   /** Mätaren blev full: fills = hur många gånger den fyllts (2 = bossen). */
   weapon?(fills: number): void;
+  /** Bana 1:s manus: en stor våg varnas i förväg. */
+  l1Event?(name: 'alert' | 'heavy' | 'quiet' | 'warning'): void;
 }
 
 /** Närmar sig målvärdet mjukt. k = tröghet; oberoende av bildhastighet. */
@@ -304,6 +306,11 @@ export class Game {
   state: 'play' | 'over' | 'won' = 'play';
   crystalPoints = 0;
   /** Poäng och kombo (score.ts). combo = multiplikatorn (x1–x8), comboT = tid kvar innan den nollställs. */
+  /** Bana 1:s manus (runLevel1): vilka händelser som redan skett, om fienderna flyr (tyst före bossen) och stadens röda blink (0/1). */
+  l1 = { alert: false, swarm: false, heavy: false, peak: false, quiet: false, warning: false, side: 1 as 1 | -1, timer: 0, n: 0 };
+  l1Flee = false; cityAlert = 0;
+  /** Bana 1 följer manuset (runLevel1). Sätts av main.ts i riktigt spel; testerna kör bana 1 utan manus som förut. */
+  script1 = false;
   score = 0; combo = 1; comboT = 0; bestCombo = 1; kills = 0; runTime = 0;
   /** Antal fulla mätare. */
   fills = 0;
@@ -374,6 +381,7 @@ export class Game {
     this.boss.active = false; this.boss.beam = 'off';
     this.stageTime = 0; this.fleetCount = 0; // bana 2:s manus börjar om
     this.score = 0; this.combo = 1; this.comboT = 0; this.bestCombo = 1; this.kills = 0; this.runTime = 0;
+    this.l1 = { alert: false, swarm: false, heavy: false, peak: false, quiet: false, warning: false, side: 1, timer: 0, n: 0 }; this.l1Flee = false; this.cityAlert = 0;
     for (const c of this.crystals) c.alive = false;
     this.reset();
   }
@@ -403,7 +411,7 @@ export class Game {
     this.l3Step = L3_ORDER.length - 1; this.l3Timer = TUNING.level3Pause; this.l3Busy = false; // bana 3:s turordning börjar om (med en paus)
     if (this.level === 3) this.enemies.forEach((e, i) => { if (i < MOON_MAX) e.kind = 'halvmane'; else if (i < MOON_MAX + TEFAT_MAX) e.kind = 'tefat'; });
     this.l4Step = L4_ORDER.length - 1; this.l4Timer = 2; this.l4Busy = false; this.l4Round = -1; // bana 4:s vågor börjar om (varv 0 räknas när första vågen kommer) (med en kort paus)
-    const n = this.boss.active || this.level === 3 || this.level === 4 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
+    const n = this.boss.active || (this.level === 1 && this.script1) || this.level === 3 || this.level === 4 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
     // bana 4: först tre UFO:n (skold, tvilling, fat), sedan de nya fienderna (typen spets: snabba skyttar, ritas som fiende4)
     this.enemies.forEach((e, i) => { e.kind = this.homingMissiles && this.level === 1 ? 'skold' : this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : i > L4_HUNTER && i <= L4_HUNTER + L4_DRONES ? 'dronare' : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
@@ -453,6 +461,7 @@ export class Game {
     if (e.kind === 'krigsskepp') { if (!byBomb) this.dropCrystal(e); return; } // nya kommer med nästa formation
     if (this.boss.active) return; // under bosskampen kommer inga nya fiender
     if (!byBomb) this.dropCrystal(e); // bomben är en räddning, inte ett sätt att fylla mätaren
+    if (this.level === 1 && this.script1) return; // bana 1: manuset (runLevel1) bestämmer när nya fiender kommer
     if (this.level === 2 && e.kind === 'skold') return; // bana 2: skytten kommer tillbaka enligt manuset, inte direkt
     if (this.level === 4 && e.kind !== 'jagare') return; // bana 4: nya kommer med nästa våg (jägaren väntar på sin tur)
     // Håll antalet uppe: en ny fiende dyker upp någonstans en bit från spelaren, på slumpmässig sida.
@@ -678,7 +687,7 @@ export class Game {
           this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
-          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3) { this.startBoss(hooks); return; }
+          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3 && !(this.level === 1 && this.script1)) { this.startBoss(hooks); return; } // bana 1: bossen kommer när manuset är slut (runLevel1)
         }
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
         const pull = (1 - d / TUNING.crystalMagnet) * 20 * dt;
@@ -699,6 +708,70 @@ export class Game {
     const track = Math.max(-2, Math.min(2, (this.ship.y - TUNING.ufoHeight) * 0.25));
     b.trackY += (track - b.trackY) * (1 - Math.exp(-1.2 * dt));
     b.y = TUNING.ufoHeight + b.trackY + 1.2 * Math.sin((b.swayT * Math.PI * 2) / 9);
+  }
+
+  /** Hoppar till en tidpunkt i bana 1:s manus (test, ?manus=sekunder): händelser före den räknas som redan skedda. */
+  skipStage1(t: number): void {
+    const T = TUNING, alertEnd = T.l1AlertAt + T.l1AlertLen, peakEnd = T.l1PeakAt + T.l1PeakLen;
+    this.stageTime = t;
+    Object.assign(this.l1, { alert: t > T.l1AlertAt, swarm: t > alertEnd, heavy: t > T.l1PeakAt - 3, peak: t > T.l1PeakAt, quiet: t > peakEnd, warning: t > peakEnd + T.l1QuietLen * 0.4 });
+  }
+
+  /** Bana 1:s manus. Tiderna ligger i tuning.ts (l1...). Lugn start, uppbyggnad i grupper, överraskning (röda fönster, sedan en svärm som kommer upp bakom husen),
+   * andningspaus, uppbyggnad, topp med en tung drönare, tyst varning och bossen. Varje stor våg varnas först (hooks.l1Event). Räknas bara med fiender på (?fiender=0 stänger av manuset). */
+  private runLevel1(dt: number, hooks: Hooks): void {
+    const T = TUNING, f = this.l1, ship = this.ship;
+    this.cityAlert = 0;
+    if (this.boss.active || this.bossDone || this.targetEnemies <= 0 || !ship.alive || this.introHold > 0) return;
+    this.stageTime += dt;
+    const t = this.stageTime, alertEnd = T.l1AlertAt + T.l1AlertLen, swarmEnd = alertEnd + T.l1SwarmLen, breatherEnd = swarmEnd + T.l1BreatherLen;
+    const peakEnd = T.l1PeakAt + T.l1PeakLen, bossAt = peakEnd + T.l1QuietLen;
+    const spawn = (kind: EnemyKind, theta: number, y?: number): Enemy | null => {
+      const e = this.enemies.find((x) => !x.alive);
+      if (!e) return null;
+      e.kind = this.homingMissiles ? 'skold' : kind;
+      this.placeEnemy(e, theta);
+      if (y !== undefined) e.y = Math.min(Y_MAX, Math.max(Y_MIN, y));
+      return e;
+    };
+    // händelser (varningar först, sedan själva vågen)
+    if (!f.alert && t >= T.l1AlertAt) { f.alert = true; hooks.l1Event?.('alert'); }
+    if (t >= T.l1AlertAt && t < alertEnd) this.cityAlert = Math.floor((t - T.l1AlertAt) * 8) % 2 === 0 ? 1 : 0; // fönstren blinkar rött
+    if (!f.swarm && t >= alertEnd) { // svärmen kommer upp bakom husen: startar vid taken och stiger mot dig
+      f.swarm = true;
+      const kinds: EnemyKind[] = ['skold', 'tvilling', 'spets'];
+      for (let i = 0; i < Math.min(T.l1Swarm, this.targetEnemies); i++) {
+        const e = spawn(kinds[i % kinds.length], ship.theta + ship.facing * (0.35 + ((i + 0.5) / Math.max(1, T.l1Swarm)) * 1.5) , Y_MIN);
+        if (e) e.velY = 9;
+      }
+    }
+    if (!f.heavy && t >= T.l1PeakAt - 3) { f.heavy = true; hooks.l1Event?.('heavy'); }
+    if (!f.peak && t >= T.l1PeakAt) { // toppen: en tung drönare i mitten av bilden
+      f.peak = true;
+      const h = spawn('dronare', ship.theta + ship.facing * 0.5, (Y_MIN + Y_MAX) / 2);
+      if (h) { h.hp = L4_DRONE_HP; h.speedMul = 0.45; h.role = 0; }
+    }
+    if (!f.quiet && t >= peakEnd) { f.quiet = true; this.l1Flee = true; hooks.l1Event?.('quiet'); } // tyst: fienderna lämnar bild
+    if (!f.warning && t >= peakEnd + T.l1QuietLen * 0.4) { f.warning = true; hooks.l1Event?.('warning'); }
+    if (t >= bossAt) { this.l1Flee = false; this.startBoss(hooks); return; }
+    // hur många som ska finnas just nu, vilka typer, och hur stora grupperna är
+    let want = 0, kinds: EnemyKind[] = ['skold'], group = 1;
+    if (t < T.l1CalmEnd) { want = T.l1Calm; kinds = ['skold', 'fat']; }
+    else if (t < T.l1AlertAt) { want = T.l1Build; kinds = ['skold', 'tvilling', 'fat', 'spets']; group = 3; }
+    else if (t < swarmEnd) want = 0; // överraskningen: bara svärmen
+    else if (t < breatherEnd) want = 1; // andningspaus: nästan inga
+    else if (t < T.l1PeakAt) { want = T.l1Build + 1; kinds = ['skold', 'tvilling', 'fat', 'spets']; group = 3; }
+    else if (t < peakEnd) { want = T.l1Peak; kinds = ['spets', 'tvilling', 'skold', 'fat', 'spets']; group = 3; }
+    want = Math.min(want, this.targetEnemies);
+    f.timer -= dt;
+    if (f.timer > 0) return;
+    const alive = this.enemies.filter((x) => x.alive && x.kind !== 'dronare').length;
+    if (alive > want - group && !(group === 1 && alive < want)) return;
+    f.timer = 0.6;
+    // en grupp (eller en ensam) kommer in från ena hållet, och nästa gång från andra hållet
+    f.side = f.side === 1 ? -1 : 1;
+    const base = ship.theta + f.side * (1.7 + Math.random() * 0.9), y0 = Y_MIN + Math.random() * (Y_MAX - Y_MIN);
+    for (let i = 0; i < Math.min(group, want - alive); i++) spawn(kinds[f.n++ % kinds.length], base + f.side * i * 0.12, y0 + (Math.random() - 0.5) * 3);
   }
 
   /** Bossen är på väg: skott och kristaller försvinner, fienderna flyr, och sedan möter du bara bossen. */
@@ -1012,6 +1085,7 @@ export class Game {
       if (this.introHold <= 0 && !this.boss.active) this.stageTime += dt;
       this.sendHunter(dt); this.sendFleet(dt); this.sendShooter(dt); this.applyWind(dt);
     }
+    if (this.level === 1 && this.script1) this.runLevel1(dt, hooks); // bana 1: fas för fas, se runLevel1
     if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
@@ -1025,7 +1099,7 @@ export class Game {
       let wantY: number;
       // Fiender som kommer bakifrån (bakom skeppet, sett från dit det tittar) rör sig snabbare än de som kommer framifrån.
       const behind = ship.alive && angleDiff(e.theta, ship.theta) * ship.facing < 0 ? TUNING.enemyBehindMul : 1;
-      const fleeing = this.boss.enter > 0;
+      const fleeing = this.boss.enter > 0 || this.l1Flee;
       if (fleeing) { // bossen är på väg: bort härifrån, åt det håll de redan är
         wantTheta = ((angleDiff(e.theta, ship.theta) >= 0 ? 1 : -1) * 26) / RADIUS;
         wantY = (Y_MAX - e.y) * 0.5;

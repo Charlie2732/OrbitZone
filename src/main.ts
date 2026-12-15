@@ -30,11 +30,13 @@ const startShip: ShipModelId = new URLSearchParams(window.location.search).has('
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
+game.script1 = true; // bana 1 följer manuset (se runLevel1 i entities.ts)
 if (params.shipModel === 'skepp2') { game.skepp2 = true; game.rail.left = Math.max(0, Math.round(TUNING.railCount)); } // ?skepp=2: railgun på Shift/LT
 if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
 if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, startShip);
 
+if (params.level === 1) renderer.preloadDrone(); // bana 1:s topp har en tung drönare
 const particles = new Particles();
 let pendingStage = params.level; // banintrot visas först när startbilden är borta (och vid varje ny bana)
 function goToLevel(level: number): void {
@@ -54,6 +56,7 @@ if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCoun
 if (new URLSearchParams(window.location.search).has('jagare')) { TUNING.hunterCount = 1; game.noFleet = true; } // ?bana=2&jagare: en enda jägare, för test
 if (new URLSearchParams(window.location.search).has('robot')) { game.homingMissiles = true; if (params.level === 1) for (const e of game.enemies) e.kind = 'skold'; } // ?robot: bara sköldfiender, och de skjuter sökande robotar, för test
 if (new URLSearchParams(window.location.search).has('slow')) game.alwaysSlow = true; // ?slow: slow motion vid varje väjning, för test
+{ const m = Number(new URLSearchParams(window.location.search).get('manus')); if (m > 0 && params.level === 1) game.skipStage1(m); } // ?manus=sekunder: hoppa till en tidpunkt i bana 1:s manus, för test
 if (params.level === 2) goToLevel(2);
 if (params.level === 3) goToLevel(3); // ?bana=3: isvärlden, för test
 if (params.level === 4) goToLevel(4); // ?bana=4: vulkanvärlden, för test
@@ -136,9 +139,12 @@ const hooks: Hooks = {
     playExplosion();
   },
   crystal() { playPickup(); },
-  weapon(fills) {
-    announce(game.level === 1 && fills >= 2 ? 'BOSS INCOMING' : 'EXTRA BOMB');
+  weapon() {
+    announce('EXTRA BOMB'); // bana 1: bossen kommer när manuset är slut, inte när mätaren är full
     playPickup();
+  },
+  l1Event(name) { // bana 1:s manus: varje stor våg varnas i förväg
+    announce(name === 'alert' ? 'SWARM INCOMING' : name === 'heavy' ? 'HEAVY WAVE INCOMING' : name === 'warning' ? 'WARNING' : '');
   },
   enemyCharge() { playBossBeam(false); },
   bossBeam(phase) { playBossBeam(phase === 'fire'); },
