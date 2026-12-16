@@ -4,7 +4,7 @@ import { Boss1Brain, movementSignals, type Observation, type BulletLike } from '
 import { resetTuning, TUNING } from '../../src/tuning';
 import { RADIUS, angleDiff } from '../../src/world';
 
-beforeEach(resetTuning);
+beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush (egna tester i boss1ambush.test.ts)
 
 const DT = 1 / 120;
 const R = RADIUS;

@@ -29,6 +29,8 @@ export class Boss {
   bank = 0; pitch = 0; mode = 'hover';
   /** Bara utseendet (boss1movement.ts): vridning (yaw, radianer), rotationsfart (1 = vanlig), svävning (enheter, sidoeffekt mot träffytan under 0,16) och förtecknet före ett ryck (0..1) med riktning. */
   yaw = 0; spin = 1; bob = 0; tell = 0; tellDir = 0;
+  /** Bana 1:s Hyperspeed Ambush (boss1ambush.ts): pågår (frys ring och laser), fas (PH_* i boss1ambush.ts), sekunder i fasen, riktning (±1), inbromsningens längd (s) och oträffbar/ofarlig under hög fart. Bara utseende och skydd: bossens träffyta ändras aldrig. */
+  ambush = false; ambushPhase = 0; ambushT = 0; ambushDir: 1 | -1 = 1; ambushBrake = 0.7; ghost = false;
   /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
   trackY = 0;
   /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */

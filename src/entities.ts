@@ -4,6 +4,7 @@ import { ENEMY_SCORE, BOSS_SCORE, COMBO_MAX } from './score';
 import { TUNING } from './tuning';
 import { Boss1Brain, type Observation } from './boss1movement';
 import { Boss1Entrance, ENTRANCE_TOTAL, CONTACT_SAFE_TIME, type EntranceObs } from './boss1entrance';
+import { AMBUSH_GRACE } from './boss1ambush';
 import { gunTips, onTrack } from './guns';
 import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
@@ -343,6 +344,9 @@ export class Game {
   bossBrain = false;
   /** Bana 1:s filmiska entré (boss1entrance.ts): tillståndet, om den pågår, och att hjärnans första bild av skeppet ska komma ur entréns senast sedda läge (Phantom). contactSafe: ingen krockskada förrän du varit utanför bossen efter entrén. */
   readonly entr = new Boss1Entrance(); entranceOn = false; private handoverPending = false; contactSafeT = 0;
+  /** Hyperspeed Ambush: bossen är oträffbar och ofarlig under hög fart (boss.ghost) och, om den landar medan du står i dess träffyta, tills du lämnat den (högst AMBUSH_GRACE s). */
+  private ambushGraceT = 0; private ambushWasGhost = false;
+  get bossGhost(): boolean { return this.boss.ghost || this.ambushGraceT > 0; }
   /** Krockskyddet efter entrén (högst CONTACT_SAFE_TIME s, och det slutar när du lämnat bossen). */
   get contactSafe(): boolean { return this.contactSafeT > 0; }
   private readonly entrObs: EntranceObs = { theta: 0, y: 0, facing: 1, vel: 0, visible: true, yLo: 0, yHi: 0 };
@@ -613,7 +617,7 @@ export class Game {
     if (this.level === 3) this.plasmaSpiral(dt, hooks); // bana 3:s boss: plasmaspiral i stället för skottring (och stråle om den är på i panelen)
     const b = this.boss, sh = bossShape(), ship = this.ship;
     const dir = angleDiff(ship.theta, b.theta) >= 0 ? 1 : -1;
-    b.ringTimer -= dt;
+    if (!b.ambush) b.ringTimer -= dt; // Hyperspeed Ambush: inga samtidiga attacker, ringen väntar tills manövern och återhämtningen är över
     if (b.ringTimer <= 0) {
       b.ringTimer += TUNING.bossRingEvery * (b.rage ? 0.6 : 1); // arg boss skjuter oftare
       // En rund ring som förut (skotten vidgas lika åt alla håll), men ringens mitt skjuts mot dit du är just nu.
@@ -633,7 +637,7 @@ export class Game {
       }
       hooks.enemyShot('boll');
     }
-    b.laserTimer -= dt; // tickar hela tiden, så lasern kommer exakt var 10:e sekund
+    if (!b.ambush) b.laserTimer -= dt; // tickar hela tiden (utom under Hyperspeed Ambush), så lasern kommer exakt var 10:e sekund
     if (b.beam === 'off') {
       const laserEvery = this.level === 3 ? TUNING.ufoLaserEvery : TUNING.bossLaserEvery; // tefatet har egen tid, bana 1:s är av som förut
       if (laserEvery > 0 && b.laserTimer <= 0) { // varningen börjar: strålen går från ögat åt ditt håll, och siktar på din höjd
@@ -857,6 +861,7 @@ export class Game {
     this.entranceOn = this.level === 1 && this.bossBrain && TUNING.boss1Brain > 0 && TUNING.boss1Entrance > 0; this.handoverPending = false; this.contactSafeT = 0;
     b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0; b.enterTotal = this.entranceOn ? ENTRANCE_TOTAL : ENTER_TIME; b.enter = b.enterTotal;
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
+    b.ambush = false; b.ambushPhase = 0; b.ambushT = 0; b.ghost = false; this.ambushGraceT = 0; this.ambushWasGhost = false;
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.bank = 0; b.pitch = 0; b.mode = 'hover'; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
     if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; b.ringTimer = 1e9; b.spiralTimer = 3; b.spiralLeft = 0; b.pressure = 0; b.stillT = 0; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
@@ -966,7 +971,7 @@ export class Game {
         this.blast(m.theta, m.y, e, hooks); // starkt som bomben: träffen dödar målet oavsett liv, och allt runt omkring
         break;
       }
-      if (m.alive && this.boss.active && this.boss.enter <= 0 && !this.boss.burrow) {
+      if (m.alive && this.boss.active && this.boss.enter <= 0 && !this.boss.burrow && !this.bossGhost) {
         const sh = bossShape(), dx = angleDiff(m.theta, this.boss.theta) * RADIUS, dy = m.y - this.boss.y;
         if ((dx / (sh.rx + BULLET_R)) ** 2 + (dy / (sh.ry + BULLET_R)) ** 2 < 1) { m.alive = false; this.damageBoss(TUNING.bossHealth * BOMB_BOSS, false, hooks); } // lika mycket som en bomb
       }
@@ -1266,6 +1271,9 @@ export class Game {
     }
 
     if (this.contactSafeT > 0) this.contactSafeT = Math.max(0, this.contactSafeT - dt);
+    if (this.ambushWasGhost && !this.boss.ghost && this.boss.active && this.inBossBox()) this.ambushGraceT = AMBUSH_GRACE; // landade medan du stod i träffytan
+    this.ambushWasGhost = this.boss.ghost;
+    if (this.ambushGraceT > 0) { this.ambushGraceT = Math.max(0, this.ambushGraceT - dt); if (!this.inBossBox()) this.ambushGraceT = 0; }
     if (this.boss.active && this.boss.enter > 0) {
       if (this.entranceOn) this.entr.step(dt, this.boss, this.fillEntrObs(bossShape().ry)); // bana 1: entrén flyttar och poserar bossen (i spelets tid, så slow motion sträcker den)
       this.boss.enter -= dt;
@@ -1910,7 +1918,7 @@ export class Game {
 
   private damageBoss(amount: number, strong: boolean, hooks: Hooks): void {
     const boss = this.boss;
-    if (!boss.active || boss.enter > 0 || boss.burrow) return;
+    if (!boss.active || boss.enter > 0 || boss.burrow || this.bossGhost) return; // Hyperspeed Ambush: oträffbar under hög fart (boss1ambush.ts)
     boss.hp -= amount;
     boss.flash = 0.12;
     hooks.bossHit?.(strong, boss);
@@ -1996,7 +2004,7 @@ export class Game {
   private hitBoss(hooks: Hooks): void {
     const boss = this.boss, sh = bossShape();
     const dir = angleDiff(this.ship.theta, boss.theta) >= 0 ? 1 : -1; // ögat sitter på sidan mot skeppet
-    if (boss.enter > 0 || boss.burrow) return; // skotten går rakt igenom tills den är framme, och när den är nedgrävd
+    if (boss.enter > 0 || boss.burrow || this.bossGhost) return; // skotten går rakt igenom tills den är framme, när den är nedgrävd och när den är i hög fart (Ambush)
     for (const b of this.bullets) {
       if (!b.alive || !boss.active) continue;
       const dx = angleDiff(b.theta, boss.theta) * RADIUS, dy = b.y - boss.y;
@@ -2057,7 +2065,7 @@ export class Game {
       }
       return;
     }
-    if (this.boss.active && !this.boss.burrow && !this.invincible) { // flyger du in i bossen exploderar du
+    if (this.boss.active && !this.boss.burrow && !this.bossGhost && !this.invincible) { // flyger du in i bossen exploderar du (inte medan den är i hög fart under Ambush: då är den ofarlig)
       const inside = this.inBossBox();
       if (this.contactSafeT > 0) { if (!inside) this.contactSafeT = 0; } // efter entrén: ingen krockskada förrän du varit utanför
       else if (inside) { this.killShip(hooks, false); return; } // in i bossen: skölden räddar inte

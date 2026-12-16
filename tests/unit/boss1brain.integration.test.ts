@@ -21,7 +21,7 @@ const mk = (): H => {
   const h = { deaths: 0, died: 0, shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() { h.deaths++; }, gameOver() {}, crystal() {}, bossHit() {}, bossDied() { h.died++; } };
   return h as unknown as H;
 };
-beforeEach(resetTuning);
+beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush (egna tester i boss1ambush.test.ts)
 
 /** Ett spel som i produktion, med bossen på plats på bana 1. */
 function prod(seed = 1, invincible = true): { g: Game; h: H } {

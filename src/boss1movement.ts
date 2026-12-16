@@ -11,8 +11,9 @@
 import { BOSS_BASE_Y, type Boss } from './boss';
 import { RADIUS, angleDiff, wrapAngle } from './world';
 import { TUNING } from './tuning';
+import { AmbushSlot, AMBUSH_CHARGE, AMBUSH_SURGE, AMBUSH_RECOVER, AMBUSH_BRAKE, AMBUSH_SLOT, AMBUSH_CLOSING_GAIN, AMBUSH_EXTRA_MAX, AMBUSH_FIRST, AMBUSH_COOL_RAGE, CLOAK_COAST, PH_OFF, PH_CHARGE, PH_SURGE, PH_CRUISE, PH_BRAKE, PH_RECOVER, distAlong, brakePos } from './boss1ambush';
 
-export type Boss1Mode = 'hover' | 'pursue' | 'reposition' | 'flank' | 'retreat' | 'dash' | 'evade' | 'recover' | 'search' | 'lock';
+export type Boss1Mode = 'hover' | 'pursue' | 'reposition' | 'flank' | 'retreat' | 'dash' | 'evade' | 'recover' | 'search' | 'lock' | 'ambush';
 
 /** Det bossen får veta om spelet. Inget om knapptryckningar. visible = false medan Phantom är osynlig. */
 export interface Observation {
@@ -45,7 +46,7 @@ export const DASH_TELL = 0.09;
 /** Utseendet: fjädrar (egenfrekvens rad/s, dämpning) för bank, pitch och yaw; svävning (enheter, period s); rotationsökning vid snabba manövrar. */
 export const BANK_W = 7.5, BANK_Z = 0.7, PITCH_W = 6.5, PITCH_Z = 0.7, YAW_W = 5, YAW_Z = 0.8;
 export const BOB_AMP = 0.15, BOB_PERIOD = 3.6, SPIN_BOOST = 2.0;
-const MIN_DUR: Record<Boss1Mode, number> = { hover: 1.2, pursue: 1.0, reposition: 1.2, flank: 2.8, retreat: 1.2, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0 };
+const MIN_DUR: Record<Boss1Mode, number> = { hover: 1.2, pursue: 1.0, reposition: 1.2, flank: 2.8, retreat: 1.2, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0, ambush: 0 };
 
 export class Boss1Brain {
   mode: Boss1Mode = 'hover';
@@ -82,6 +83,10 @@ export class Boss1Brain {
   private dashDir: 1 | -1 = 1; private phase = 0; private phaseT = 0; private holdFor = 0.2;
   private recoverLeft = 0;
   private flankSide: 1 | -1 = 1;
+  /** Hyperspeed Ambush (boss1ambush.ts): vila till nästa (s, riktig tid), antal hittills, egen slumpström (påverkar inte de övriga besluten), fasens tid, riktning, bromsens mått, platsen, skeppets filtrerade fart, tid osynlig och hållning efter landningen. */
+  /** Test och felsökning: startar Ambush vid nästa beslut (ignorerar vilan och slumpen, men inte kraven på ett lugnt läge). */ forceAmbush = false;
+  ambushCool = AMBUSH_FIRST; ambushes = 0; private aseed = 1; private aT = 0; private aDir: 1 | -1 = 1; private aV0 = 0; private aD0 = 0; private aTd = AMBUSH_BRAKE;
+  private readonly aSlot = new AmbushSlot(); private aVF = 0; private invisT = 0; private ambushHold = false; private holdRel = 0;
   private locked = false;
   private lastLife = new Float32Array(0); private lastTh = new Float64Array(0); private wasAlive = new Uint8Array(0);
   private judged = new Uint8Array(0); private reactAt = new Float64Array(0);
@@ -91,7 +96,7 @@ export class Boss1Brain {
 
   /** Börjar om (ny boss, ny bana, omstart). Samma frö ger exakt samma beteende. */
   reset(seed: number): void {
-    this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
+    this.resetAmbush(seed); this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
     this.mode = 'hover'; this.modeT = 0; this.outT = 0; this.t = 0; this.evadeRest = 0; this.dashCool = 3; this.flankCool = 9;
     this.still = 0; this.flee = 0; this.aim = 0; this.evades = 0; this.dashes = 0; this.judgedCount = 0; this.aimEvades = 0; this.aimT = 0; this.aimGap = 0; this.aimJudged = false;
     this.sa = 0; this.da = 0; this.primed = false; this.head = 0; this.bVisible = true;
@@ -147,6 +152,7 @@ export class Boss1Brain {
     const period = 1 / SAMPLE_HZ;
     while (this.sa >= period) { this.sa -= period; this.sample(obs); this.profile(b, obs); this.scan(b, obs, bullets); }
     this.readBelief(); // bilden glider mjukt mellan två titt-tillfällen (ingen trappa)
+    this.ambushCool = Math.max(0, this.ambushCool - rdt); this.invisT = this.bVisible ? 0 : this.invisT + rdt;
     this.da += rdt;
     if (this.da >= DECIDE_EVERY) { this.da -= DECIDE_EVERY; this.decide(b, obs); }
     // skottlinjen: bedöms på bossens bild av skeppet, aldrig på den verkliga positionen
@@ -230,7 +236,7 @@ export class Boss1Brain {
   }
 
   private canEvade(b: Boss): boolean {
-    if (this.evadeRest > 0 || this.locked || this.mode === 'recover' || this.mode === 'evade' || this.mode === 'dash' || this.mode === 'lock') return false;
+    if (this.evadeRest > 0 || this.locked || this.mode === 'recover' || this.mode === 'evade' || this.mode === 'dash' || this.mode === 'lock' || this.mode === 'ambush') return false;
     return b.ringTimer >= 0.7; // inte medan skottringen laddar: förvarningen ska synas
   }
 
@@ -350,7 +356,7 @@ export class Boss1Brain {
 
   private decide(b: Boss, obs: Observation): void {
     const m = this.mode;
-    if (this.locked || m === 'dash' || m === 'evade' || m === 'recover' || m === 'lock') return;
+    if (this.locked || m === 'dash' || m === 'evade' || m === 'recover' || m === 'lock' || m === 'ambush') return;
     if (!this.bVisible) { if (m !== 'search') this.enter('search'); return; }
     if (m === 'search') { this.enterInline(); return; } // skeppet syntes igen (efter reaktionstiden): in i skottlinjen
     if (this.modeT < MIN_DUR[m]) return;
@@ -358,6 +364,7 @@ export class Boss1Brain {
     if (this.outT > OUT_OF_LINE_MAX && !(m === 'reposition' && this.inline)) { this.enterInline(); return; }
     if (m === 'flank' && this.modeT >= MIN_DUR.flank) { this.enterInline(); return; }
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, d = Math.hypot(relX, relY);
+    if (this.tryAmbush(b, relX, d)) return; // egen slumpström: de övriga besluten är oförändrade
     const calm = b.ringTimer > 1.3, aggro = TUNING.boss1Aggro;
     const noise = (): number => this.rand() * 0.3;
     let best = 'hover' as Boss1Mode, bs = 0.45 + (this.inFireLine(b, obs) ? 0.25 : 0) + noise() - (m === 'hover' ? 0.15 : 0);
@@ -417,6 +424,7 @@ export class Boss1Brain {
       if (this.modeT < 1.0) tRel = relX;
     }
     if (this.mode === 'search') tRel = this.bFace * 12 + this.nX;
+    if (this.ambushHold) tRel = this.holdRel; // efter Ambush: bossen blir där den landade (relativt dig) medan den återhämtar sig
     // korsar bossen skeppets ruta? Då först i höjdled (inte rakt igenom skeppet)
     const crossing = relX * tRel < 0 || Math.abs(relX) < boxX;
     if (crossing) { // hela tiden tills den är förbi (ingen fram-och-tillbaka vid rutans kant)
@@ -441,7 +449,8 @@ export class Boss1Brain {
       case 'recover': {
         vmaxX = cruise * 0.3; vmaxY = cruise * 0.2;
         this.recoverLeft -= dt;
-        if (this.recoverLeft <= 0) this.enter('hover');
+        if (this.ambushHold) { this.aT += dt; b.ambushT = this.aT; }
+        if (this.recoverLeft <= 0) { if (this.ambushHold) this.ambushEnd(b); this.enter('hover'); }
         break;
       }
       case 'dash': {
@@ -483,12 +492,78 @@ export class Boss1Brain {
         if (x >= 1) { b.velY = 0; this.accY = 0; b.velT = this.fT; this.accT = this.accF; this.enter('recover'); }
         return;
       }
+      case 'ambush': this.ambushStep(b, obs, dt); return;
       case 'lock': vmaxX = 0.01; vmaxY = 0.01; break;
       default: break;
     }
     this.axisStep(b.velT, this.accT, errX, vmaxX, ax, dx, dt); b.velT = this.rv; this.accT = this.ra;
     this.axisStep(b.velY, this.accY, errY, vmaxY, ay, dy, dt); b.velY = this.rv; this.accY = this.ra;
     this.integrate(b, obs, dt);
+  }
+
+  // ---------- Hyperspeed Ambush (boss1ambush.ts) ----------
+  private resetAmbush(seed: number): void {
+    this.aseed = ((seed ^ 0x5bd1e995) >>> 0) || 1; this.ambushCool = AMBUSH_FIRST; this.ambushes = 0; this.aT = 0; this.aDir = 1; this.aVF = 0; this.invisT = 0; this.forceAmbush = false; this.ambushHold = false; this.holdRel = 0;
+  }
+  private arand(): number { let x = this.aseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.aseed = x || 1; return x / 4294967296; }
+
+  /** Väljer Ambush: bara när bossen är lugn och ser dig, nära nog att en ompositionering betyder något, och efter vilan. Sannolikheten per beslut stiger när du står still eller siktar på bossen och sjunker när du flyr. */
+  private tryAmbush(b: Boss, relX: number, d: number): boolean {
+    const m = this.mode;
+    const forced = this.forceAmbush;
+    if (TUNING.boss1Ambush <= 0 || (this.ambushCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0) return false;
+    if (!(m === 'hover' || m === 'pursue' || m === 'reposition') || b.ringTimer <= 1.5 || (!forced && (d < 6 || d > 30))) return false;
+    if (!forced && this.arand() >= clamp(0.06 + 0.5 * this.aim + 0.35 * this.still - 0.5 * this.flee, 0, 0.6)) return false;
+    this.forceAmbush = false;
+    this.mode = 'ambush'; this.modeT = 0; this.aT = 0; this.aDir = relX >= 0 ? 1 : -1; this.ambushes++; this.ambushHold = false;
+    b.ambush = true; b.ambushPhase = PH_CHARGE; b.ambushT = 0; b.ambushDir = this.aDir; b.ghost = false; b.ambushBrake = AMBUSH_BRAKE;
+    return true;
+  }
+  private ambushEnd(b: Boss): void { this.ambushHold = false; this.outT = 0; b.ambush = false; b.ambushPhase = PH_OFF; b.ambushT = 0; b.ghost = false; }
+  private ambushAbort(b: Boss, cool: number): void { this.ambushEnd(b); this.ambushCool = cool; this.enter('hover'); }
+
+  private ambushStep(b: Boss, obs: Observation, dt: number): void {
+    const R = RADIUS, a = TUNING.boss1Accel, brk = a * 1.45, V = TUNING.boss1AmbushV, ph = b.ambushPhase;
+    const relX = angleDiff(b.theta, this.bTheta) * R, relY = b.y - this.bY;
+    this.aT += dt; b.ambushT = this.aT;
+    // skeppets filtrerade fart (som i entrén); osynligt: farten avtar, och bossen räknar med att du fortsätter en stund (Phantom: den ser aldrig det verkliga läget)
+    if (this.bVisible) this.aVF += (this.bVt * R - this.aVF) * (1 - Math.exp(-dt / 0.08)); else this.aVF *= Math.exp(-dt / 0.3);
+    const holdY = (): void => { this.axisStep(b.velY, this.accY, 0, 0.01, a, brk, dt); b.velY = this.rv; this.accY = this.ra; };
+    const slotDist = (): number => AMBUSH_SLOT + clamp(AMBUSH_CLOSING_GAIN * -this.aVF * this.aDir, 0, AMBUSH_EXTRA_MAX); // närmar du dig landningssidan lägger bossen till avstånd
+    const goalOf = (): number => wrapAngle(this.bTheta + this.bVt * (TUNING.boss1React + Math.min(this.invisT, CLOAK_COAST)) - (this.aDir * slotDist()) / R);
+    const setVel = (nv: number): void => { this.accT = (nv - b.velT) / dt; b.velT = nv; };
+    if (ph === PH_CHARGE) { // laddning: bossen bromsar in och står (sårbar), kärnan och ringarna laddar
+      if (!this.bVisible) { this.ambushAbort(b, 8); return; } // du försvann medan den laddade: den tappar dig
+      this.axisStep(b.velT, this.accT, 0, 0.01, a, brk, dt); b.velT = this.rv; this.accT = this.ra; holdY();
+      this.integrate(b, obs, dt);
+      if (this.aT >= AMBUSH_CHARGE) {
+        if (Math.abs(relX) < obs.rx + 3 && Math.abs(relY) < obs.ry + 2.5) { this.ambushAbort(b, 6); return; } // du står i bossen: den flyger inte iväg över dig
+        this.aDir = Math.abs(relX) > 2 ? (relX >= 0 ? 1 : -1) : this.aDir; b.ambushDir = this.aDir;
+        this.aV0 = b.velT * this.aDir; this.aT = 0; b.ambushPhase = PH_SURGE; b.ghost = true; this.aSlot.init(goalOf(), this.aVF);
+      }
+      return;
+    }
+    const dir = this.aDir;
+    this.aSlot.step(dt, goalOf(), this.aVF, this.bTheta, (-dir) as 1 | -1);
+    if (ph === PH_SURGE) { // språng: mjuk kubisk fartkurva upp till toppfarten (kontinuerlig fart och läge)
+      const x = Math.min(1, this.aT / AMBUSH_SURGE);
+      setVel((this.aV0 + (V - this.aV0) * smooth3(x)) * dir); holdY(); this.integrate(b, obs, dt);
+      if (x >= 1) { b.ambushPhase = PH_CRUISE; this.aT = 0; }
+    } else if (ph === PH_CRUISE) { // svep: toppfart runt cylindern tills det är dags att bromsa mot platsen bakom dig
+      setVel(V * dir); holdY(); this.integrate(b, obs, dt);
+      const D = distAlong(b.theta, this.aSlot.t, dir), vrel = Math.max(20, V - this.aSlot.v * dir);
+      if (D <= (vrel * AMBUSH_BRAKE) / 2 || this.aT > 4) { this.aD0 = D; this.aTd = Math.max(0.35, Math.min(1.3, (2 * D) / vrel)); this.aT = 0; b.ambushPhase = PH_BRAKE; b.ambushBrake = this.aTd; }
+    } else { // inbromsning: läget är en kurva mot platsen (noll fart och acceleration i slutet), så bossen når den exakt; platsen följer dig mjukt
+      const u = Math.min(1, this.aT / this.aTd), nt = wrapAngle(this.aSlot.t - (dir * brakePos(this.aD0, u)) / R);
+      setVel((angleDiff(nt, b.theta) * R) / dt); holdY(); this.integrate(b, obs, dt);
+      if (u >= 1) { // framme: återhämtning (sårbar, inga attacker), bossen blir där den landade
+        this.mode = 'recover'; this.modeT = 0; this.recoverLeft = AMBUSH_RECOVER; this.ambushHold = true; this.holdRel = angleDiff(b.theta, this.bTheta) * R; this.tgtInit = false; this.outT = 0;
+        b.ambushPhase = PH_RECOVER; this.aT = 0; b.ambushT = 0; b.ghost = false;
+        this.ambushCool = TUNING.boss1AmbushCool * (b.rage ? AMBUSH_COOL_RAGE : 1);
+        return;
+      }
+    }
+    b.ghost = true; // språng, svep och inbromsning: oträffbar och ofarlig (se boss1ambush.ts)
   }
 
   private integrate(b: Boss, obs: Observation, dt: number): void {
