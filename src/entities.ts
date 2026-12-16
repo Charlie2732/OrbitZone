@@ -914,7 +914,7 @@ export class Game {
     b.plasma = false; b.plasmaPhase = 0; b.plasmaT = 0; b.plasmaCharge = 0; b.plasmaBeam = 0;
     b.burst = false; b.burstPhase = 0; b.burstT = 0; b.burstCharge = 0; b.burstFlash = 0; b.burstN = 0;
     b.repulsor = false; b.repulsorPhase = 0; b.repulsorT = 0; b.repulsorCharge = 0; b.hitsTaken = 0; this.push.active = false;
-    b.shield = false; b.shieldPhase = 0; b.shieldT = 0; b.shieldLevel = 0; b.shieldHitN = 0; b.comboWatch = false; b.burstNear = 0;
+    b.shield = false; b.shieldPhase = 0; b.shieldT = 0; b.shieldLevel = 0; b.shieldHitN = 0; b.comboWatch = false; b.burstNear = 0; b.phase = 0; b.phaseT = 99;
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.bank = 0; b.pitch = 0; b.mode = 'hover'; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
     if (this.level === 1) b.ringTimer = 1e9; // bana 1:s tefat har ingen skottring (varken skott, förvarning eller timerberoenden)

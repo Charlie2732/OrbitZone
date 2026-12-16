@@ -35,7 +35,8 @@ const game = new Game(params.enemies, params.invincible, ship);
 applyProductionConfig(game); // bana 1 följer manuset, och bana 1:s boss har hjärnan (se entities.ts)
 if (params.shipModel === 'skepp2') { game.skepp2 = true; game.rail.left = Math.max(0, Math.round(TUNING.railCount)); } // ?skepp=2: railgun på Shift/LT
 if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
-if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
+if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); }
+{ const bf = Number(new URLSearchParams(window.location.search).get('bfas')); if (params.boss && params.level === 1 && bf >= 2) game.boss.hp = Math.round(game.boss.maxHp * (bf >= 3 ? 0.3 : 0.6)); } // ?bfas=2 / ?bfas=3: bossen startar med HP i fas 2 (60 %) eller fas 3 (30 %) och fasbytet visas direkt; bara nuvarande HP ändras, aldrig max-HP // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, startShip);
 
 if (params.level === 1) renderer.preloadDrone(); // bana 1:s topp har en tung drönare

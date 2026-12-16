@@ -47,6 +47,8 @@ export class Boss {
   /** Bana 1:s Energy Shield (boss1shield.ts): flagga (parallell med bossens läge), fas (SH_*), sekunder i fasen, synlig styrka 0..1. shieldHitN räknar absorberade skott; shieldHit = de senaste träffpunkterna (sidled, höjd) relativt bossens mitt, för träffvågorna (bara utseende). */
   /** Attackkombinationer (boss1movement.ts): hjärnan sätter comboWatch medan en uppföljning väntar; spelet räknar då burstNear = levande Burst-projektiler nära skeppet (så att uppföljningen aldrig läggs ovanpå dem). */
   comboWatch = false; burstNear = 0;
+  /** Bana 1:s bossfaser (boss1phase.ts): 0 = kontrollerad, 1 = aggressiv, 2 = desperat; sekunder sedan senaste fasbytet (99 = inget) för utseendet. */
+  phase = 0; phaseT = 99;
   shield = false; shieldPhase = 0; shieldT = 0; shieldLevel = 0; shieldHitN = 0; shieldHit = new Float32Array(16);
   /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
   trackY = 0;

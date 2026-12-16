@@ -21,6 +21,7 @@ import { Boss1TractorFx } from './boss1tractorfx';
 import { tractorSignals } from './boss1tractor';
 import { plasmaSignals, plasmaLength } from './boss1plasma';
 import { burstSignals, BURST_R } from './boss1burst';
+import { phaseFxBudget, phaseSignals, hash01, PHASE_FLASH_T } from './boss1phase';
 import { Boss1PlasmaFx } from './boss1plasmafx';
 import { Boss1RepulsorFx } from './boss1repulsorfx';
 import { Boss1ShieldFx } from './boss1shieldfx';
@@ -310,6 +311,7 @@ export class Renderer {
   private raptorTex!: THREE.Texture; private raptorOk = false; // Raptors skottbild
   private phantomOk = false; // true när bilden har laddats (annars, till exempel om filen saknas, används de vanliga skotten)
   private greenCount = 0;
+  private phaseTier = 3; // kvalitetsnivå 1–3 för bossfasernas gnistor och rök (samma gränser som de andra bosseffekterna)
   /** Jägarmodellen (bana 2). Riktning, lutning och rullning delar fälten ovan: slagen blandas aldrig på en bana. */
   private hunters: THREE.InstancedMesh | null = null;
   private moons: THREE.InstancedMesh | null = null;
@@ -833,7 +835,7 @@ export class Renderer {
     for (const mm of this.bossMats) { mm.envMapIntensity = TUNING.boss1Env * eb; mm.roughness = TUNING.boss1Rough; mm.normalScale.setScalar(TUNING.boss1Normal); }
     // lampor och energikälla: standardmönstret (boss1ufo.ts) tills bossens AI styr dem. Före varje skottring laddar de.
     const charge = boss.enter <= 0 && boss.ringTimer < RING_CHARGE ? 1 - boss.ringTimer / RING_CHARGE : 0;
-    idlePattern(fx, { time: this.time, out: boss.enter > 0 ? (ent ? 1 : out) : 1, rage: boss.rage, hit: boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0, charge });
+    idlePattern(fx, { time: this.time, out: boss.enter > 0 ? (ent ? 1 : out) : 1, rage: boss.rage, phase: level === 1 ? boss.phase : undefined, hit: boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0, charge });
     if (level === 1 && TUNING.boss1Brain > 0 && boss.enter <= 0) movementSignals(fx, LAMP_ANGLES, boss.mode, boss.velT, this.bossSpin, this.bossScreenDir(boss.theta, g.position), charge, this.time, boss.tell, boss.tellDir);
     if (ent) { // entréns program tar lamporna och kärnan, och lämnar mjukt över till vanliga mönstret mot slutet
       const w = programWeight(et);
@@ -846,6 +848,7 @@ export class Renderer {
     if (level === 1 && boss.active && boss.burst) burstSignals(fx, LAMP_ANGLES, boss.burstCharge, this.time);
     if (level === 1 && boss.active && boss.repulsor) repulsorSignals(fx, LAMP_ANGLES, boss.repulsorCharge, this.time);
     if (level === 1 && boss.active && boss.shield && boss.shieldPhase === SH_WARN) repulsorSignals(fx, LAMP_ANGLES, boss.shieldLevel, this.time); // lamporna pulserar i takt under förvarningen
+    if (level === 1 && boss.active && boss.enter <= 0 && (boss.phase > 0 || boss.phaseT < PHASE_FLASH_T)) phaseSignals(fx, boss.phase, boss.phaseT, this.time, boss.ambush || boss.tractor || boss.plasma || boss.burst || boss.repulsor || (boss.shield && boss.shieldPhase === SH_WARN)); // bossfaserna: starkare färg, instabil kärna och blinkande lampor (inte under en attackvarning), blixt vid fasbyte
     fx.apply(TUNING.boss1Glow);
     if (this.bossCore) {
       const sm = this.bossCore.material as THREE.SpriteMaterial;
@@ -1592,6 +1595,7 @@ export class Renderer {
 
   draw(dt: number, game: Game, particles: Particles, quality: number): void {
     this.time += dt;
+    this.phaseTier = TUNING.boss1WaveQ > 0 ? TUNING.boss1WaveQ : quality >= 0.7 ? 3 : quality >= 0.4 ? 2 : 1;
     this.recoil *= Math.exp(-dt * 22);
     this.applyPixelRatio(false, quality);
 
@@ -1799,6 +1803,7 @@ export class Renderer {
     this.writeCharges(e, game);
     n = this.writeBeamFlare(n, m, col, e, game);
     n = this.writeBurstFlare(n, m, col, e, game);
+    n = this.writePhaseFx(n, m, col, e, game);
     this.updateBeam(game);
     if (game.ship.arrive <= 0) n = this.writeBlinker(n, m, col, e, game);
     else n = this.writeArrivalStreaks(n, m, col, e, game);
@@ -2107,6 +2112,58 @@ export class Renderer {
   }
 
   /** Plasma Burst: energin samlas under tefatet under förvarningen (lila glöd, inflygande gnistor) och en mynningsblixt när skotten går. */
+  /**
+   * Bossfasernas gnistor, rök och fasbytets ringvåg: bara glödpuffar i den befintliga partikelpoolen (inga nya shaders, modeller eller ritanrop). Allt är ren funktion av klockan (inget tillstånd),
+   * med en fast budget per kvalitetsnivå (phaseFxBudget). Fas 2: enstaka elektriska urladdningar. Fas 3: täta urladdningar (blå och orangea), rök och glöd från två skadepunkter.
+   */
+  private writePhaseFx(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const b = game.boss;
+    if (game.level !== 1 || !b.active || b.enter > 0 || (b.phase <= 0 && b.phaseT >= PHASE_FLASH_T)) return n;
+    const ph = Math.max(1, b.phase), lim = n + phaseFxBudget(ph, this.phaseTier);
+    if (lim + 2 > MAX_PARTICLES) return n;
+    const sz = bossShape().size, rr = sz * 0.5, th = b.theta, t = this.time;
+    const x = RADIUS * Math.sin(th), z = RADIUS * Math.cos(th), tx = Math.cos(th), tz = -Math.sin(th), cy = b.y + b.bob + BOSS1_MODEL.lampY * (sz / BOSS1_MODEL.diameter);
+    const rim = (a: number, k: number, up: number): [number, number, number] => [x + tx * Math.cos(a) * rr * k, cy + up + Math.sin(a) * rr * 0.32 * k, z + tz * Math.cos(a) * rr * k];
+    // fasbytet: ljusblixt i mitten och en ringvåg som expanderar (blått i fas 2, varmt i fas 3)
+    if (b.phaseT < PHASE_FLASH_T) {
+      const s = b.phaseT / PHASE_FLASH_T, inv = 1 - s, warm = b.phase >= 2, N = this.phaseTier >= 2 ? 14 : 8;
+      if (n + 1 <= lim) n = this.puff(n, m, col, e, x, cy, z, sz * 0.55 * (0.5 + inv), (warm ? 3.2 : 1.6) * inv * inv, (warm ? 1.7 : 2.6) * inv * inv, (warm ? 0.5 : 3.6) * inv * inv);
+      const r0 = 0.45 + 1.7 * Math.pow(s, 0.65);
+      for (let i = 0; i < N && n + 1 <= lim; i++) { const p = rim((i / N) * Math.PI * 2, r0, 0); n = this.puff(n, m, col, e, p[0], p[1], p[2], sz * 0.11, (warm ? 3.4 : 1.4) * inv * inv, (warm ? 1.9 : 2.6) * inv * inv, (warm ? 0.6 : 3.8) * inv * inv); }
+    }
+    if (b.phase <= 0) return n;
+    // elektriska urladdningar: korta kraftiga blixtar längs skrovkanten (tidsfönster, deterministiska)
+    const rate = b.phase >= 2 ? TUNING.boss1P3Spark : TUNING.boss1P2Spark, life = 0.2;
+    if (rate > 0) {
+      const s1 = Math.floor(t * rate), s0 = Math.floor((t - life) * rate);
+      for (let s = s1; s > s0 && s > s1 - 6; s--) {
+        const age = t - s / rate, k = Math.pow(Math.max(0, 1 - age / life), 1.5), a = hash01(s * 1.7) * Math.PI * 2, warm = b.phase >= 2 && hash01(s * 4.3) < 0.5;
+        const c: [number, number, number] = warm ? [5.5, 2.8, 0.8] : [2.2, 3.6, 5.6];
+        if (n + 13 > lim) break;
+        let pa = a, pk = 1.0, pu = 0, q = rim(pa, pk, pu); // en tunn, hackig båge utåt från skrovkanten: fyra hörn med tre tätt satta puffar emellan (ser ut som en blixt, inte som pärlor), starkast vid skrovet
+        n = this.puff(n, m, col, e, q[0], q[1], q[2], sz * 0.13, c[0] * k, c[1] * k, c[2] * k);
+        let idx = 0;
+        for (let v = 0; v < 4; v++) {
+          const na = pa + 0.34 * (hash01(s * 2.2 + v * 5.1) - 0.5), nk = pk + 0.15 + 0.07 * hash01(s * 3.7 + v), nu = pu + rr * 0.24 * (hash01(s * 1.1 + v * 9.3) - 0.5), p1 = rim(na, nk, nu);
+          for (let i = 1; i <= 3; i++) { const u = i / 3, f = k * (1 - 0.07 * idx), sc = sz * (0.075 - 0.004 * idx); idx++; n = this.puff(n, m, col, e, q[0] + (p1[0] - q[0]) * u, q[1] + (p1[1] - q[1]) * u, q[2] + (p1[2] - q[2]) * u, sc, c[0] * f, c[1] * f, c[2] * f); }
+          pa = na; pk = nk; pu = nu; q = p1;
+        }
+      }
+    }
+    // fas 3: rök och glöd från två skadepunkter (additiv blandning: svag grå-orange dimma som stiger och sväller)
+    if (b.phase >= 2 && this.phaseTier >= 2) {
+      for (let j = 0; j < 2; j++) {
+        const a = j === 0 ? 1.1 : 3.9, base = rim(a, 0.9, 0), flick = 0.7 + 0.3 * Math.sin(t * 23 + j * 2);
+        if (n + 1 <= lim) n = this.puff(n, m, col, e, base[0], base[1], base[2], sz * 0.11, 3.4 * flick, 1.3 * flick, 0.2 * flick);
+        for (let i = 0; i < 5 && n + 1 <= lim; i++) {
+          const f = (t * 0.55 + i / 5 + j * 0.37) % 1;
+          n = this.puff(n, m, col, e, base[0] + tx * f * sz * 0.1 * (j ? -1 : 1), base[1] + f * sz * 0.55, base[2] + tz * f * sz * 0.1 * (j ? -1 : 1), sz * (0.09 + 0.26 * f), 0.7 * (1 - f), 0.5 * (1 - f), 0.38 * (1 - f));
+        }
+      }
+    }
+    return n;
+  }
+
   private writeBurstFlare(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
     const b = game.boss;
     if (game.level !== 1 || !b.active || !b.burst || n + 12 > MAX_PARTICLES) return n;

@@ -68,9 +68,9 @@ describe('Energy Shield: aktivering', () => {
 });
 
 describe('Energy Shield: faser, tider, vila', () => {
-  it('förvarning 0,5 s, aktiv 3,0 s, upplösning 0,6 s, sedan vila 12 s (och 70 % när bossen är arg)', () => {
+  it('förvarning 0,5 s, aktiv 3,0 s, upplösning 0,6 s, sedan vila 12 s (och 85 % i fas 3; den gamla arg-flaggan är ersatt av bossfaserna)', () => {
     for (const rage of [false, true]) {
-      const br = new Boss1Brain(2); br.forceShield = true; const b = mkB(0, 10), o = mkO({ theta: -18 / R }); if (rage) { b.maxHp = 100; b.hp = 40; }
+      const br = new Boss1Brain(2); br.forceShield = true; const b = mkB(0, 10), o = mkO({ theta: -18 / R }); if (rage) { b.maxHp = 100; b.hp = 20; } // fas 3 (under 35 % HP)
       const at: Record<number, number> = {}; let end = -1, cool = 0;
       for (let i = 0; i < 120 * 8; i++) {
         br.step(DT, DT, b, o, []); const t = i * DT;
@@ -78,7 +78,7 @@ describe('Energy Shield: faser, tider, vila', () => {
         if (!b.shield && at[S.SH_WARN] !== undefined && end < 0) { end = t; cool = br.shCool; }
       }
       expect(at[S.SH_ON] - at[S.SH_WARN]).toBeCloseTo(0.5, 1); expect(at[S.SH_FADE] - at[S.SH_ON]).toBeCloseTo(3, 1); expect(end - at[S.SH_FADE]).toBeCloseTo(0.6, 1);
-      expect(cool).toBeCloseTo(rage ? 12 * 0.7 : 12, 0);
+      expect(cool).toBeCloseTo(rage ? 12 * 0.85 : 12, 0);
     }
   });
   it('skölden är aldrig permanent: i ett långt slag med ständig eld är den på högst ca 3,6 av 15,6 s och det finns minst 12 s fria fönster', () => {

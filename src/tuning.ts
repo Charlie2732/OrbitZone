@@ -192,6 +192,36 @@ export interface Tuning {
   boss1RepulsorAbsorb: number; // Repulsor Wave: 1 = skott som Energy Shield tar emot räknas som träffar för Repulsor (aldrig för att tända ny sköld), 0 = bara träffar som tar skada
   boss1ShieldBonusMin: number; // Energy Shield: den offensiva bonusen (Beam/Burst-chansen) gäller bara när bossen ligger minst så här långt bort (enh)
   boss1ComboMinDist: number; // Attackkombinationer: Beam- och Burst-uppföljning startar bara när bossen ligger minst så här långt bort (enh); Tractor undantagen
+  boss1Phases: number; // Bossfaser (bana 1): Faser på (1) / av (0): av = alltid fas 1
+  boss1PhaseA: number; // Bossfaser (bana 1): Fas 2 börjar vid HP-andel
+  boss1PhaseB: number; // Bossfaser (bana 1): Fas 3 börjar vid HP-andel
+  boss1PhaseTrans: number; // Bossfaser (bana 1): Fasbyte: inga nya attackstarter (s)
+  boss1PhaseNear: number; // Bossfaser (bana 1): Fasfart: ingen extra fart närmare än (enh)
+  boss1PhaseFar: number; // Bossfaser (bana 1): Fasfart: full extra fart från (enh)
+  boss1P2Cool: number; // Bossfaser (bana 1): Fas 2: offensiva vilor (x)
+  boss1P3Cool: number; // Bossfaser (bana 1): Fas 3: offensiva vilor (x)
+  boss1P2Chance: number; // Bossfaser (bana 1): Fas 2: offensiva chanser (x)
+  boss1P3Chance: number; // Bossfaser (bana 1): Fas 3: offensiva chanser (x)
+  boss1P2Util: number; // Bossfaser (bana 1): Fas 2: sköld/Repulsor-vilor (x)
+  boss1P3Util: number; // Bossfaser (bana 1): Fas 3: sköld/Repulsor-vilor (x)
+  boss1P2ComboCool: number; // Bossfaser (bana 1): Fas 2: kombo-vila (s)
+  boss1P3ComboCool: number; // Bossfaser (bana 1): Fas 3: kombo-vila (s)
+  boss1P2ComboChance: number; // Bossfaser (bana 1): Fas 2: kombo-chans efter Repulsor/Burst
+  boss1P3ComboChance: number; // Bossfaser (bana 1): Fas 3: kombo-chans efter Repulsor/Burst
+  boss1P2ComboAmbush: number; // Bossfaser (bana 1): Fas 2: Ambush med uppföljning (andel)
+  boss1P3ComboAmbush: number; // Bossfaser (bana 1): Fas 3: Ambush med uppföljning (andel)
+  boss1P2Flank: number; // Bossfaser (bana 1): Fas 2: flankeringsvila (x)
+  boss1P3Flank: number; // Bossfaser (bana 1): Fas 3: flankeringsvila (x)
+  boss1P2ModeMin: number; // Bossfaser (bana 1): Fas 2: lägesminimum (x)
+  boss1P3ModeMin: number; // Bossfaser (bana 1): Fas 3: lägesminimum (x)
+  boss1P2LineMax: number; // Bossfaser (bana 1): Fas 2: tid i skottlinjen (x)
+  boss1P3LineMax: number; // Bossfaser (bana 1): Fas 3: tid i skottlinjen (x)
+  boss1P2Speed: number; // Bossfaser (bana 1): Fas 2: fart i vanlig rörelse (x)
+  boss1P3Speed: number; // Bossfaser (bana 1): Fas 3: fart i vanlig rörelse (x)
+  boss1P2Accel: number; // Bossfaser (bana 1): Fas 2: acceleration (x)
+  boss1P3Accel: number; // Bossfaser (bana 1): Fas 3: acceleration (x)
+  boss1P2Spark: number; // Bossfaser (bana 1): Fas 2: urladdningar per sekund
+  boss1P3Spark: number; // Bossfaser (bana 1): Fas 3: urladdningar per sekund
   boss1Shield: number; // 1 = bana 1:s boss kan tända Energy Shield (tar emot dina vanliga skott en stund vid intensiv beskjutning), 0 = av
   boss1ShieldHits: number; // Energy Shield: så många träffar på bossen inom fönstret krävs
   boss1ShieldWindow: number; // Energy Shield: träffarnas tidsfönster (s)
@@ -456,6 +486,36 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1RepulsorAbsorb', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: räkna absorberade skott (1/0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1ShieldBonusMin', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: offensiv bonus bara över (enh)', min: 0, max: 30, step: 0.5, value: 13 },
   { key: 'boss1ComboMinDist', group: 'Boss bana 1 (tefat)', label: 'Kombo: uppföljning Beam/Burst minst avstånd (enh)', min: 0, max: 30, step: 0.5, value: 11 },
+  { key: 'boss1Phases', group: 'Boss bana 1 (tefat)', label: 'Faser på (1) / av (0): av = alltid fas 1', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1PhaseA', group: 'Boss bana 1 (tefat)', label: 'Fas 2 börjar vid HP-andel', min: 0.5, max: 0.95, step: 0.01, value: 0.7 },
+  { key: 'boss1PhaseB', group: 'Boss bana 1 (tefat)', label: 'Fas 3 börjar vid HP-andel', min: 0.05, max: 0.6, step: 0.01, value: 0.35 },
+  { key: 'boss1PhaseTrans', group: 'Boss bana 1 (tefat)', label: 'Fasbyte: inga nya attackstarter (s)', min: 0, max: 3, step: 0.1, value: 0.8 },
+  { key: 'boss1PhaseNear', group: 'Boss bana 1 (tefat)', label: 'Fasfart: ingen extra fart närmare än (enh)', min: 6, max: 20, step: 0.5, value: 13 },
+  { key: 'boss1PhaseFar', group: 'Boss bana 1 (tefat)', label: 'Fasfart: full extra fart från (enh)', min: 10, max: 30, step: 0.5, value: 18 },
+  { key: 'boss1P2Cool', group: 'Boss bana 1 (tefat)', label: 'Fas 2: offensiva vilor (x)', min: 0.3, max: 1.2, step: 0.05, value: 0.8 },
+  { key: 'boss1P3Cool', group: 'Boss bana 1 (tefat)', label: 'Fas 3: offensiva vilor (x)', min: 0.3, max: 1.2, step: 0.05, value: 0.6 },
+  { key: 'boss1P2Chance', group: 'Boss bana 1 (tefat)', label: 'Fas 2: offensiva chanser (x)', min: 0.8, max: 1.6, step: 0.05, value: 1.15 },
+  { key: 'boss1P3Chance', group: 'Boss bana 1 (tefat)', label: 'Fas 3: offensiva chanser (x)', min: 0.8, max: 1.6, step: 0.05, value: 1.3 },
+  { key: 'boss1P2Util', group: 'Boss bana 1 (tefat)', label: 'Fas 2: sköld/Repulsor-vilor (x)', min: 0.4, max: 1.2, step: 0.05, value: 1 },
+  { key: 'boss1P3Util', group: 'Boss bana 1 (tefat)', label: 'Fas 3: sköld/Repulsor-vilor (x)', min: 0.4, max: 1.2, step: 0.05, value: 0.85 },
+  { key: 'boss1P2ComboCool', group: 'Boss bana 1 (tefat)', label: 'Fas 2: kombo-vila (s)', min: 0, max: 30, step: 0.5, value: 7 },
+  { key: 'boss1P3ComboCool', group: 'Boss bana 1 (tefat)', label: 'Fas 3: kombo-vila (s)', min: 0, max: 30, step: 0.5, value: 5 },
+  { key: 'boss1P2ComboChance', group: 'Boss bana 1 (tefat)', label: 'Fas 2: kombo-chans efter Repulsor/Burst', min: 0, max: 1, step: 0.05, value: 0.85 },
+  { key: 'boss1P3ComboChance', group: 'Boss bana 1 (tefat)', label: 'Fas 3: kombo-chans efter Repulsor/Burst', min: 0, max: 1, step: 0.05, value: 1 },
+  { key: 'boss1P2ComboAmbush', group: 'Boss bana 1 (tefat)', label: 'Fas 2: Ambush med uppföljning (andel)', min: 0, max: 1, step: 0.05, value: 0.9 },
+  { key: 'boss1P3ComboAmbush', group: 'Boss bana 1 (tefat)', label: 'Fas 3: Ambush med uppföljning (andel)', min: 0, max: 1, step: 0.05, value: 0.95 },
+  { key: 'boss1P2Flank', group: 'Boss bana 1 (tefat)', label: 'Fas 2: flankeringsvila (x)', min: 0.3, max: 1.2, step: 0.05, value: 0.7 },
+  { key: 'boss1P3Flank', group: 'Boss bana 1 (tefat)', label: 'Fas 3: flankeringsvila (x)', min: 0.3, max: 1.2, step: 0.05, value: 0.5 },
+  { key: 'boss1P2ModeMin', group: 'Boss bana 1 (tefat)', label: 'Fas 2: lägesminimum (x)', min: 0.4, max: 1.2, step: 0.05, value: 0.9 },
+  { key: 'boss1P3ModeMin', group: 'Boss bana 1 (tefat)', label: 'Fas 3: lägesminimum (x)', min: 0.4, max: 1.2, step: 0.05, value: 0.8 },
+  { key: 'boss1P2LineMax', group: 'Boss bana 1 (tefat)', label: 'Fas 2: tid i skottlinjen (x)', min: 0.3, max: 1.2, step: 0.05, value: 0.8 },
+  { key: 'boss1P3LineMax', group: 'Boss bana 1 (tefat)', label: 'Fas 3: tid i skottlinjen (x)', min: 0.3, max: 1.2, step: 0.05, value: 0.6 },
+  { key: 'boss1P2Speed', group: 'Boss bana 1 (tefat)', label: 'Fas 2: fart i vanlig rörelse (x)', min: 1, max: 1.5, step: 0.01, value: 1.08 },
+  { key: 'boss1P3Speed', group: 'Boss bana 1 (tefat)', label: 'Fas 3: fart i vanlig rörelse (x)', min: 1, max: 1.5, step: 0.01, value: 1.15 },
+  { key: 'boss1P2Accel', group: 'Boss bana 1 (tefat)', label: 'Fas 2: acceleration (x)', min: 1, max: 1.5, step: 0.01, value: 1.1 },
+  { key: 'boss1P3Accel', group: 'Boss bana 1 (tefat)', label: 'Fas 3: acceleration (x)', min: 1, max: 1.5, step: 0.01, value: 1.2 },
+  { key: 'boss1P2Spark', group: 'Boss bana 1 (tefat)', label: 'Fas 2: urladdningar per sekund', min: 0, max: 12, step: 0.5, value: 2 },
+  { key: 'boss1P3Spark', group: 'Boss bana 1 (tefat)', label: 'Fas 3: urladdningar per sekund', min: 0, max: 20, step: 0.5, value: 7 },
   { key: 'boss1Shield', group: 'Boss bana 1 (tefat)', label: 'Energy Shield på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1ShieldHits', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: träffar i fönstret', min: 0, max: 20, step: 1, value: 6 },
   { key: 'boss1ShieldWindow', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: fönster (s)', min: 0.5, max: 6, step: 0.1, value: 2 },

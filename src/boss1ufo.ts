@@ -97,6 +97,8 @@ export interface Boss1UfoState {
   /** 0 = nere i revan … 1 = framme (under entrén tänds lamporna först när den är framme). */
   out: number;
   rage: boolean;
+  /** Bossfas (0–2, bana 1): styr lampjaktens fart och kärnans puls. Utan fas gäller den gamla arg-flaggan (rage). */
+  phase?: number;
   /** Blinkar vid träff (bossens flash > 0). */
   hit: boolean;
   /** 0–1: laddar inför en attack (lamporna tänds mot full styrka och energikällan växer). */
@@ -108,12 +110,12 @@ export interface Boss1UfoState {
  * energikällan pulserar. Träff: alla lampor blinkar starkt. Laddning: lamporna och energikällan stiger.
  */
 export function idlePattern(fx: Boss1UfoFx, s: Boss1UfoState): void {
-  const speed = s.rage ? 9 : 5, head = s.time * speed, e = s.out * s.out;
+  const ph = s.phase ?? (s.rage ? 2 : 0), speed = ph >= 2 ? 9 : ph === 1 ? 7 : 5, head = s.time * speed, e = s.out * s.out;
   const hit = s.hit ? 1.8 : 0;
   fx.setLamps((i) => {
     const d = (((head - i) % LAMP_COUNT) + LAMP_COUNT) % LAMP_COUNT;
     const run = Math.pow(Math.max(0, 1 - d / 5), 2);
     return e * (0.5 + 0.2 * Math.sin(s.time * 1.6 + i * 0.5) + 1.1 * run + 1.2 * s.charge + hit);
   });
-  fx.setCore(e * (1.7 + 0.5 * Math.sin(s.time * (s.rage ? 4.4 : 2.2)) + 1.6 * s.charge + hit * 0.6));
+  fx.setCore(e * (1.7 + (ph === 1 ? 0.75 : 0.5) * Math.sin(s.time * (ph >= 2 ? 4.4 : ph === 1 ? 3.2 : 2.2)) + 1.6 * s.charge + hit * 0.6));
 }
