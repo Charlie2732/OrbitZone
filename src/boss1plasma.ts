@@ -9,11 +9,11 @@ import { RADIUS, angleDiff } from './world';
 export const PL_OFF = 0, PL_AIM = 1, PL_LOCK = 2, PL_FIRE = 3, PL_FADE = 4, PL_RECOVER = 5;
 
 /** Tider (s): uppladdningen (AIM + LOCK) är PLASMA_CHARGE; riktningen låses vid PLASMA_LOCK_AT; sedan 0,45 s med stilla siktlinje innan strålen. */
-export const PLASMA_CHARGE = 0.55, PLASMA_LOCK_AT = 0.2, PLASMA_FIRE = 1.0, PLASMA_FADE = 0.25, PLASMA_RECOVER = 0.4;
+export const PLASMA_CHARGE = 0.5, PLASMA_LOCK_AT = 0.15, PLASMA_FIRE = 1.0, PLASMA_FADE = 0.25, PLASMA_RECOVER = 0.3;
 /** Strålens längd längs ytan (enheter), halva tjockleken (träffytan OCH den synliga bredden), högsta lutning (höjd per enhet) och höjdgränserna där den slutar. */
 export const PLASMA_LEN = 36, PLASMA_HALF = 0.7, PLASMA_SLOPE_MAX = 1.3, PLASMA_Y_LO = 2.0, PLASMA_Y_HI = 17.5;
 /** Val: lägsta/högsta avstånd till dig (enheter), första gången, vila efter en genomförd/avbruten attack (s), faktor när bossen är arg. */
-export const PLASMA_MIN_D = 6, PLASMA_MAX_D = 34, PLASMA_FIRST = 2, PLASMA_COOL_ABORT = 1.5, PLASMA_COOL_RAGE = 0.7;
+export const PLASMA_MIN_D = 6, PLASMA_MAX_D = 34, PLASMA_FIRST = 1.5, PLASMA_COOL_ABORT = 1.5, PLASMA_COOL_RAGE = 0.7;
 /** Lägsta avstånd längs ytan (enheter) för att sikta alls: närmare än så är du rakt under/över och hör till Tractor Beam. */
 export const PLASMA_MIN_AHEAD = 5;
 /** Hur länge (s) din senast observerade acceleration antas fortsätta, högsta acceleration (gånger toppfarten per s), hur länge bossen högst väntar på att stå still efter uppladdningen, och marginalen (enheter) till strålens ände. */

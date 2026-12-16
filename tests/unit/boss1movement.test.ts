@@ -4,7 +4,7 @@ import { Boss1Brain, movementSignals, type Observation, type BulletLike } from '
 import { resetTuning, TUNING } from '../../src/tuning';
 import { RADIUS, angleDiff } from '../../src/world';
 
-beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; TUNING.boss1Tractor = 0; TUNING.boss1Plasma = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush och Tractor Beam (egna tester i boss1ambush.test.ts)
+beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; TUNING.boss1Tractor = 0; TUNING.boss1Plasma = 0; TUNING.boss1Burst = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush och Tractor Beam (egna tester i boss1ambush.test.ts)
 
 const DT = 1 / 120;
 const R = RADIUS;
@@ -102,7 +102,7 @@ describe('bosshjärnan: rörelse', () => {
     expect(dist).toBeGreaterThan(14); expect(dist).toBeLessThan(21);
   });
 
-  it('under återhämtning är rörelsen begränsad, den väjer inte, och den varar 1,2–1,6 s', () => {
+  it('under återhämtning är rörelsen begränsad, den väjer inte, och den varar (1,2–1,6 s) x boss1Recover/1,4', () => {
     TUNING.boss1Evade = 1;
     const br = new Boss1Brain(2), b = mkBoss(0.3, 10), o = mkObs({ theta: 0.3 - 14 / R });
     br.aimAware = false;
@@ -115,7 +115,7 @@ describe('bosshjärnan: rörelse', () => {
       bl[0].theta += (45 / R) * DT; bl[0].life -= DT; if (bl[0].life <= 0) { bl[0].alive = true; bl[0].life = 0.8; bl[0].theta = b.theta - 33 / R; }
       br.step(DT, DT, b, o, bl); t += DT;
     }
-    expect(t).toBeGreaterThanOrEqual(1.2 - 0.02); expect(t).toBeLessThanOrEqual(1.6 + 0.02);
+    const rs = TUNING.boss1Recover / 1.4; expect(t).toBeGreaterThanOrEqual(1.2 * rs - 0.02); expect(t).toBeLessThanOrEqual(1.6 * rs + 0.02); // återhämtningen är kortare med de nya balansvärdena (0,9 s)
     expect(vmax).toBeLessThanOrEqual(TUNING.boss1Speed * 0.3 + 0.5);
     expect(br.evades).toBe(0);
   });
@@ -127,6 +127,7 @@ describe('bosshjärnan: väjning', () => {
     const br = new Boss1Brain(5), b = mkBoss(0.3, 10), o = mkObs({ theta: 0.3 - 14 / R }); // skeppet 14 enheter bakom bossen: den står lugnt på sin plats
     br.aimAware = false; // här testas bara skotten
     run(br, b, o, 2);
+    for (let i = 0; i < 120 * 12 && !(br.mode === 'hover' && Math.abs(b.velT) < 0.8 && Math.abs(b.velY) < 0.5); i++) br.step(DT, DT, b, o, none); // bossen är ofta mitt i ett platsbyte efter 2 s: skotten ska möta den på dess plats (väjning mitt i ett byte har egna tester)
     return { br, b, o };
   };
   const fly = (b: Boss, bu: BulletLike, ahead: number): void => { bu.alive = true; bu.life = 0.8; bu.theta = b.theta - ahead / R; bu.y = b.y; };
@@ -211,7 +212,7 @@ describe('bosshjärnan: siktmedvetenhet', () => {
     const { br, b, o } = aimed(1);
     run(br, b, o, 0.4);
     expect(br.evades).toBe(0); // för tidigt: siktet har inte legat där tillräckligt länge
-    run(br, b, o, 12);
+    run(br, b, o, 20); // bossen lämnar skottlinjen oftare nu, så siktet ligger kvar kortare perioder: längre tid för samma krav
     expect(br.aimEvades).toBeGreaterThanOrEqual(2);
     expect(br.aimEvades).toBe(br.evades); // inga skott fanns: alla väjningar var siktmedvetenhet
   });
@@ -293,7 +294,7 @@ describe('bosshjärnan: cylinderns vinkelsöm och spelutrymme', () => {
     }
   });
 
-  it('en stillastående spelare får regelbundet bossen i skottlinjen: aldrig mer än ca 6 s i sträck utanför, och minst 35 % av tiden i linje', () => {
+  it('en stillastående spelare får regelbundet bossen i skottlinjen: bossen lämnar skottlinjen taktiskt men återvänder: aldrig mer än ca 11 s i sträck utanför, och minst 15 % av tiden i linje', () => {
     for (const seed of [1, 2, 3, 4]) {
       const br = new Boss1Brain(seed), b = mkBoss(0.5, 15), o = mkObs({ theta: 0, y: 8 });
       let outRun = 0, longest = 0, inLine = 0, n = 0;
@@ -302,8 +303,8 @@ describe('bosshjärnan: cylinderns vinkelsöm och spelutrymme', () => {
         if (line) { outRun = 0; inLine++; } else { outRun += DT; longest = Math.max(longest, outRun); }
         n++;
       });
-      expect(longest).toBeLessThan(8);
-      expect(inLine / n).toBeGreaterThan(0.35);
+      expect(longest).toBeLessThan(12); // 6 s (boss1OutMax) + vägen tillbaka
+      expect(inLine / n).toBeGreaterThan(0.15);
     }
   });
 });
@@ -332,7 +333,7 @@ describe('bosshjärnan: förberedelse för traktorstrålen', () => {
     br.release();
     expect(br.mode).toBe('recover');
     run(br, b, o, 2);
-    expect(['hover', 'pursue', 'reposition', 'retreat', 'flank']).toContain(br.mode);
+    expect(['hover', 'pursue', 'reposition', 'retreat', 'flank', 'dash', 'evade', 'recover']).toContain(br.mode); // den vanliga rörelsen är igång igen (snabbare beslut: den hinner också ryckas eller återhämta sig)
     br['mode'] = 'hover'; expect(br.canStartAttack(b)).toBe(true); // ingen skottring att vänta på längre
     br['mode'] = 'recover'; expect(br.canStartAttack(b)).toBe(false);
   });

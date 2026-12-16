@@ -258,7 +258,7 @@ describe('Tractor Beam: opportunistisk variant (du flyger själv in under tefate
   });
   it('begränsad förföljelse: flyr du fort bort under uppladdningen hänger den inte med utan avbryter', () => {
     const { s } = under(1, 4.5, 0.5); let maxV = 0, i = 0;
-    while (s.b.tractor && i < 120 * 6) { s.g.update(DT, mv(1), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); maxV = Math.max(maxV, Math.abs(s.b.velT)); i++; }
+    while (s.b.tractor && i < 120 * 6) { s.g.update(DT, mv(1), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); if (i >= 60) maxV = Math.max(maxV, Math.abs(s.b.velT)); i++; } // farten mäts efter 0,5 s: de första tiondelarna bromsar bort den fart bossen hade innan (kryssfarten är nu 12)
     expect(s.b.tractor).toBe(false); expect(maxV).toBeLessThanOrEqual(T.TRACTOR_OPP_CHASE_V + 0.5);
   });
   it('uppdraget (5 enh/s) är starkare än den vanliga dragningen, sidodragningen minst lika stark, och båda ligger alltid under skeppets toppfart', () => {

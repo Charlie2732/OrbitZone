@@ -144,6 +144,17 @@ export interface Tuning {
   boss1Tractor: number; // 1 = bana 1:s boss kan använda Tractor Beam (en blå stråle som drar skeppet mot tefatet), 0 = av
   boss1TractorCool: number; // Tractor Beam: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1Plasma: number; // 1 = bana 1:s boss kan använda Plasma Beam (en orange energistråle som låser sin riktning och dödar vid träff), 0 = av
+  boss1Burst: number; // 1 = bana 1:s boss kan använda Plasma Burst (salvor av lila plasmaskott: salva, solfjäder, gardin), 0 = av
+  boss1BurstSpeed: number; // Plasma Burst: projektilfart (gånger grundfarten 20/16/13 enh/s). Salvan hinner ikapp en spelare som flyger bort i full fart; solfjädern och gardinen (långsammare) hinner bara ikapp en som flyger bort i lägre fart
+  boss1BurstChance: number; // Plasma Burst: chans per beslut (x). 1 = 30–55 %
+  boss1BurstWarn: number; // Plasma Burst: förvarning (s)
+  boss1Tactics: number; // taktiska positionsbyten (framför/bakom, ovanför/under) på (1) / av (0)
+  boss1LineMax: number; // längst tid bossen får ligga kvar i din skottlinje i sträck (s)
+  boss1OutMax: number; // längst tid utanför skottlinjen innan den återvänder dit (s)
+  boss1ModeMin: number; // lägenas minimitider (x)
+  boss1FlankCool: number; // vila mellan flankeringar (s)
+  boss1BurstRange: number; // Plasma Burst: längsta avstånd (enheter) bossen väljer den på
+  boss1BurstCool: number; // Plasma Burst: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1PlasmaCool: number; // Plasma Beam: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1TractorPull: number; // Tractor Beam: dragkraftens styrka (1 = normal; taket följer alltid skeppets egen toppfart, så det går alltid att flyga loss)
   boss1Aggro: number; // hur ofta den ryckar och flankerar (x)
@@ -334,26 +345,37 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1Rough', group: 'Boss bana 1 (tefat)', label: 'Skrovets råhet (x, lägre = blankare)', min: 0.1, max: 1.5, step: 0.05, value: 0.45 },
   { key: 'boss1Normal', group: 'Boss bana 1 (tefat)', label: 'Normalkartans styrka (x)', min: 0, max: 2, step: 0.05, value: 0.3 },
   { key: 'boss1Brain', group: 'Boss bana 1 (tefat)', label: 'Hjärna på (1) / gammal rörelse (0)', min: 0, max: 1, step: 1, value: 1 },
-  { key: 'boss1Speed', group: 'Boss bana 1 (tefat)', label: 'Kryssfart (enh/s)', min: 3, max: 20, step: 0.5, value: 9 },
-  { key: 'boss1Accel', group: 'Boss bana 1 (tefat)', label: 'Acceleration (enh/s²)', min: 6, max: 50, step: 1, value: 18 },
+  { key: 'boss1Speed', group: 'Boss bana 1 (tefat)', label: 'Kryssfart (enh/s)', min: 3, max: 20, step: 0.5, value: 12 },
+  { key: 'boss1Accel', group: 'Boss bana 1 (tefat)', label: 'Acceleration (enh/s²)', min: 6, max: 50, step: 1, value: 26 },
   { key: 'boss1Dash', group: 'Boss bana 1 (tefat)', label: 'Ryck: toppfart (enh/s)', min: 12, max: 32, step: 0.5, value: 21 },
   { key: 'boss1DashAccel', group: 'Boss bana 1 (tefat)', label: 'Ryck: acceleration (enh/s²)', min: 20, max: 90, step: 1, value: 45 },
   { key: 'boss1DashBrake', group: 'Boss bana 1 (tefat)', label: 'Ryck: inbromsning (enh/s²)', min: 15, max: 80, step: 1, value: 30 },
-  { key: 'boss1EvadeAccel', group: 'Boss bana 1 (tefat)', label: 'Väjning: acceleration (enh/s²)', min: 15, max: 80, step: 1, value: 40 },
+  { key: 'boss1EvadeAccel', group: 'Boss bana 1 (tefat)', label: 'Väjning: acceleration (enh/s²)', min: 15, max: 80, step: 1, value: 52 },
   { key: 'boss1React', group: 'Boss bana 1 (tefat)', label: 'Reaktionstid (s)', min: 0.05, max: 0.6, step: 0.01, value: 0.22 },
-  { key: 'boss1Evade', group: 'Boss bana 1 (tefat)', label: 'Väjchans per skott', min: 0, max: 1, step: 0.05, value: 0.35 },
+  { key: 'boss1Evade', group: 'Boss bana 1 (tefat)', label: 'Väjchans per skott', min: 0, max: 1, step: 0.05, value: 0.5 },
   { key: 'boss1Rest', group: 'Boss bana 1 (tefat)', label: 'Vila efter väjning (s)', min: 0, max: 8, step: 0.1, value: 2.5 },
-  { key: 'boss1Recover', group: 'Boss bana 1 (tefat)', label: 'Återhämtning (s)', min: 0.6, max: 3, step: 0.1, value: 1.4 },
+  { key: 'boss1Recover', group: 'Boss bana 1 (tefat)', label: 'Återhämtning (s)', min: 0.6, max: 3, step: 0.1, value: 0.9 },
   { key: 'boss1Chaos', group: 'Boss bana 1 (tefat)', label: 'Slingrande (x)', min: 0, max: 2, step: 0.1, value: 1 },
   { key: 'boss1Entrance', group: 'Boss bana 1 (tefat)', label: 'Filmisk entré (1) / gammal (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1WaveQ', group: 'Boss bana 1 (tefat)', label: 'Vågens nivå (0 auto, 1 låg, 2 mellan, 3 hög)', min: 0, max: 3, step: 1, value: 0 },
   { key: 'boss1Ambush', group: 'Boss bana 1 (tefat)', label: 'Hyperspeed Ambush på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1AmbushV', group: 'Boss bana 1 (tefat)', label: 'Ambush: toppfart (enh/s)', min: 80, max: 260, step: 5, value: 170 },
-  { key: 'boss1AmbushCool', group: 'Boss bana 1 (tefat)', label: 'Ambush: vila mellan (s)', min: 8, max: 60, step: 1, value: 24 },
+  { key: 'boss1AmbushCool', group: 'Boss bana 1 (tefat)', label: 'Ambush: vila mellan (s)', min: 8, max: 60, step: 0.5, value: 18 },
+  { key: 'boss1Burst', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1BurstCool', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst: vila mellan (s)', min: 1, max: 40, step: 0.25, value: 2 },
+  { key: 'boss1BurstSpeed', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst: projektilfart (x)', min: 0.8, max: 2.5, step: 0.05, value: 1.4 },
+  { key: 'boss1BurstChance', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst: chans per beslut (x)', min: 0, max: 2, step: 0.05, value: 1 },
+  { key: 'boss1BurstWarn', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst: förvarning (s)', min: 0.25, max: 1, step: 0.05, value: 0.45 },
+  { key: 'boss1Tactics', group: 'Boss bana 1 (tefat)', label: 'Taktiska positionsbyten på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1LineMax', group: 'Boss bana 1 (tefat)', label: 'Längst i din skottlinje (s)', min: 0.5, max: 10, step: 0.1, value: 1.5 },
+  { key: 'boss1OutMax', group: 'Boss bana 1 (tefat)', label: 'Längst utanför skottlinjen (s)', min: 2, max: 15, step: 0.5, value: 6 },
+  { key: 'boss1ModeMin', group: 'Boss bana 1 (tefat)', label: 'Lägenas minimitider (x)', min: 0.2, max: 2, step: 0.05, value: 1 },
+  { key: 'boss1FlankCool', group: 'Boss bana 1 (tefat)', label: 'Flankering: vila mellan (s)', min: 2, max: 30, step: 0.5, value: 5 },
+  { key: 'boss1BurstRange', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst: längsta avstånd (enh)', min: 15, max: 60, step: 1, value: 38 },
   { key: 'boss1Plasma', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
-  { key: 'boss1PlasmaCool', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam: vila mellan (s)', min: 1, max: 40, step: 1, value: 3 },
+  { key: 'boss1PlasmaCool', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam: vila mellan (s)', min: 1, max: 40, step: 0.25, value: 1.5 },
   { key: 'boss1Tractor', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
-  { key: 'boss1TractorCool', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam: vila mellan (s)', min: 8, max: 60, step: 1, value: 22 },
+  { key: 'boss1TractorCool', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam: vila mellan (s)', min: 8, max: 60, step: 0.5, value: 16.5 },
   { key: 'boss1TractorPull', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam: dragkraft (1 = normal)', min: 0.3, max: 2, step: 0.1, value: 1 },
   { key: 'boss1Aggro', group: 'Boss bana 1 (tefat)', label: 'Ryck och flankering (x)', min: 0, max: 2, step: 0.1, value: 1 },
   { key: 'burstCooldown', group: 'Phantom', label: 'Överdrift: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },

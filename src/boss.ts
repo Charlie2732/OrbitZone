@@ -39,6 +39,9 @@ export class Boss {
   plasma = false; plasmaPhase = 0; plasmaT = 0; plasmaDir: 1 | -1 = 1; plasmaSlope = 0; plasmaCharge = 0; plasmaBeam = 0;
   /** Strålens utgångspunkt (låst när riktningen låses): vinkel och höjd för energikällan under tefatet. */
   plasmaTheta = 0; plasmaY0 = 0;
+  /** Bana 1:s Plasma Burst (boss1burst.ts): pågår (inga samtidiga attacker), fas (BU_*), sekunder i fasen, mönster (BP_*), uppladdning 0..1 och mynningsblixt 0..1 (bara utseendet). burstOut/burstN: skotten som avfyras den här tick:en (theta, y, fart i sidled, fart i höjd, färg), hämtas av spelet. */
+  burst = false; burstPhase = 0; burstT = 0; burstPattern = 0; burstCharge = 0; burstFlash = 0;
+  burstOut = new Float64Array(40); burstN = 0;
   /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
   trackY = 0;
   /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */

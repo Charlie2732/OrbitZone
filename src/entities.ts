@@ -13,6 +13,7 @@ import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
 import { PL_FIRE, inPlasma } from './boss1plasma';
+import { BURST_LIFE, BURST_MAX_LIVE } from './boss1burst';
 import { Boss, bossShape, setScorpion, setUfoBoss, setBoss1Ufo, SINK_TIME, BURROW_EVERY, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
@@ -566,6 +567,11 @@ export class Game {
     }
     o.yLo = Y_MIN + sh.ry; o.yHi = Y_MAX - sh.ry; o.rx = sh.rx; o.ry = sh.ry;
     this.brain.step(dt, dt / this.timeScale, b, o, this.bullets);
+    if (b.burstN > 0) { // Plasma Burst: skotten som brain avfyrade den här tick:en går in i den vanliga skottpoolen (högst BURST_MAX_LIVE levande)
+      let live = 0; for (const x of this.enemyBullets) if (x.alive && x.kind === 'burst') live++;
+      for (let i = 0; i < b.burstN && live < BURST_MAX_LIVE; i++, live++) { const k = i * 5, nb = this.spawnEnemyBullet('burst', b.burstOut[k], b.burstOut[k + 1], b.burstOut[k + 2], b.burstOut[k + 3], BURST_LIFE); if (nb) nb.tint = b.burstOut[k + 4]; }
+      b.burstN = 0;
+    }
   }
 
   private moveBoss(dt: number): void {
@@ -879,6 +885,7 @@ export class Game {
     b.ambush = false; b.ambushPhase = 0; b.ambushT = 0; b.ghost = false; this.ambushGraceT = 0; this.ambushWasGhost = false;
     b.tractor = false; b.tractorPhase = 0; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0; b.tractorStrong = false;
     b.plasma = false; b.plasmaPhase = 0; b.plasmaT = 0; b.plasmaCharge = 0; b.plasmaBeam = 0;
+    b.burst = false; b.burstPhase = 0; b.burstT = 0; b.burstCharge = 0; b.burstFlash = 0; b.burstN = 0;
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.bank = 0; b.pitch = 0; b.mode = 'hover'; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
     if (this.level === 1) b.ringTimer = 1e9; // bana 1:s tefat har ingen skottring (varken skott, förvarning eller timerberoenden)

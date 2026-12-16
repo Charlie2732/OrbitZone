@@ -27,7 +27,7 @@ describe('Hyperspeed Ambush: konstanter och kurvor', () => {
   });
   it('tidslinjen är godkänd: 1,1 s laddning, 0,8 s språng, 0,7 s broms, 1,8 s återhämtning', () => {
     expect([A.AMBUSH_CHARGE, A.AMBUSH_SURGE, A.AMBUSH_BRAKE, A.AMBUSH_RECOVER]).toEqual([1.1, 0.8, 0.7, 1.8]);
-    expect(TUNING.boss1AmbushV).toBe(170); expect(TUNING.boss1AmbushCool).toBe(24);
+    expect(TUNING.boss1AmbushV).toBe(170); expect(TUNING.boss1AmbushCool).toBe(18);
   });
   it('bromskurvan börjar på hela sträckan och slutar stilla utan hopp', () => {
     expect(A.brakePos(10, 0)).toBeCloseTo(10, 6); expect(A.brakePos(10, 1)).toBeCloseTo(0, 6);

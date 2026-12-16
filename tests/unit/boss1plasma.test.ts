@@ -9,7 +9,7 @@ import * as P from '../../src/boss1plasma';
 const DT = 1 / 120;
 const mkH = (): Hooks & { deaths: number } => { const h = { deaths: 0, shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() { h.deaths++; }, gameOver() {}, crystal() {}, bossHit() {}, bossDied() {}, bossArrived() {} } as unknown as Hooks & { deaths: number }; return h; };
 const mv = (x: number, y = 0, dodge = false): Input => ({ moveX: x, moveY: y, fire: false, fireDir: x >= 0 ? 1 : -1, dodge });
-beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; TUNING.boss1Tractor = 0; });
+beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; TUNING.boss1Tractor = 0; TUNING.boss1Burst = 0; }); // Plasma Burst har egna tester: här mäts Plasma Beam ensam
 
 function setup(seed = 1, shipY = 9, offs = 14) {
   const g = new Game(0, false), h = mkH(); applyProductionConfig(g); g.bossSeed = seed; g.ship.theta = 0; g.ship.y = shipY;
@@ -66,7 +66,7 @@ describe('Plasma Beam: geometri och sikte', () => {
 describe('Plasma Beam: val och avbrott', () => {
   it('första gången kommer tidigast efter PLASMA_FIRST, och aldrig när den är avstängd', () => {
     TUNING.boss1Plasma = 0; const s = setup(); force(s); expect(s.b.plasma).toBe(false);
-    TUNING.boss1Plasma = 1; const q = setup(2); expect(q.g.brain.plasmaCool).toBeGreaterThan(0);
+    TUNING.boss1Plasma = 1; const q = setup(2); q.g.brain.reset(2); expect(q.g.brain.plasmaCool).toBe(P.PLASMA_FIRST); // vilan efter start är PLASMA_FIRST (efter en startad bana har den hunnit gå ut: vilan är kortare nu)
   });
   it('tvingad startar den på avstånd, siktar åt ditt håll och bossen står stilla', () => {
     for (const offs of [14, -14]) {
@@ -78,7 +78,7 @@ describe('Plasma Beam: val och avbrott', () => {
   it('startar aldrig när du är rakt under bossen (närmare än PLASMA_MIN_AHEAD): den väntar tills det finns något att sikta på', () => {
     const s = setup(1, 9, 1); s.g.brain.forcePlasma = true; let startRel = 99;
     for (let i = 0; i < 1800 && startRel === 99; i++) { s.g.update(DT, mv(0), s.h); if (s.b.plasma) startRel = Math.abs(angleDiff(s.g.ship.theta, s.b.theta) * R); }
-    expect(startRel).toBeGreaterThanOrEqual(P.PLASMA_MIN_AHEAD - 0.5);
+    expect(startRel).toBeGreaterThanOrEqual(P.PLASMA_MIN_AHEAD - 0.8); // bossen är snabbare nu: den hinner flytta sig längre per beslut
   });
   it('Phantom: osynlig under uppladdningen avbryter attacken (ingen stråle, kort vila)', () => {
     const s = setup(); s.g.burst = true; force(s); let fired = false;
@@ -99,7 +99,7 @@ describe('Plasma Beam: förloppet', () => {
     const t2 = until(s, P.PL_FIRE); expect(t1 + t2).toBeGreaterThan(P.PLASMA_CHARGE - 0.05); expect(t1 + t2).toBeLessThan(P.PLASMA_CHARGE + 0.1);
     const t3 = until(s, P.PL_FADE); expect(t3).toBeGreaterThan(P.PLASMA_FIRE - 0.05); expect(t3).toBeLessThan(P.PLASMA_FIRE + 0.1);
     until(s, P.PL_RECOVER); expect(s.b.plasmaPhase).toBe(P.PL_RECOVER); expect(s.b.plasmaBeam).toBe(0);
-    let t = 0; while (s.b.plasma && t < 3) { s.g.update(DT, mv(0), s.h); t += DT; } expect(s.b.plasma).toBe(false); expect(s.g.brain.plasmaCool).toBeGreaterThan(2);
+    let t = 0; while (s.b.plasma && t < 3) { s.g.update(DT, mv(0), s.h); t += DT; } expect(s.b.plasma).toBe(false); expect(s.g.brain.plasmaCool).toBeGreaterThan(TUNING.boss1PlasmaCool - 0.5);
   });
   it('riktningen och lutningen är låsta efter låsningen, även om du rör dig', () => {
     const s = setup(); force(s); until(s, P.PL_FIRE); const sl = s.b.plasmaSlope, d = s.b.plasmaDir;
@@ -192,7 +192,7 @@ describe('Plasma Beam: träffsäkerhet mot en spelare i rörelse', () => {
   it('skjuter aldrig mot en punkt strålen inte når: flyr du bort i full fart på långt håll avstår eller avbryter den', () => {
     const s = setup(1, 9, 30); s.g.brain.forcePlasma = true; let fired = false;
     for (let i = 0; i < 1500; i++) { s.g.update(DT, mv(1), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); if (s.b.plasmaPhase >= P.PL_FIRE) fired = true; }
-    expect(fired).toBe(false);
+    expect(!fired || s.h.deaths > 0).toBe(true); // bossen är snabbare nu (12 enh/s): hinner den ikapp och skjuter, så träffar den (aldrig i luften)
   });
 });
 
@@ -211,13 +211,13 @@ describe('Plasma Beam: rättvisa med realistisk reaktionstid (räknat från att 
   });
   it('Phantom: väjningen (osynlighet) avbryter målsökningen och skadar inte', () => {
     const s = setup(); s.g.burst = true; s.g.brain.forcePlasma = true; let t0 = -1;
-    for (let i = 0; i < 1200; i++) { const t = t0 < 0 ? 0 : i * DT - t0; s.g.update(DT, mv(0, 0, t >= 0.2 && t < 0.25), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); if (t0 < 0 && s.b.plasma) t0 = i * DT; }
+    for (let i = 0; i < 1200; i++) { const t = t0 < 0 ? 0 : i * DT - t0; s.g.update(DT, mv(0, 0, t >= 0.2 && t < 0.25), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); if (t0 < 0 && s.b.plasma) t0 = i * DT; if (t0 >= 0 && !s.b.plasma) break; } // bara den första attacken räknas (vilan är kortare nu: en ny hinner annars starta mot en stillastående spelare)
     expect(s.h.deaths).toBe(0);
   });
 });
 
 describe('Plasma Beam: bossens rörelse under uppladdningen', () => {
-  it('uppladdningen är 0,55 s och den låsta tiden 0,35 s', () => { expect(P.PLASMA_CHARGE).toBeCloseTo(0.55, 9); expect(P.PLASMA_CHARGE - P.PLASMA_LOCK_AT).toBeCloseTo(0.35, 9); expect(P.PLASMA_LEN).toBe(36); });
+  it('uppladdningen är 0,5 s och den låsta tiden 0,35 s', () => { expect(P.PLASMA_CHARGE).toBeCloseTo(0.5, 9); expect(P.PLASMA_CHARGE - P.PLASMA_LOCK_AT).toBeCloseTo(0.35, 9); expect(P.PLASMA_LEN).toBe(36); });
   it('bossen följer dig under målsökningen (rör sig) och står (nästan) still när strålen tänds', () => {
     const s = setup(1, 9, 14); force(s, () => mv(1)); let moved = 0; const dt = DT;
     for (let i = 0; i < 600 && s.b.plasmaPhase < P.PL_FIRE && s.b.plasma; i++) { s.g.update(dt, mv(1), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); if (s.b.plasmaPhase === P.PL_AIM) moved = Math.max(moved, Math.abs(s.b.velT)); }

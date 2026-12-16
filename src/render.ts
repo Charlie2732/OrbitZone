@@ -20,6 +20,7 @@ import { Boss1AmbushFx } from './boss1ambushfx';
 import { Boss1TractorFx } from './boss1tractorfx';
 import { tractorSignals } from './boss1tractor';
 import { plasmaSignals, plasmaLength } from './boss1plasma';
+import { burstSignals, BURST_R } from './boss1burst';
 import { Boss1PlasmaFx } from './boss1plasmafx';
 import { PH_SURGE, PH_BRAKE, speedLevel, ambushSignals } from './boss1ambush';
 import { prepareBoss1Ufo, idlePattern, BOSS1_MODEL, LAMP_ANGLES, type Boss1UfoFx } from './boss1ufo';
@@ -835,6 +836,7 @@ export class Renderer {
     if (amb) ambushSignals(fx, LAMP_ANGLES, boss.ambushPhase, boss.ambushT, this.time);
     if (level === 1 && boss.active && boss.tractor) tractorSignals(fx, LAMP_ANGLES, boss.tractorCharge, boss.tractorPull, this.time);
     if (level === 1 && boss.active && boss.plasma) plasmaSignals(fx, LAMP_ANGLES, boss.plasmaCharge, boss.plasmaBeam, this.time);
+    if (level === 1 && boss.active && boss.burst) burstSignals(fx, LAMP_ANGLES, boss.burstCharge, this.time);
     fx.apply(TUNING.boss1Glow);
     if (this.bossCore) {
       const sm = this.bossCore.material as THREE.SpriteMaterial;
@@ -1764,6 +1766,7 @@ export class Renderer {
     n = this.writeShots(n, m, col, e);
     this.writeCharges(e, game);
     n = this.writeBeamFlare(n, m, col, e, game);
+    n = this.writeBurstFlare(n, m, col, e, game);
     this.updateBeam(game);
     if (game.ship.arrive <= 0) n = this.writeBlinker(n, m, col, e, game);
     else n = this.writeArrivalStreaks(n, m, col, e, game);
@@ -1946,6 +1949,20 @@ export class Renderer {
         tail(0, 1.9 * pulse, 0.2, 1.7, 0.2);
         tail(0, 1.1, 0.7, 3, 0.5);
         tail(0, 0.5, 2.6, 3, 2.4);
+      } else if (b.kind === 'burst') { // Plasma Burst (bana 1): kraftigt lila klot med vitglödande kärna, pulserande glöd, en kort flimrande svans och elektriska bågar. Glödens storlek följer träffradien (BURST_R).
+        const length = Math.min(3.2, b.age * speed + 0.3), pulse = 1 + 0.14 * Math.sin(this.time * 16 + b.age * 11 + b.theta * 20), sz = BURST_R * 4.2;
+        for (let i = 9; i >= 1; i--) { const f = i / 10, k = 1 - f; tail(f * length, sz * (0.3 + 0.7 * k), 1.0 * k, 0.22 * k, 1.9 * k); }
+        tail(0, sz * 1.05 * pulse, 1.2, 0.3, 2.2);
+        tail(0, sz * 0.6, 2.0, 1.1, 3.0);
+        tail(0, sz * 0.3, 3, 2.9, 3.3);
+        const nx = -b.velY / speed, ny = vt / speed; // vinkelrätt mot färdriktningen (i båge/höjd-planet): bågarna hoppar ut från klotet
+        for (let i = 0; i < 3; i++) {
+          const ph = this.time * 38 + i * 2.1 + b.age * 7;
+          if (Math.sin(ph * 1.7) > 0.55) continue; // blixtrar till och från
+          const off = Math.sin(ph) * BURST_R * (0.7 + 0.3 * i), back = 0.1 + 0.6 * ((i * 0.37 + this.time * 3.1) % 1);
+          const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
+          n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.32 * MS, 2.4, 1.9, 3.2);
+        }
       } else if (b.kind === 'plasma') { // tefatets plasmaklot: lila eller cyan (som lamporna) med het vit kärna och en kort, mjuk svans
         const [cr, cg, cb] = b.tint === 0 ? [0.7, 0.25, 1.0] : [0.2, 0.8, 1.0];
         const length = Math.min(2.2, b.age * speed + 0.2), pulse = 1 + 0.15 * Math.sin(this.time * 14 + b.age * 9);
@@ -2054,6 +2071,23 @@ export class Renderer {
     const flick = fire ? 1 : 0.7 + 0.3 * Math.sin(this.time * 40);
     n = this.puff(n, m, col, e, ex, eyeY, ez, fire ? 2.2 : 0.7 + 1.3 * warm, 3.0 * flick, 0.5 * flick, 0.3 * flick);
     n = this.puff(n, m, col, e, ex, eyeY, ez, fire ? 1.0 : 0.3 + 0.5 * warm, 3.0, 2.2 * warm, 1.8 * warm);
+    return n;
+  }
+
+  /** Plasma Burst: energin samlas under tefatet under förvarningen (lila glöd, inflygande gnistor) och en mynningsblixt när skotten går. */
+  private writeBurstFlare(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
+    const b = game.boss;
+    if (game.level !== 1 || !b.active || !b.burst || n + 12 > MAX_PARTICLES) return n;
+    const c = b.burstCharge, th = b.theta, cy = b.y + bossShape().eyeDy;
+    const x = RADIUS * Math.sin(th), z = RADIUS * Math.cos(th), tx = Math.cos(th), tz = -Math.sin(th);
+    const flick = 0.85 + 0.15 * Math.sin(this.time * 33);
+    n = this.puff(n, m, col, e, x, cy, z, (0.6 + 2.2 * c) * flick, 1.2 * c, 0.3 * c, 2.2 * c);
+    n = this.puff(n, m, col, e, x, cy, z, 0.3 + 1.0 * c, 2.0 * c, 1.2 * c, 3.0 * c);
+    for (let i = 0; i < 6; i++) { // gnistor som dras in mot kärnan
+      const f = (this.time * 1.6 + i / 6) % 1, a = this.time * 5 + i * 1.047, r = 3.4 * (1 - f) * (b.burstPhase === 1 ? 1 : 0.4);
+      n = this.puff(n, m, col, e, x + tx * Math.cos(a) * r, cy + Math.sin(a) * r, z + tz * Math.cos(a) * r, 0.28, 2.2 * c * f, 1.5 * c * f, 3.2 * c * f);
+    }
+    if (b.burstFlash > 0.02) n = this.puff(n, m, col, e, x, cy, z, 3.2 * b.burstFlash, 2.6 * b.burstFlash, 1.4 * b.burstFlash, 3.2 * b.burstFlash);
     return n;
   }
 

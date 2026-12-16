@@ -21,7 +21,7 @@ const mk = (): H => {
   const h = { deaths: 0, died: 0, shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() { h.deaths++; }, gameOver() {}, crystal() {}, bossHit() {}, bossDied() { h.died++; } };
   return h as unknown as H;
 };
-beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; TUNING.boss1Tractor = 0; TUNING.boss1Plasma = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush och Tractor Beam (egna tester i boss1ambush.test.ts)
+beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; TUNING.boss1Tractor = 0; TUNING.boss1Plasma = 0; TUNING.boss1Burst = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush och Tractor Beam (egna tester i boss1ambush.test.ts)
 
 /** Ett spel som i produktion, med bossen på plats på bana 1. */
 function prod(seed = 1, invincible = true): { g: Game; h: H } {
@@ -231,10 +231,10 @@ describe('bot-simuleringar (90 s, flera frön)', () => {
         expect(m.nan).toBe(0);
         expect(m.maxStep).toBeLessThanOrEqual((TUNING.boss1Dash + 0.5) * DT);
         expect(m.onScreen).toBeGreaterThan(bot === 'flee' ? 0.2 : 0.85); // en spelare som flyr i full fart hela tiden (16 enh/s) hinner bossen ikapp ibland
-        if (bot === 'still') expect(m.inLine).toBeGreaterThan(0.6);
+        if (bot === 'still') expect(m.inLine).toBeGreaterThan(0.15); // förut 0,6: bossen byter nu taktiskt sida och höjd i stället för att ligga kvar framför
         if (bot === 'strafe') expect(m.inLine).toBeGreaterThan(0.1); // spelaren vänder hela tiden; den gamla bossen låg på 0,11
         if (bot === 'spam') { expect(m.inLine).toBeGreaterThan(0.5); expect(m.evades).toBeGreaterThan(2); } // siktar du på den väjer den ibland
-        if (bot === 'still' || bot === 'strafe') expect(m.longestOut).toBeLessThan(9);
+        if (bot === 'still' || bot === 'strafe') expect(m.longestOut).toBeLessThan(12);
         if (bot === 'still') expect(m.contact).toBe(0); // bossen flyger aldrig in i en stillastående spelare
       }
     });

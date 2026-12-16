@@ -11,6 +11,7 @@
 import { BOSS_BASE_Y, bossShape, type Boss } from './boss';
 import { RADIUS, angleDiff, wrapAngle } from './world';
 import { TUNING } from './tuning';
+import { BU_OFF, BU_WARN, BU_FIRE, BU_RECOVER, BP_SALVO, BP_FAN, BP_CURTAIN, BURST_SALVO_GAP, BURST_RECOVER, BURST_FIRST, BURST_COOL_ABORT, BURST_COOL_RAGE, BURST_V, BURST_R, BURST_PICK_MIN_D, SALVO_N, interceptShot, fanLayout, fanOffsets, curtainLines, type ShipBelief, type Aim } from './boss1burst';
 import { PL_AIM, PL_LOCK, PL_FIRE, PL_FADE, PL_RECOVER, PL_OFF, PLASMA_CHARGE, PLASMA_LOCK_AT, PLASMA_FIRE, PLASMA_FADE, PLASMA_RECOVER, PLASMA_MIN_D, PLASMA_MAX_D, PLASMA_FIRST, PLASMA_COOL_ABORT, PLASMA_COOL_RAGE, PLASMA_BRAKE_MAX, plasmaCharge, plasmaBeamLevel, predictShip, plasmaAimAt } from './boss1plasma';
 import { TRACTOR_OPP_OUT, TRACTOR_OPP_FADE, TRACTOR_PRED_V_MIN, TRACTOR_PRED_X, TRACTOR_PRED_ABORT, TRACTOR_PRED_MARGIN, TRACTOR_OPP_WARN, TRACTOR_OPP_RAMP, TRACTOR_OPP_H_MIN, TRACTOR_OPP_H_MAX, TRACTOR_OPP_X, TRACTOR_OPP_SUSTAIN, TRACTOR_OPP_CHASE_V, TRACTOR_OPP_LEAD_MAX, TRACTOR_OPP_ABORT_X, TRACTOR_OPP_WAIT_MAX, TR_OFF, TR_POS, TR_CHARGE, TR_BEAM, TR_FADE, TR_RECOVER, TRACTOR_H0, TRACTOR_WARN, TRACTOR_BEAM, TRACTOR_RAMP_IN, TRACTOR_FADE, TRACTOR_RECOVER, TRACTOR_POS_MAX, TRACTOR_LEAD_T, TRACTOR_LEAD_MAX, TRACTOR_ABORT_X, TRACTOR_LOST_T, TRACTOR_REACH, TRACTOR_WAIT_MAX, TRACTOR_BRAKE_MAX, TRACTOR_FIRST, TRACTOR_YIELD, TRACTOR_COOL_RAGE, TRACTOR_LEN, coneHalf, tractorMaxShipY, tractorCharge } from './boss1tractor';
 import { AmbushSlot, AMBUSH_CHARGE, AMBUSH_SURGE, AMBUSH_RECOVER, AMBUSH_BRAKE, AMBUSH_SLOT, AMBUSH_CLOSING_GAIN, AMBUSH_EXTRA_MAX, AMBUSH_FIRST, AMBUSH_COOL_RAGE, CLOAK_COAST, PH_OFF, PH_CHARGE, PH_SURGE, PH_CRUISE, PH_BRAKE, PH_RECOVER, distAlong, brakePos } from './boss1ambush';
@@ -30,7 +31,10 @@ export const SAMPLE_HZ = 30; // hur ofta bossen "tittar"
 export const DECIDE_EVERY = 0.2; // beslut 5 gånger i sekunden
 const BUF = 16;
 const FIRE_RANGE = 34; // Phantoms skott når ca 36 enheter
-export const OUT_OF_LINE_MAX = 2.2; // sedan ompositionerar bossen sig in i skottlinjen (s)
+export const OUT_OF_LINE_MAX = 2.2; // det gamla värdet (gäller bara när taktiska positionsbyten är av; annars TUNING.boss1OutMax)
+export const TAC_REPICK = 2.2;
+/** Så nära tak och golv ligger bossen aldrig vid en taktisk höjdplats: den måste kunna väja åt båda hållen. */
+const EVADE_ROOM = 2.5; // sedan ompositionerar bossen sig in i skottlinjen (s)
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const smooth3 = (x: number): number => x * x * (3 - 2 * x);
@@ -48,7 +52,7 @@ export const DASH_TELL = 0.09;
 /** Utseendet: fjädrar (egenfrekvens rad/s, dämpning) för bank, pitch och yaw; svävning (enheter, period s); rotationsökning vid snabba manövrar. */
 export const BANK_W = 7.5, BANK_Z = 0.7, PITCH_W = 6.5, PITCH_Z = 0.7, YAW_W = 5, YAW_Z = 0.8;
 export const BOB_AMP = 0.15, BOB_PERIOD = 3.6, SPIN_BOOST = 2.0;
-const MIN_DUR: Record<Boss1Mode, number> = { hover: 1.2, pursue: 1.0, reposition: 1.2, flank: 2.8, retreat: 1.2, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0, ambush: 0, tractor: 0, plasma: 0 };
+const MIN_DUR: Record<Boss1Mode, number> = { hover: 0.6, pursue: 0.6, reposition: 0.7, flank: 1.6, retreat: 0.8, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0, ambush: 0, tractor: 0, plasma: 0 };
 
 export class Boss1Brain {
   mode: Boss1Mode = 'hover';
@@ -71,6 +75,8 @@ export class Boss1Brain {
   private sFace = new Int8Array(BUF); private sVis = new Uint8Array(BUF);
   private head = 0;
   private slotDist = 14; private slotFollow = 0.45; private slotYOff = 0; private inline = false;
+  /** Taktiska attackplatser: sida (1 = framför din nos, -1 = bakom), höjdavstånd (0 = jämsides), tid sedan senaste val (s, riktig tid), tid i din skottlinje i sträck (s), historik. */
+  private tacSide: 1 | -1 = 1; private tacY = 0; private tacT = 0; inT = 0; private tacHist: number[] = []; tacMoves = 0; lastSlot = 0;
   private nX = 0; private nY = 0;
   private accT = 0; private accY = 0;
   private rv = 0; private ra = 0; // utdata från axisStep (inga allokeringar)
@@ -96,7 +102,10 @@ export class Boss1Brain {
   /** Plasma Beam (boss1plasma.ts): vila till nästa (s, riktig tid), egen slumpström och fasens tid. */
   /** Test och felsökning: startar Plasma Beam vid nästa beslut (ignorerar vilan och slumpen, men inte kraven på läge och synlighet). */
   forcePlasma = false;
-  plasmaCool = PLASMA_FIRST; private plseed = 1; private pT = 0; private pRelX0 = 0; private pRelY0 = 0; private pTgtTheta = 0; private pTgtY = 0; private pWait = 0;
+  plasmaCool = PLASMA_FIRST;
+  /** Plasma Burst (boss1burst.ts): vila (s, riktig tid), test: tvinga fram (och mönster, -1 = fritt val), egen slumpström och mönsterhistorik. */
+  burstCool = BURST_FIRST; forceBurst = false; forcePattern = -1; private bseed = 1; private uT = 0; private uK = 0; private uLast1 = -1; private uLast2 = -1;
+  private plseed = 1; private pT = 0; private pRelX0 = 0; private pRelY0 = 0; private pTgtTheta = 0; private pTgtY = 0; private pWait = 0;
   private tgX = 0; private tgY = 0; private tvx = 0; private tvy = 0;
   private locked = false;
   private lastLife = new Float32Array(0); private lastTh = new Float64Array(0); private wasAlive = new Uint8Array(0);
@@ -107,11 +116,11 @@ export class Boss1Brain {
 
   /** Börjar om (ny boss, ny bana, omstart). Samma frö ger exakt samma beteende. */
   reset(seed: number): void {
-    this.resetAmbush(seed); this.resetTractor(seed); this.plseed = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.plasmaCool = PLASMA_FIRST; this.pT = 0; this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
+    this.resetAmbush(seed); this.resetTractor(seed); this.plseed = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.plasmaCool = PLASMA_FIRST; this.pT = 0; this.bseed = ((seed ^ 0x3c6ef372) >>> 0) || 1; this.burstCool = BURST_FIRST; this.uT = 0; this.uK = 0; this.uLast1 = -1; this.uLast2 = -1; this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
     this.mode = 'hover'; this.modeT = 0; this.outT = 0; this.t = 0; this.evadeRest = 0; this.dashCool = 3; this.flankCool = 9;
     this.still = 0; this.flee = 0; this.aim = 0; this.evades = 0; this.dashes = 0; this.judgedCount = 0; this.aimEvades = 0; this.aimT = 0; this.aimGap = 0; this.aimJudged = false;
     this.sa = 0; this.da = 0; this.primed = false; this.head = 0; this.bVisible = true;
-    this.slotDist = 14; this.slotFollow = 0.45; this.slotYOff = 0; this.inline = false; this.nX = 0; this.nY = 0;
+    this.slotDist = 14; this.slotFollow = 0.45; this.slotYOff = 0; this.inline = false; this.nX = 0; this.nY = 0; this.tacSide = 1; this.tacY = 0; this.tacT = 0; this.inT = 0; this.tacHist = []; this.tacMoves = 0; this.lastSlot = 0;
     this.accT = 0; this.accY = 0; this.phase = 0; this.phaseT = 0; this.recoverLeft = 0; this.locked = false;
     this.tgtInit = false; this.tellT = 0; this.dashInit = false; this.evadeT = 0; this.bankV = 0; this.pitchV = 0; this.yawV = 0; this.spinB = 0; this.bobPhase = 0;
     this.judged.fill(0); this.reactAt.fill(-1); this.lastLife.fill(0); this.wasAlive.fill(0);
@@ -156,14 +165,14 @@ export class Boss1Brain {
   /** dt = spelets tid (kan vara kortare i slow motion), rdt = riktig tid. */
   step(dt: number, rdt: number, b: Boss, obs: Observation, bullets: readonly BulletLike[]): void {
     this.t += rdt; this.modeT += dt;
-    this.evadeRest = Math.max(0, this.evadeRest - rdt); this.dashCool = Math.max(0, this.dashCool - rdt); this.flankCool = Math.max(0, this.flankCool - rdt);
+    this.guardT = Math.max(0, this.guardT - rdt); this.evadeRest = Math.max(0, this.evadeRest - rdt); this.dashCool = Math.max(0, this.dashCool - rdt); this.flankCool = Math.max(0, this.flankCool - rdt);
     if (this.lastLife.length !== bullets.length) this.allocBullets(bullets.length); // en gång (poolens storlek ändras inte)
     if (!this.primed) this.prime(obs);
     this.sa += rdt;
     const period = 1 / SAMPLE_HZ;
     while (this.sa >= period) { this.sa -= period; this.sample(obs); this.profile(b, obs); this.scan(b, obs, bullets); }
     this.readBelief(); // bilden glider mjukt mellan två titt-tillfällen (ingen trappa)
-    this.tractorCool = Math.max(0, this.tractorCool - rdt); this.plasmaCool = Math.max(0, this.plasmaCool - rdt);
+    this.tractorCool = Math.max(0, this.tractorCool - rdt); this.plasmaCool = Math.max(0, this.plasmaCool - rdt); this.burstCool = Math.max(0, this.burstCool - rdt);
     this.updateOpp(b, obs, rdt);
     this.tryPredictive(b, obs); // snabb passage under tefatet: tajmar strålen mot var du kommer att vara
     this.ambushReadyT = this.ambushCool <= 0 && TUNING.boss1Ambush > 0 ? this.ambushReadyT + rdt : 0;
@@ -172,9 +181,11 @@ export class Boss1Brain {
     if (this.da >= DECIDE_EVERY) { this.da -= DECIDE_EVERY; this.decide(b, obs); }
     // skottlinjen: bedöms på bossens bild av skeppet, aldrig på den verkliga positionen
     const inLine = this.inFireLine(b, obs);
-    this.outT = inLine || !this.bVisible ? 0 : Math.min(10, this.outT + rdt);
+    this.outT = inLine || !this.bVisible ? 0 : Math.min(15, this.outT + rdt);
+    this.inT = inLine && this.bVisible ? this.inT + rdt : Math.min(0, this.inT + rdt); this.tacT += rdt;
     b.mode = this.mode; b.tell = 0;
     this.move(b, obs, dt);
+    this.burstStep(b, obs, dt);
     if (b.plasma) { b.plasmaTheta = b.theta; b.plasmaY0 = b.y + bossShape().eyeDy; } // utgångspunkten följer tefatet efter denna tick:s rörelse
   }
 
@@ -239,10 +250,11 @@ export class Boss1Brain {
       if (speed < 1) continue;
       const ahead = angleDiff(b.theta, bu.theta) * RADIUS * Math.sign(bu.velTheta); // positivt = bossen ligger framför skottet
       if (ahead < 1.5 || ahead > FIRE_RANGE) continue;
-      const tA = ahead / speed, dyArrive = b.y - (bu.y + bu.velY * tA);
+      const closing = -b.velT * Math.sign(bu.velTheta), tA = ahead / Math.max(speed * 0.5, speed + closing), dyArrive = b.y - (bu.y + bu.velY * tA); // träfftiden räknas på skottets och bossens gemensamma fart (flyger bossen mot skottet kommer det tidigare)
       if (Math.abs(dyArrive) > obs.ry + 0.8) continue; // skottet skulle ändå missa: inte ett hot
       if (this.reactAt[i] < 0) { // hotet upptäcks nu: reaktionstid, ibland sen
         this.reactAt[i] = this.t + TUNING.boss1React * (0.85 + 0.3 * this.rand2()) + (this.rand2() < 0.2 ? 0.25 * this.rand2() : 0);
+        this.guardT = Math.max(this.guardT, this.reactAt[i] - this.t + 0.5); // ett skott som skulle träffa är på väg: bossen sänker sin sidofart (rusar inte rakt in i det) tills väjchansen är avgjord
         continue;
       }
       if (this.t < this.reactAt[i]) continue;
@@ -257,10 +269,10 @@ export class Boss1Brain {
   }
 
   /** Planerar en manöver (alla fyra typerna, även den vertikala): hur långt (dq, dx), hur länge (T), och om den är säker. Kurvan rullas ut numeriskt; är accelerationen (vektorn i höjd och sidled) eller farten för hög förlängs manövern tills den håller. Godtas bara om den håller fart- och accelerationsgränserna, rymmer sig i höjd, inte går in i skeppets ruta och hinner undan skottet. */
-  private plan(type: number, dir: 1 | -1, sx: number, b: Boss, obs: Observation, need: number, tA: number): { ok: boolean; dq: number; dx: number; lag: number; T: number; yAt: number } {
+  private plan(type: number, dir: 1 | -1, sx: number, b: Boss, obs: Observation, need: number, tA: number, dy0 = NaN, shrink = 1): { ok: boolean; dq: number; dx: number; lag: number; T: number; yAt: number } {
     const AC = Math.max(1, TUNING.boss1EvadeAccel), ACAP = AC * 0.88, VC = (S_V * 3.0) / Math.sqrt((S_A * 3.0) / AC); // gränserna: vektoracceleration boss1EvadeAccel (med marginal) och samma högsta fart som förut
     const room = dir > 0 ? obs.yHi - b.y : b.y - obs.yLo;
-    let dy = dir * clamp(room, 1.5, 3.0), dx = 0, lag = 0;
+    let dy = dir * clamp(room, 1.5, 3.0) * shrink, dx = 0, lag = 0; // shrink < 1: kortare väjning när höjdutrymmet (tak, golv) eller rörelsemängden gör den vanliga för lång
     if (type === 1) dx = sx * (1.0 + 0.5 * this.rand3());
     else if (type === 2) { dx = sx * (0.9 + 0.3 * this.rand3()); lag = ARC_LAG; }
     else if (type === 3) { dy = dir * clamp(need + 0.7, 1.5, 2.2); if (Math.abs(dy) > room) return { ok: false, dq: 0, dx: 0, lag: 0, T: 0, yAt: 0 }; dx = sx * (1.4 + 0.5 * this.rand3()); }
@@ -296,6 +308,7 @@ export class Boss1Brain {
     }
     // om det är värt att försöka avgör grinden i tryEvade (som förut); här kontrolleras att manövern är säker. De andra typerna får inte hinna sämre undan än den vertikala (sidosteget: den höjd som behövs)
     let ok = rr.acc <= ACAP * 1.03 && rr.spd <= VC * 1.15 && !rr.box && rr.minRoom >= 0.2;
+    if (!Number.isNaN(dy0)) ok = ok && dir * (dy0 + rr.yAt) >= obs.ry; // hela manövern (med bossens rörelsemängd) måste faktiskt ge säkert höjdavstånd till skottet när det är framme
     if (type === 3) ok = ok && dir * rr.yAt >= need - 0.1; else if (type !== 0) ok = ok && dir * rr.yAt >= dir * this.plan0Y - 0.15;
     if (type !== 0 && this.plan0T > 0 && T > this.plan0T + 0.2) ok = false; // inte mycket långsammare än den rena väjningen
     return { ok, dq: rr.dq, dx, lag, T, yAt: rr.yAt };
@@ -303,7 +316,7 @@ export class Boss1Brain {
   private plan0T = 0; private plan0Y = 0;
 
   /** Startar den bästa säkra manövern. Finns ingen säker manöver inom gränserna avstår bossen från att väja (false). */
-  private startEvade(b: Boss, obs: Observation, want: 1 | -1, need = 1.0, tA = 1.2): boolean {
+  private startEvade(b: Boss, obs: Observation, want: 1 | -1, need = 1.0, tA = 1.2, dy0 = NaN): boolean {
     let dir = want;
     if (b.y + dir * 2 > obs.yHi) dir = -1; else if (b.y + dir * 2 < obs.yLo) dir = 1;
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, dist = Math.hypot(relX, relY), away = relX >= 0 ? 1 : -1;
@@ -315,10 +328,11 @@ export class Boss1Brain {
     base[0] += 0.35 * tight - 0.15 * cramped; base[1] += 0.1 * tight + 0.15 * cramped + (dist > 18 ? 0.2 : 0) + 0.1 * calm; base[2] += -0.4 * tight + 0.2 * cramped + 0.2 * closing; base[3] += -0.4 * tight + 0.15 * calm - (dist < 9 ? 0.3 : 0);
     const pen = [0.45, 0.2, 0.1];
     this.plan0T = 0;
-    const p0 = this.plan(0, dir, sx, b, obs, need, tA); this.plan0T = p0.T; this.plan0Y = p0.yAt;
+    const mk = (k: number): ReturnType<Boss1Brain['plan']> => { const p = this.plan(k, dir, sx, b, obs, need, tA, dy0); if (p.ok || Number.isNaN(dy0)) return p; const q = this.plan(k, dir, sx, b, obs, need, tA, dy0, 0.55); return q.ok ? q : p; };
+    const p0 = mk(0); this.plan0T = p0.T; this.plan0Y = p0.yAt;
     let best = -1, bs = -1e9, bp = p0;
     for (let k = 0; k < 4; k++) {
-      const p = k === 0 ? p0 : need > 1.3 && k === 3 ? { ok: false, dq: 0, dx: 0, lag: 0, T: 0, yAt: 0 } : this.plan(k, dir, sx, b, obs, need, tA);
+      const p = k === 0 ? p0 : need > 1.3 && k === 3 ? { ok: false, dq: 0, dx: 0, lag: 0, T: 0, yAt: 0 } : mk(k);
       if (!p.ok) continue;
       let s = base[k] + 0.12 * this.rand3();
       for (let h = 0; h < this.hist.length; h++) { if (this.hist[h].type === k) s -= pen[h]; if (h === 0 && this.hist[h].dir === dir) s -= 0.1; }
@@ -336,15 +350,20 @@ export class Boss1Brain {
     return true;
   }
 
+  /** Väjningsmöjligheter: de som passerat väjchansen, de som kom för sent, och de bossen avstod från för att ingen manöver (åt något håll) hann undan. */
+  evadeChances = 0; evadeLate = 0; evadeAbstain = 0; private guardT = 0;
   private tryEvade(b: Boss, obs: Observation, dyArrive: number, tA: number): void {
     if (!this.canEvade()) return;
-    const need = obs.ry + 0.9 - Math.abs(dyArrive); // så långt måste den flytta sig i sidled (höjd)
+    const dyP = dyArrive + b.velY * clamp(tA, 0, 0.35); // dit bossen är på väg: rörelsemängden bär den en bit till
+    const need = obs.ry + 0.9 - Math.abs(dyP); // så långt måste den flytta sig i sidled (höjd)
     const tNeed = Math.sqrt((2 * Math.max(0.3, need)) / Math.max(1, TUNING.boss1EvadeAccel)) + 0.08;
-    if (tA < tNeed) return; // för sent: omöjligt, så den försöker inte
-    if (this.rand() >= TUNING.boss1Evade) return; // väjchansen (35 %)
-    let dir: 1 | -1 = dyArrive >= 0 ? 1 : -1; // bort från skottet
-    if (this.rand() < 0.1) dir = dir === 1 ? -1 : 1; // ibland fel håll
-    this.startEvade(b, obs, dir, need, tA);
+    if (tA < tNeed) { this.evadeLate++; return; } // för sent: omöjligt, så den försöker inte
+    if (this.rand() >= TUNING.boss1Evade) return; // väjchansen
+    this.evadeChances++;
+    let dir: 1 | -1 = dyP >= 0 ? 1 : -1; // bort från skottet
+    if (this.rand() < 0.1) dir = dir === 1 ? -1 : 1; // ibland fel håll (godtas bara om den manövern ändå hinner undan)
+    if (this.startEvade(b, obs, dir, need, tA, dyArrive)) return;
+    if (!this.startEvade(b, obs, dir === 1 ? -1 : 1, need, tA, dyArrive)) this.evadeAbstain++; // åt andra hållet: rörelsemängden kan göra det snabbare
   }
 
   // ---------- beslut ----------
@@ -367,8 +386,33 @@ export class Boss1Brain {
       case 'recover': this.recoverLeft = (1.2 + 0.4 * this.rand()) * (TUNING.boss1Recover / 1.4); break;
       default: break;
     }
+    if (m !== 'flank' && m !== 'search') { this.slotYOff = this.tacY; if (this.tacY !== 0) this.slotFollow = 1; } // den taktiska platsen gäller tills bossen väljer en ny (även efter återhämtning och väjning)
+    if (m === 'flank') this.flankCool = TUNING.boss1FlankCool;
   }
-  private enterInline(): void { this.enter('reposition'); this.inline = true; this.slotDist = 11 + 7 * this.rand(); this.slotFollow = 1; this.slotYOff = (this.rand() - 0.5) * 0.8; }
+  /**
+   * Taktiskt val av attackplats: sida (framför/bakom din nos) och nivå (jämsides/ovanför/under), utifrån vad du gör (siktar du på den? står du still? flyger du framåt?),
+   * var det finns höjdutrymme, och vad den gjorde senast. Allt på bossens fördröjda bild av dig (aldrig din verkliga position eller dina knappar, osynlig = fryst bild).
+   * leave = den har legat för länge i din skottlinje: jämsides-framför utesluts.
+   */
+  private pickSlot(obs: Observation, leave: boolean): void {
+    this.tacT = 0;
+    if (TUNING.boss1Tactics <= 0) { this.tacSide = 1; this.tacY = 0; return; }
+    const vf = this.bVt * RADIUS * this.bFace, fwd = clamp(vf / 8, 0, 1), roomUp = obs.yHi - EVADE_ROOM - (this.bY + 5), roomDn = this.bY - 5 - (obs.yLo + EVADE_ROOM); // höjdplatserna lämnar utrymme att väja åt båda hållen
+    const sideSc = [0.5 + 0.25 * fwd - 0.35 * this.aim, 0.25 + 0.45 * this.aim + 0.25 * this.still + 0.15 * (vf > 6 ? 1 : 0)];
+    const lvlSc = [0.2, roomUp < 0 ? -9 : 0.28 + 0.3 * this.aim + 0.2 * clamp(roomUp / 5, 0, 1), roomDn < 0 ? -9 : 0.25 + 0.3 * this.aim + 0.2 * clamp(roomDn / 5, 0, 1)];
+    let best = 0, bs = -1e9;
+    for (let c = 0; c < 6; c++) {
+      const side = c < 3 ? 0 : 1, lvl = c % 3;
+      let s = sideSc[side] + lvlSc[lvl] + 0.4 * this.rand();
+      if (c === this.tacHist[0]) s -= 0.6; else if (c === this.tacHist[1]) s -= 0.25;
+      if (leave && c === 0) s -= 0.8;
+      if (s > bs) { bs = s; best = c; }
+    }
+    this.tacHist.unshift(best); if (this.tacHist.length > 2) this.tacHist.pop();
+    const lvl = best % 3; this.tacSide = best < 3 ? 1 : -1; this.tacY = lvl === 0 ? 0 : (lvl === 1 ? 1 : -1) * (5 + 2 * this.rand());
+    this.lastSlot = best; this.tacMoves++;
+  }
+  private enterInline(): void { this.tacSide = 1; this.tacY = 0; this.enter('reposition'); this.inline = true; this.slotDist = 11 + 7 * this.rand(); this.slotFollow = 1; this.slotYOff = (this.rand() - 0.5) * 0.8; }
 
   private decide(b: Boss, obs: Observation): void {
     const m = this.mode;
@@ -376,28 +420,34 @@ export class Boss1Brain {
     if (!this.bVisible) { if (m !== 'search') this.enter('search'); return; }
     if (m === 'search') { this.enterInline(); return; } // skeppet syntes igen (efter reaktionstiden): in i skottlinjen
     if (this.tryOpportunistic(b)) return; // du flög själv in under bossen: snabbt motanfall (före lägenas minimitider: det är en reaktion)
-    if (this.modeT < MIN_DUR[m]) return;
+    if (this.plasmaCool > 0.6 && this.tryBurst(b, obs, Math.hypot(angleDiff(b.theta, this.bTheta) * RADIUS, b.y - this.bY))) return; // Plasma Burst fyller luckorna medan Plasma Beam vilar (den byter inget läge, så lägenas minimitider gäller inte)
+    const mm = TUNING.boss1ModeMin;
+    if (this.modeT < MIN_DUR[m] * mm) return;
     if (m === 'reposition' && this.inline && this.outT > 0 && this.modeT < 4) return; // ompositioneringen in i skottlinjen avbryts inte förrän den är framme
-    if (this.outT > OUT_OF_LINE_MAX && !(m === 'reposition' && this.inline)) { this.enterInline(); return; }
-    if (m === 'flank' && this.modeT >= MIN_DUR.flank) { this.enterInline(); return; }
+    const tac = TUNING.boss1Tactics > 0;
+    if (this.outT > (tac ? TUNING.boss1OutMax : OUT_OF_LINE_MAX) && !(m === 'reposition' && this.inline)) { this.enterInline(); return; } // lång tid utanför: tillbaka så att du kan skjuta (det är inte standard längre)
+    if (m === 'flank' && this.modeT >= MIN_DUR.flank * mm) { if (tac) { this.pickSlot(obs, false); this.enter('reposition'); } else this.enterInline(); return; }
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, d = Math.hypot(relX, relY);
-    if (this.tryAmbush(b, relX, d)) return; // egen slumpström: de övriga besluten är oförändrade
-    if (this.tryTractor(b, obs, d)) return; // också egen slumpström
-    if (this.tryPlasma(b, obs, d)) return; // Plasma Beam: egen slumpström
+    if (!b.burst && this.tryAmbush(b, relX, d)) return; // egen slumpström: de övriga besluten är oförändrade (ingen av dem startar under en Plasma Burst)
+    if (!b.burst && this.tryTractor(b, obs, d)) return; // också egen slumpström
+    if (!b.burst && this.tryPlasma(b, obs, d)) return; // Plasma Beam: egen slumpström
+    if (this.tryBurst(b, obs, d)) return; // Plasma Burst: egen slumpström, efter Plasma Beam (huvudvapnet får alltid första chansen)
+    if (tac && this.inT > TUNING.boss1LineMax && (m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'retreat')) { this.pickSlot(obs, true); this.inT = -1; this.enter('reposition'); return; } // för länge i din skottlinje: ny attackplats
     const aggro = TUNING.boss1Aggro; // bana 1:s skottring är borttagen: inga ringtimer-villkor i attackvalet
     const noise = (): number => this.rand() * 0.3;
-    let best = 'hover' as Boss1Mode, bs = 0.45 + (this.inFireLine(b, obs) ? 0.25 : 0) + noise() - (m === 'hover' ? 0.15 : 0);
+    let best = 'hover' as Boss1Mode, bs = (tac ? 0.35 : 0.45) + (!tac && this.inFireLine(b, obs) ? 0.25 : 0) + noise() - (m === 'hover' ? (tac ? 0.3 : 0.15) : 0);
     const consider = (mm: Boss1Mode, s: number): void => { const v = s + noise() - (m === mm ? 0.3 : 0); if (v > bs) { bs = v; best = mm; } };
     consider('pursue', 0.2 + 0.6 * clamp((d - 14) / 10, 0, 1) + 0.3 * this.flee);
-    consider('reposition', 0.25 + 0.2 * this.still + 0.2 * this.aim);
+    consider('reposition', (tac ? 0.4 : 0.25) + 0.2 * this.still + 0.2 * this.aim);
     consider('retreat', 0.05 + 0.9 * clamp((8 - d) / 4, 0, 1) + 0.2 * this.aim * (d < 14 ? 1 : 0));
-    if (this.flankCool <= 0 && d < 20 && this.still > 0.5) consider('flank', 0.55 * aggro);
-    if (this.dashCool <= 0 && !(d > 24 && this.flee > 0.3) && this.dashPathClear(b, obs)) consider('dash', (0.1 + 0.6 * clamp((d - 20) / 8, 0, 1) + 0.4 * this.flee) * aggro);
+    if (this.flankCool <= 0 && d < (tac ? 24 : 20) && (this.still > 0.5 || tac)) consider('flank', (tac ? 0.65 : 0.55) * aggro);
+    if (!b.burst && this.dashCool <= 0 && !(d > 24 && this.flee > 0.3) && this.dashPathClear(b, obs)) consider('dash', ((tac ? 0.35 : 0.1) + 0.6 * clamp((d - 20) / 8, 0, 1) + 0.4 * this.flee) * aggro);
     if (best === 'dash') {
       const want = angleDiff(this.bTheta + (this.bFace * 12) / RADIUS, b.theta) * RADIUS;
       this.dashDir = d < 7 ? (relX >= 0 ? 1 : -1) : want >= 0 ? 1 : -1;
       if (!this.dashClear(b, obs, this.dashDir)) { this.enter('hover'); return; }
     }
+    if (tac && (best === 'hover' || best === 'pursue' || best === 'reposition' || best === 'retreat') && (this.tacT > TAC_REPICK || (this.aim > 0.5 && this.tacSide === 1 && this.tacY === 0 && this.tacT > 0.8))) this.pickSlot(obs, false); // taktiskt byte av plats: tillräckligt länge på den förra, eller du siktar på den framifrån
     this.enter(best);
   }
 
@@ -431,10 +481,11 @@ export class Boss1Brain {
     this.nX = clamp(this.nX, -5 * sc * amp, 5 * sc * amp); this.nY = clamp(this.nY, -2 * sc, 2 * sc);
     // önskat läge relativt skeppets bild: framför dess nos (+) eller bakom (-)
     // långt bort stannar den på sin nuvarande sida (den jagar efter, i stället för att försöka köra om skeppet)
-    const far = Math.hypot(relX, relY) > 20 && this.mode !== 'flank' && this.mode !== 'retreat', side = far ? (relX * this.bFace >= 0 ? 1 : -1) : 1;
+    const far = Math.hypot(relX, relY) > 20 && this.mode !== 'flank' && this.mode !== 'retreat', side = far ? (relX * this.bFace >= 0 ? 1 : -1) : this.tacSide;
     let tRel = this.bFace * side * Math.abs(this.slotDist) + this.nX + clamp(this.bVt * R * 0.3, -5, 5);
     if (this.slotDist < 0 && !far) tRel = this.bFace * this.slotDist + this.nX + clamp(this.bVt * R * 0.3, -5, 5); // flankering: bakom
-    let tY = clamp(BOSS_BASE_Y + (this.bY - BOSS_BASE_Y) * this.slotFollow + this.slotYOff + this.nY, obs.yLo, obs.yHi);
+    const em = this.tacY !== 0 && this.mode !== 'flank' ? EVADE_ROOM : 0;
+    let tY = clamp(BOSS_BASE_Y + (this.bY - BOSS_BASE_Y) * this.slotFollow + this.slotYOff + this.nY, obs.yLo + em, obs.yHi - em);
     const boxX = obs.rx + 2.6 + Math.abs(this.bVt * R) * 0.3, boxY = obs.ry + 2.2;
     if (this.mode === 'flank') { // 1 s förvarning: först i höjdled åt sidan (lamporna visar det), sedan runt skeppet
       const off = this.flankSide * (boxY + 0.8);
@@ -462,6 +513,7 @@ export class Boss1Brain {
     let vmaxX = cruise, vmaxY = cruise * 0.67, ax = a, dx = brk, ay = a, dy = brk;
     // långt bort: den hinner ikapp (annars lämnar den bild när du flyger iväg fortare än kryssfarten)
     if (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'search') vmaxX += Math.max(0, TUNING.boss1Dash - cruise) * clamp((Math.hypot(relX, relY) - 18) / 14, 0, 1); // upp till rycktoppfarten (21) på 32 enheters avstånd
+    if (this.guardT > 0 && (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'retreat' || this.mode === 'search')) { vmaxX = Math.min(vmaxX, cruise * 0.3); vmaxY = Math.min(vmaxY, cruise * 0.2); }
     switch (this.mode) {
       case 'recover': {
         vmaxX = cruise * 0.3; vmaxY = cruise * 0.2;
@@ -520,13 +572,109 @@ export class Boss1Brain {
     this.integrate(b, obs, dt);
   }
 
+  // ---------- Plasma Burst (boss1burst.ts) ----------
+  private brand(): number { let x = this.bseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.bseed = x || 1; return x / 4294967296; }
+  private readonly uShip: ShipBelief = { theta: 0, y: 0, vt: 0, vy: 0, at: 0, ay: 0 };
+  private readonly uAim: Aim = { vx: 0, vy: 0, t: 0, dx: 0, dy: 0, dist: 0 };
+  /** Bossens bild av dig med observerad fart och acceleration (fördröjd, fryst när du är osynlig). Aldrig din verkliga position. */
+  private burstBelief(): void {
+    const j = clamp((TUNING.boss1React - this.sa) * SAMPLE_HZ, 1, BUF - 6), j0 = Math.floor(j), K = 4;
+    const n = (this.head - j0 + BUF * 2) % BUF, p = (n - K + BUF * 2) % BUF, dtK = K / SAMPLE_HZ, s = this.uShip;
+    s.theta = this.bTheta; s.y = this.bY; s.vt = this.bVt; s.vy = this.bVy; s.at = (this.sVt[n] - this.sVt[p]) / dtK; s.ay = (this.sVy[n] - this.sVy[p]) / dtK;
+  }
+  /** Skott med farten speed från energikällan under tefatet mot din förväntade plats (resultat i uAim). false = skottet hinner inte ikapp. */
+  private burstIntercept(b: Boss, obs: Observation, speed: number): boolean {
+    this.burstBelief();
+    return interceptShot(b.theta, b.y + bossShape().eyeDy, this.uShip, TUNING.boss1React + 0.5 / SAMPLE_HZ, speed, TUNING.shipSpeedAngular / RADIUS, TUNING.shipSpeedVertical, obs.yLo - obs.ry, obs.yHi + obs.ry, this.uAim);
+  }
+  private burstClear(): number { return (BURST_R + TUNING.shipHit) * TUNING.modelScale; }
+  /** Går mönstret att skjuta just nu (skotten når din förväntade plats, och öppningarna är verkliga)? */
+  private burstAvailable(b: Boss, obs: Observation, pat: number): boolean {
+    if (!this.burstIntercept(b, obs, BURST_V[pat] * TUNING.boss1BurstSpeed)) return false;
+    if (pat === BP_FAN) return fanLayout(this.uAim.dist).n > 0;
+    if (pat === BP_CURTAIN) return this.uAim.dist >= 12 && curtainLines(b.y + bossShape().eyeDy + this.uAim.dy, obs.yLo - obs.ry, obs.yHi + obs.ry, this.burstClear()) !== null;
+    return true;
+  }
+  /** Väljer Plasma Burst och mönster efter hur du beter dig: stilla/nära = solfjäder, jämn fart = salva, flyr/håller avstånd/flyger högt = gardin. Plasma Beam får alltid första chansen i attackvalet. */
+  private tryBurst(b: Boss, obs: Observation, d: number): boolean {
+    const m = this.mode, forced = this.forceBurst;
+    if (TUNING.boss1Burst <= 0 || (this.burstCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0 || b.ambush || b.tractor || b.plasma || b.burst) return false;
+    if (!(m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'flank' || m === 'retreat')) return false;
+    if (!forced && (d < BURST_PICK_MIN_D || d > TUNING.boss1BurstRange)) return false;
+    if (!forced && this.plasmaCool > 0 && this.plasmaCool < 0.6) return false; // Plasma Beam är nästan redo: den väntar inte på en Burst
+    const sp = Math.abs(this.bVt * RADIUS), high = clamp((this.bY - 9) / 5, 0, 1);
+    if (!forced && this.brand() >= clamp((0.3 + 0.12 * this.flee + 0.06 * (d > 16 ? 1 : 0) + 0.06 * high) * TUNING.boss1BurstChance, 0, 0.9)) return false;
+    let best = -1, bs = -1e9;
+    for (let pat = 0; pat < 3; pat++) {
+      if (this.forcePattern >= 0 && pat !== this.forcePattern) continue;
+      if (!this.burstAvailable(b, obs, pat)) continue;
+      const moving = clamp((sp - 2) / 8, 0, 1); // jämn fart = salva; stilla och nära = solfjäder; högt, på avstånd eller på flykt = gardin
+      const base = pat === BP_SALVO ? 0.3 + 0.45 * moving + (d > 12 ? 0.1 : 0) : pat === BP_FAN ? 0.3 + 0.45 * this.still * (1 - 0.5 * high) + (d < 14 ? 0.25 : 0) : 0.3 + 0.6 * high + 0.9 * this.flee + (d > 16 ? 0.25 : 0) + 0.15 * clamp(Math.abs(this.bVy) / 6, 0, 1);
+      const v = base + this.brand() * 0.35 - (pat === this.uLast1 ? (pat === this.uLast2 ? 0.45 : 0.2) : 0);
+      if (v > bs) { bs = v; best = pat; }
+    }
+    if (best < 0) return false;
+    this.forceBurst = false; this.uLast2 = this.uLast1; this.uLast1 = best;
+    b.burst = true; b.burstPhase = BU_WARN; b.burstT = 0; b.burstPattern = best; b.burstCharge = 0; b.burstFlash = 0; this.uT = 0; this.uK = 0;
+    return true;
+  }
+  private burstEnd(b: Boss, cool: number): void {
+    b.burst = false; b.burstPhase = BU_OFF; b.burstT = 0; b.burstCharge = 0; b.burstFlash = 0; this.burstCool = cool;
+  }
+  private burstPush(b: Boss, vx: number, vy: number, y: number, tint: number): void {
+    if (b.burstN >= 8) return;
+    const o = b.burstN * 5; b.burstOut[o] = b.theta; b.burstOut[o + 1] = y; b.burstOut[o + 2] = vx; b.burstOut[o + 3] = vy; b.burstOut[o + 4] = tint; b.burstN++;
+  }
+  /** Överlägget: förvarning (bossen rör sig som vanligt), avfyrning (varje skott räknas ut när det skjuts, på bossens då bild av dig), kort återhämtning. Andra attacker tar över: de avbryter oavfyrade skott. */
+  private burstStep(b: Boss, obs: Observation, dt: number): void {
+    b.burstN = 0; b.burstFlash = Math.max(0, b.burstFlash - dt * 5);
+    if (!b.burst) return;
+    const cool = TUNING.boss1BurstCool * (b.rage ? BURST_COOL_RAGE : 1);
+    if (b.ambush || b.tractor || b.plasma) { this.burstEnd(b, BURST_COOL_ABORT); return; }
+    this.uT += dt; b.burstT = this.uT;
+    const ph = b.burstPhase, pat = b.burstPattern, y0 = b.y + bossShape().eyeDy;
+    if (ph === BU_WARN) {
+      if (!this.bVisible) { this.burstEnd(b, BURST_COOL_ABORT); return; } // du försvann (Phantom): inga nya skott riktas
+      b.burstCharge = clamp(this.uT / TUNING.boss1BurstWarn, 0, 1);
+      if (this.uT >= TUNING.boss1BurstWarn) { b.burstPhase = BU_FIRE; this.uT = 0; b.burstT = 0; this.uK = 0; }
+    } else if (ph === BU_FIRE) {
+      b.burstCharge = 1;
+      if (!this.bVisible) { b.burstPhase = BU_RECOVER; this.uT = 0; b.burstT = 0; this.burstCool = BURST_COOL_ABORT; return; } // osynlig: resten av salvan uteblir, avfyrade skott fortsätter
+      if (pat === BP_SALVO) {
+        while (this.uK < SALVO_N && this.uT >= this.uK * BURST_SALVO_GAP) { // varje skott med egen framförhållning på färsk bild
+          if (this.burstIntercept(b, obs, BURST_V[BP_SALVO] * TUNING.boss1BurstSpeed)) { this.burstPush(b, this.uAim.vx, this.uAim.vy, y0, 0); b.burstFlash = 1; }
+          this.uK++;
+        }
+        if (this.uK >= SALVO_N) { b.burstPhase = BU_RECOVER; this.uT = 0; b.burstT = 0; }
+      } else {
+        let done = false;
+        if (this.burstIntercept(b, obs, BURST_V[pat] * TUNING.boss1BurstSpeed)) {
+          const A = this.uAim, v = BURST_V[pat] * TUNING.boss1BurstSpeed;
+          if (pat === BP_FAN) {
+            const L = fanLayout(A.dist), a0 = Math.atan2(A.dy, A.dx);
+            if (L.n > 0) { for (const k of fanOffsets(L.n)) this.burstPush(b, v * Math.cos(a0 + k * L.step), v * Math.sin(a0 + k * L.step), y0, 1); done = true; }
+          } else {
+            const cl = curtainLines(y0 + A.dy, obs.yLo - obs.ry, obs.yHi + obs.ry, this.burstClear());
+            if (cl) { for (const yl of cl.ys) { const dy = yl - y0, n = Math.hypot(A.dx, dy) || 1; this.burstPush(b, (v * A.dx) / n, (v * dy) / n, y0, 1); } done = true; }
+          }
+          if (done) b.burstFlash = 1;
+        }
+        if (done) { b.burstPhase = BU_RECOVER; this.uT = 0; b.burstT = 0; }
+        else { b.burstPattern = BP_SALVO; this.uT = 0; b.burstT = 0; this.uK = 0; } // bossen har rört sig så att mönstret inte längre går att lägga (för nära eller utan öppning): salvan, där varje skott räknas ut för sig, tar över
+      }
+    } else { // återhämtning: bossen är sårbar och rör sig som vanligt
+      b.burstCharge = clamp(1 - this.uT / BURST_RECOVER, 0, 1);
+      if (this.uT >= BURST_RECOVER) this.burstEnd(b, cool);
+    }
+  }
+
   // ---------- Plasma Beam (boss1plasma.ts) ----------
   private plrand(): number { let x = this.plseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.plseed = x || 1; return x / 4294967296; }
   /** Väljer Plasma Beam: bara när bossen är lugn och ser dig på lagom avstånd (inte rakt under, det är Tractor Beams), efter vilan. Oftare när du är långt bort eller flyger. */
   private tryPlasma(b: Boss, obs: Observation, d: number): boolean {
     const m = this.mode, relX = angleDiff(b.theta, this.bTheta) * RADIUS;
     const forced = this.forcePlasma;
-    if (TUNING.boss1Plasma <= 0 || (this.plasmaCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0 || b.ambush || b.tractor || b.plasma) return false;
+    if (TUNING.boss1Plasma <= 0 || (this.plasmaCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0 || b.ambush || b.tractor || b.plasma || b.burst) return false;
     if (!(m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'flank' || m === 'retreat')) return false;
     if (!forced && (Math.abs(relX) < PLASMA_MIN_D || d > PLASMA_MAX_D)) return false;
     if (!forced && this.bVt * RADIUS * relX < 0 && Math.abs(this.bVt * RADIUS) >= TRACTOR_PRED_V_MIN && Math.abs(relX) < 16 && TUNING.boss1Tractor > 0 && this.oppArmed) return false; // du flyger fort mot platsen under tefatet: Tractor Beams förutsägande motanfall får den passagen (Plasma Beam tar den inte)

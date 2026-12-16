@@ -118,7 +118,7 @@ const hooks: Hooks = {
     const sep = renderer.gunSepDir(s.y, (tips[0]?.up ?? 0) - (tips[1]?.up ?? 0), (tips[0]?.out ?? 0) - (tips[1]?.out ?? 0));
     particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep);
   },
-  enemyShot(kind) { playEnemyShot(kind); },
+  enemyShot(kind) { if (kind !== 'burst') playEnemyShot(kind); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },
   burst(s) {
     rumble(0.4, 0.8, 300, TUNING.rumble);

@@ -14,7 +14,7 @@ const bot = (g: Game, kind: 'still' | 'strafe' | 'spam', t: number): Input => {
   if (kind === 'strafe') return { moveX: Math.floor(t / 1.6) % 2 === 0 ? 1 : -1, moveY: Math.sin(t * 0.9), fire: false, fireDir: 0 } as Input;
   return { moveX: toBoss * (Math.abs(angleDiff(g.boss.theta, g.ship.theta)) * R > 14 ? 1 : 0), moveY: Math.max(-1, Math.min(1, (g.boss.y - g.ship.y) * 0.8)), fire: true, fireDir: toBoss as 1 | -1 } as Input;
 };
-const mk = (seed: number): Game => { resetTuning(); const g = new Game(0, true); applyProductionConfig(g); g.bossSeed = seed; TUNING.boss1Tractor = 0; TUNING.boss1Plasma = 0; TUNING.boss1Ambush = 0; g.startBoss(h); g.boss.enter = 0; return g; };
+const mk = (seed: number): Game => { resetTuning(); const g = new Game(0, true); applyProductionConfig(g); g.bossSeed = seed; TUNING.boss1Tractor = 0; TUNING.boss1Plasma = 0; TUNING.boss1Burst = 0; TUNING.boss1Ambush = 0; g.startBoss(h); g.boss.enter = 0; return g; };
 
 describe('rättning: ryck och återhämtning', () => {
   it('rycket slutar på kryssfart och återhämtningens fartgräns gäller efter den naturliga inbromsningen (utan boost)', () => {
@@ -79,7 +79,7 @@ describe('rättning: undanmanövrar håller vektorgränsen och säkerhetskraven'
   it('den vertikala reservmanövern: finns ingen säker väg (skeppets ruta i vägen) avstår bossen i stället för att väja', () => {
     let abstained = 0, evades = 0, minInside = 1e9;
     for (let seed = 1; seed <= 24; seed++) {
-      resetTuning(); TUNING.boss1Evade = 1; TUNING.boss1Tractor = 0; TUNING.boss1Plasma = 0;
+      resetTuning(); TUNING.boss1Evade = 1; TUNING.boss1Tractor = 0; TUNING.boss1Plasma = 0; TUNING.boss1Burst = 0;
       const br = new Boss1Brain(seed), b = new Boss(); b.active = true; b.ringTimer = 99; b.theta = 0.3; b.y = 13.95;
       const o: Observation = { theta: 0.3 - 1 / R, y: 10, velTheta: 0, velY: 0, facing: 1, alive: true, visible: true, yLo: 5.8, yHi: 15.5, rx: 4, ry: 1.6 }; // skeppet rakt under bossen, på rutans kant
       br.aimAware = false;
