@@ -35,6 +35,10 @@ export class Boss {
   tractor = false; tractorPhase = 0; tractorT = 0; tractorPull = 0; tractorCharge = 0;
   /** Den opportunistiska varianten (du flög in under bossen): starkare dragkraft. */
   tractorStrong = false;
+  /** Bana 1:s Plasma Beam (boss1plasma.ts): pågår (inga samtidiga attacker), fas (PL_*), sekunder i fasen, skjutriktning (±1) och lutning (höjd per enhet längs ytan), uppladdning och strålens styrka 0..1 (bara utseendet). */
+  plasma = false; plasmaPhase = 0; plasmaT = 0; plasmaDir: 1 | -1 = 1; plasmaSlope = 0; plasmaCharge = 0; plasmaBeam = 0;
+  /** Strålens utgångspunkt (låst när riktningen låses): vinkel och höjd för energikällan under tefatet. */
+  plasmaTheta = 0; plasmaY0 = 0;
   /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
   trackY = 0;
   /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */

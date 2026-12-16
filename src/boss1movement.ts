@@ -8,13 +8,14 @@
 // - Reaktionstid, observation och beslut går i riktig tid (dt / timeScale); fysiken i spelets tid, så slow motion fungerar.
 // - Ingen minnesallokering i step(): alla buffertar skapas en gång.
 // Förberett för traktorstrålen: läget 'lock' (hjärnan väntar på kommando), stationAbove() och canStartAttack().
-import { BOSS_BASE_Y, type Boss } from './boss';
+import { BOSS_BASE_Y, bossShape, type Boss } from './boss';
 import { RADIUS, angleDiff, wrapAngle } from './world';
 import { TUNING } from './tuning';
+import { PL_AIM, PL_LOCK, PL_FIRE, PL_FADE, PL_RECOVER, PL_OFF, PLASMA_CHARGE, PLASMA_LOCK_AT, PLASMA_FIRE, PLASMA_FADE, PLASMA_RECOVER, PLASMA_MIN_D, PLASMA_MAX_D, PLASMA_FIRST, PLASMA_COOL_ABORT, PLASMA_COOL_RAGE, PLASMA_BRAKE_MAX, plasmaCharge, plasmaBeamLevel, predictShip, plasmaAimAt } from './boss1plasma';
 import { TRACTOR_OPP_OUT, TRACTOR_OPP_FADE, TRACTOR_PRED_V_MIN, TRACTOR_PRED_X, TRACTOR_PRED_ABORT, TRACTOR_PRED_MARGIN, TRACTOR_OPP_WARN, TRACTOR_OPP_RAMP, TRACTOR_OPP_H_MIN, TRACTOR_OPP_H_MAX, TRACTOR_OPP_X, TRACTOR_OPP_SUSTAIN, TRACTOR_OPP_CHASE_V, TRACTOR_OPP_LEAD_MAX, TRACTOR_OPP_ABORT_X, TRACTOR_OPP_WAIT_MAX, TR_OFF, TR_POS, TR_CHARGE, TR_BEAM, TR_FADE, TR_RECOVER, TRACTOR_H0, TRACTOR_WARN, TRACTOR_BEAM, TRACTOR_RAMP_IN, TRACTOR_FADE, TRACTOR_RECOVER, TRACTOR_POS_MAX, TRACTOR_LEAD_T, TRACTOR_LEAD_MAX, TRACTOR_ABORT_X, TRACTOR_LOST_T, TRACTOR_REACH, TRACTOR_WAIT_MAX, TRACTOR_BRAKE_MAX, TRACTOR_FIRST, TRACTOR_YIELD, TRACTOR_COOL_RAGE, TRACTOR_LEN, coneHalf, tractorMaxShipY, tractorCharge } from './boss1tractor';
 import { AmbushSlot, AMBUSH_CHARGE, AMBUSH_SURGE, AMBUSH_RECOVER, AMBUSH_BRAKE, AMBUSH_SLOT, AMBUSH_CLOSING_GAIN, AMBUSH_EXTRA_MAX, AMBUSH_FIRST, AMBUSH_COOL_RAGE, CLOAK_COAST, PH_OFF, PH_CHARGE, PH_SURGE, PH_CRUISE, PH_BRAKE, PH_RECOVER, distAlong, brakePos } from './boss1ambush';
 
-export type Boss1Mode = 'hover' | 'pursue' | 'reposition' | 'flank' | 'retreat' | 'dash' | 'evade' | 'recover' | 'search' | 'lock' | 'ambush' | 'tractor';
+export type Boss1Mode = 'hover' | 'pursue' | 'reposition' | 'flank' | 'retreat' | 'dash' | 'evade' | 'recover' | 'search' | 'lock' | 'ambush' | 'tractor' | 'plasma';
 
 /** Det bossen får veta om spelet. Inget om knapptryckningar. visible = false medan Phantom är osynlig. */
 export interface Observation {
@@ -47,7 +48,7 @@ export const DASH_TELL = 0.09;
 /** Utseendet: fjädrar (egenfrekvens rad/s, dämpning) för bank, pitch och yaw; svävning (enheter, period s); rotationsökning vid snabba manövrar. */
 export const BANK_W = 7.5, BANK_Z = 0.7, PITCH_W = 6.5, PITCH_Z = 0.7, YAW_W = 5, YAW_Z = 0.8;
 export const BOB_AMP = 0.15, BOB_PERIOD = 3.6, SPIN_BOOST = 2.0;
-const MIN_DUR: Record<Boss1Mode, number> = { hover: 1.2, pursue: 1.0, reposition: 1.2, flank: 2.8, retreat: 1.2, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0, ambush: 0, tractor: 0 };
+const MIN_DUR: Record<Boss1Mode, number> = { hover: 1.2, pursue: 1.0, reposition: 1.2, flank: 2.8, retreat: 1.2, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0, ambush: 0, tractor: 0, plasma: 0 };
 
 export class Boss1Brain {
   mode: Boss1Mode = 'hover';
@@ -92,6 +93,10 @@ export class Boss1Brain {
   /** Test och felsökning: startar Tractor Beam vid nästa beslut (ignorerar vilan och slumpen, men inte kraven på höjdutrymme och ett lugnt läge). */ forceTractor = false;
   /** Hur länge (s, riktig tid) Hyperspeed Ambush varit redo att väljas utan att ha startat: Tractor Beam väntar på den, högst TRACTOR_YIELD s, så att ingen av dem trängs undan. */ ambushReadyT = 0;
   tractorCool = TRACTOR_FIRST; tractors = 0; private trseed = 1; private tT = 0; private tY0 = 0; private tOut = 0; private tOpp = false; private oppT = 0; oppArmed = true; private tPred = false; private tLost = 0; private tWait = 0; private tBraking = false; private tBrakeT = 0;
+  /** Plasma Beam (boss1plasma.ts): vila till nästa (s, riktig tid), egen slumpström och fasens tid. */
+  /** Test och felsökning: startar Plasma Beam vid nästa beslut (ignorerar vilan och slumpen, men inte kraven på läge och synlighet). */
+  forcePlasma = false;
+  plasmaCool = PLASMA_FIRST; private plseed = 1; private pT = 0; private pRelX0 = 0; private pRelY0 = 0; private pTgtTheta = 0; private pTgtY = 0; private pWait = 0;
   private tgX = 0; private tgY = 0; private tvx = 0; private tvy = 0;
   private locked = false;
   private lastLife = new Float32Array(0); private lastTh = new Float64Array(0); private wasAlive = new Uint8Array(0);
@@ -102,7 +107,7 @@ export class Boss1Brain {
 
   /** Börjar om (ny boss, ny bana, omstart). Samma frö ger exakt samma beteende. */
   reset(seed: number): void {
-    this.resetAmbush(seed); this.resetTractor(seed); this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
+    this.resetAmbush(seed); this.resetTractor(seed); this.plseed = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.plasmaCool = PLASMA_FIRST; this.pT = 0; this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
     this.mode = 'hover'; this.modeT = 0; this.outT = 0; this.t = 0; this.evadeRest = 0; this.dashCool = 3; this.flankCool = 9;
     this.still = 0; this.flee = 0; this.aim = 0; this.evades = 0; this.dashes = 0; this.judgedCount = 0; this.aimEvades = 0; this.aimT = 0; this.aimGap = 0; this.aimJudged = false;
     this.sa = 0; this.da = 0; this.primed = false; this.head = 0; this.bVisible = true;
@@ -158,7 +163,7 @@ export class Boss1Brain {
     const period = 1 / SAMPLE_HZ;
     while (this.sa >= period) { this.sa -= period; this.sample(obs); this.profile(b, obs); this.scan(b, obs, bullets); }
     this.readBelief(); // bilden glider mjukt mellan två titt-tillfällen (ingen trappa)
-    this.tractorCool = Math.max(0, this.tractorCool - rdt);
+    this.tractorCool = Math.max(0, this.tractorCool - rdt); this.plasmaCool = Math.max(0, this.plasmaCool - rdt);
     this.updateOpp(b, obs, rdt);
     this.tryPredictive(b, obs); // snabb passage under tefatet: tajmar strålen mot var du kommer att vara
     this.ambushReadyT = this.ambushCool <= 0 && TUNING.boss1Ambush > 0 ? this.ambushReadyT + rdt : 0;
@@ -170,6 +175,7 @@ export class Boss1Brain {
     this.outT = inLine || !this.bVisible ? 0 : Math.min(10, this.outT + rdt);
     b.mode = this.mode; b.tell = 0;
     this.move(b, obs, dt);
+    if (b.plasma) { b.plasmaTheta = b.theta; b.plasmaY0 = b.y + bossShape().eyeDy; } // utgångspunkten följer tefatet efter denna tick:s rörelse
   }
 
   private allocBullets(n: number): void { this.lastLife = new Float32Array(n); this.lastTh = new Float64Array(n); this.wasAlive = new Uint8Array(n); this.judged = new Uint8Array(n); this.reactAt = new Float64Array(n).fill(-1); }
@@ -246,7 +252,7 @@ export class Boss1Brain {
   }
 
   private canEvade(): boolean {
-    if (this.evadeRest > 0 || this.locked || this.mode === 'recover' || this.mode === 'evade' || this.mode === 'dash' || this.mode === 'lock' || this.mode === 'ambush' || this.mode === 'tractor') return false;
+    if (this.evadeRest > 0 || this.locked || this.mode === 'recover' || this.mode === 'evade' || this.mode === 'dash' || this.mode === 'lock' || this.mode === 'ambush' || this.mode === 'tractor' || this.mode === 'plasma') return false;
     return true;
   }
 
@@ -366,7 +372,7 @@ export class Boss1Brain {
 
   private decide(b: Boss, obs: Observation): void {
     const m = this.mode;
-    if (this.locked || m === 'dash' || m === 'evade' || m === 'recover' || m === 'lock' || m === 'ambush' || m === 'tractor') return;
+    if (this.locked || m === 'dash' || m === 'evade' || m === 'recover' || m === 'lock' || m === 'ambush' || m === 'tractor' || m === 'plasma') return;
     if (!this.bVisible) { if (m !== 'search') this.enter('search'); return; }
     if (m === 'search') { this.enterInline(); return; } // skeppet syntes igen (efter reaktionstiden): in i skottlinjen
     if (this.tryOpportunistic(b)) return; // du flög själv in under bossen: snabbt motanfall (före lägenas minimitider: det är en reaktion)
@@ -377,6 +383,7 @@ export class Boss1Brain {
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, d = Math.hypot(relX, relY);
     if (this.tryAmbush(b, relX, d)) return; // egen slumpström: de övriga besluten är oförändrade
     if (this.tryTractor(b, obs, d)) return; // också egen slumpström
+    if (this.tryPlasma(b, obs, d)) return; // Plasma Beam: egen slumpström
     const aggro = TUNING.boss1Aggro; // bana 1:s skottring är borttagen: inga ringtimer-villkor i attackvalet
     const noise = (): number => this.rand() * 0.3;
     let best = 'hover' as Boss1Mode, bs = 0.45 + (this.inFireLine(b, obs) ? 0.25 : 0) + noise() - (m === 'hover' ? 0.15 : 0);
@@ -503,6 +510,7 @@ export class Boss1Brain {
         return;
       }
       case 'ambush': this.ambushStep(b, obs, dt); return;
+      case 'plasma': this.plasmaTargets(b, obs, dt); errX = this.tgX; errY = this.tgY; vmaxX = this.tvx; vmaxY = this.tvy; break;
       case 'tractor': this.tractorTargets(b, obs, dt, relX, relY); errX = this.tgX; errY = this.tgY; vmaxX = this.tvx; vmaxY = this.tvy; break; // följer den vanliga rörelsen (axisStep + integrate) med egna mål
       case 'lock': vmaxX = 0.01; vmaxY = 0.01; break;
       default: break;
@@ -511,6 +519,83 @@ export class Boss1Brain {
     this.axisStep(b.velY, this.accY, errY, vmaxY, ay, dy, dt); b.velY = this.rv; this.accY = this.ra;
     this.integrate(b, obs, dt);
   }
+
+  // ---------- Plasma Beam (boss1plasma.ts) ----------
+  private plrand(): number { let x = this.plseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.plseed = x || 1; return x / 4294967296; }
+  /** Väljer Plasma Beam: bara när bossen är lugn och ser dig på lagom avstånd (inte rakt under, det är Tractor Beams), efter vilan. Oftare när du är långt bort eller flyger. */
+  private tryPlasma(b: Boss, obs: Observation, d: number): boolean {
+    const m = this.mode, relX = angleDiff(b.theta, this.bTheta) * RADIUS;
+    const forced = this.forcePlasma;
+    if (TUNING.boss1Plasma <= 0 || (this.plasmaCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0 || b.ambush || b.tractor || b.plasma) return false;
+    if (!(m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'flank' || m === 'retreat')) return false;
+    if (!forced && (Math.abs(relX) < PLASMA_MIN_D || d > PLASMA_MAX_D)) return false;
+    if (!forced && this.bVt * RADIUS * relX < 0 && Math.abs(this.bVt * RADIUS) >= TRACTOR_PRED_V_MIN && Math.abs(relX) < 16 && TUNING.boss1Tractor > 0 && this.oppArmed) return false; // du flyger fort mot platsen under tefatet: Tractor Beams förutsägande motanfall får den passagen (Plasma Beam tar den inte)
+    if (!forced && this.plrand() >= clamp(0.7 + 0.1 * clamp((Math.abs(relX) - PLASMA_MIN_D) / 12, 0, 1) + 0.1 * (1 - this.still) + 0.1 * this.aim, 0.7, 0.95)) return false;
+    b.plasmaCharge = 0; b.plasmaBeam = 0; this.pT = 0;
+    if (!this.plasmaAim(b, obs, PL_AIM)) return false; // du är rakt under, eller strålen når inte dit du är på väg: inget att sikta på
+    this.pRelX0 = relX; this.pRelY0 = b.y - this.bY; this.pWait = 0;
+    this.forcePlasma = false; this.mode = 'plasma'; this.modeT = 0; this.tgtInit = false;
+    b.plasma = true; b.plasmaPhase = PL_AIM; b.plasmaT = 0;
+    return true;
+  }
+  /** Din förväntade plats när strålen tänds: bossens bild av dig (fördröjd, fryst när du är osynlig), din observerade fart OCH acceleration, framräknat över bildens ålder + återstående uppladdningstid + en kort marginal för inbromsningen. */
+  private plasmaPredict(obs: Observation): { theta: number; y: number } {
+    const R = RADIUS, j = clamp((TUNING.boss1React - this.sa) * SAMPLE_HZ, 1, BUF - 6), j0 = Math.floor(j), K = 4;
+    const n = (this.head - j0 + BUF * 2) % BUF, p = (n - K + BUF * 2) % BUF, dtK = K / SAMPLE_HZ; // accelerationen: fartändringen över de senaste fyra titt-tillfällena (ca 0,13 s)
+    const at = (this.sVt[n] - this.sVt[p]) / dtK, ay = (this.sVy[n] - this.sVy[p]) / dtK;
+    const lag = TUNING.boss1React + 0.5 / SAMPLE_HZ, remaining = Math.max(0, PLASMA_CHARGE - this.pT) + 0.15;
+    return predictShip(this.bTheta, this.bY, this.bVt, this.bVy, at, ay, lag, remaining, TUNING.shipSpeedAngular / R, TUNING.shipSpeedVertical, obs.yLo - obs.ry, obs.yHi + obs.ry);
+  }
+  /** Där strålens utgångspunkt kommer att vara när strålen tänds: bossens läge plus vad den hinner flyga innan och under inbromsningen. */
+  private plasmaOrigin(b: Boss, moveT: number): { theta: number; y0: number } {
+    const brk = TUNING.boss1Accel * 1.45, vt = b.velT, vy = b.velY;
+    return { theta: wrapAngle(b.theta + (vt * moveT + (vt * Math.abs(vt)) / (2 * brk)) / RADIUS), y0: b.y + vy * moveT + (vy * Math.abs(vy)) / (2 * brk) + bossShape().eyeDy };
+  }
+  /** Siktet. Före låsningen: förutsägelsen räknas om varje tick, riktning och lutning från den väntade utgångspunkten. Efter låsningen: målpunkten är fast och bara lutningen räknas om mot den (bossen bromsar). Returnerar false om strålen inte når punkten. */
+  private plasmaAim(b: Boss, obs: Observation, phase: number): boolean {
+    if (phase === PL_AIM) { const p = this.plasmaPredict(obs); this.pTgtTheta = p.theta; this.pTgtY = p.y; }
+    const o = this.plasmaOrigin(b, phase === PL_AIM ? Math.max(0, PLASMA_LOCK_AT - this.pT) : 0);
+    const g = plasmaAimAt(o.theta, o.y0, this.pTgtTheta, this.pTgtY, phase === PL_AIM ? undefined : b.plasmaDir);
+    b.plasmaDir = g.dir; b.plasmaSlope = g.slope;
+    return g.ok;
+  }
+  private plasmaEnd(b: Boss, cool: number): void {
+    b.plasma = false; b.plasmaPhase = PL_OFF; b.plasmaT = 0; b.plasmaCharge = 0; b.plasmaBeam = 0; this.plasmaCool = cool;
+    this.outT = 0; this.enter('hover');
+  }
+  private plasmaTargets(b: Boss, obs: Observation, dt: number): void {
+    const ph = b.plasmaPhase, calm = TUNING.boss1Speed, R = RADIUS;
+    const relX = angleDiff(b.theta, this.bTheta) * R, relY = b.y - this.bY;
+    this.tvx = 0.01; this.tvy = 0.01; this.tgX = 0; this.tgY = 0; // standard: står still
+    this.pT += dt; b.plasmaT = this.pT;
+    b.plasmaTheta = b.theta; b.plasmaY0 = b.y + bossShape().eyeDy; // strålen sitter alltid på energikällan under tefatet
+    const cool = TUNING.boss1PlasmaCool * (b.rage ? PLASMA_COOL_RAGE : 1);
+    if (ph === PL_AIM || ph === PL_LOCK) {
+      if (!this.bVisible) { this.plasmaAbort(b); return; } // du försvann (Phantom): uppladdningen avbryts
+      if (ph === PL_AIM) { // målsökning: bossen följer dig (behåller sitt avstånd till din bild) och siktar om varje tick
+        this.tvx = calm; this.tvy = calm * 0.67; this.tgX = this.pRelX0 - relX; this.tgY = this.pRelY0 - relY;
+        if (!this.plasmaAim(b, obs, PL_AIM)) { this.plasmaAbort(b); return; } // strålen når inte dit du är på väg: den skjuter inte i luften
+        if (this.pT >= PLASMA_LOCK_AT) { b.plasmaPhase = PL_LOCK; this.plasmaAim(b, obs, PL_LOCK); } // målpunkt och riktning låses här
+      } else {
+        this.plasmaAim(b, obs, PL_LOCK); // bromsar mot att stå still; lutningen räknas om mot den låsta målpunkten från den väntade utgångspunkten
+        if (this.pT >= PLASMA_CHARGE) { // eld först när bossen står (nästan) still, men högst PLASMA_BRAKE_MAX s senare
+          this.pWait += dt;
+          if ((Math.abs(b.velT) < 0.6 && Math.abs(b.velY) < 0.6) || this.pWait > PLASMA_BRAKE_MAX) { b.plasmaPhase = PL_FIRE; this.pT = 0; b.plasmaT = 0; this.plasmaAim(b, obs, PL_FIRE); }
+        }
+      }
+      b.plasmaCharge = plasmaCharge(b.plasmaPhase, b.plasmaPhase === PL_LOCK ? this.pT - PLASMA_LOCK_AT : this.pT); b.plasmaBeam = 0;
+    } else if (ph === PL_FIRE) { // riktningen och lutningen är låsta; fortsätter även om du blir osynlig
+      b.plasmaCharge = 1; b.plasmaBeam = plasmaBeamLevel(PL_FIRE, this.pT);
+      if (this.pT >= PLASMA_FIRE) { b.plasmaPhase = PL_FADE; this.pT = 0; b.plasmaT = 0; }
+    } else if (ph === PL_FADE) {
+      b.plasmaCharge = 1 - Math.min(1, this.pT / PLASMA_FADE); b.plasmaBeam = plasmaBeamLevel(PL_FADE, this.pT);
+      if (this.pT >= PLASMA_FADE) { b.plasmaPhase = PL_RECOVER; this.pT = 0; b.plasmaT = 0; b.plasmaCharge = 0; b.plasmaBeam = 0; }
+    } else { // kort återhämtning: sårbar, stilla
+      this.tvx = calm * 0.3; this.tvy = calm * 0.2;
+      if (this.pT >= PLASMA_RECOVER * (TUNING.boss1Recover / 1.4)) this.plasmaEnd(b, cool);
+    }
+  }
+  private plasmaAbort(b: Boss): void { this.plasmaEnd(b, PLASMA_COOL_ABORT); this.tgX = 0; this.tgY = 0; this.tvx = TUNING.boss1Speed; this.tvy = TUNING.boss1Speed * 0.67; }
 
   // ---------- Tractor Beam (boss1tractor.ts) ----------
   private resetTractor(seed: number): void {

@@ -12,6 +12,7 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
+import { PL_FIRE, inPlasma } from './boss1plasma';
 import { Boss, bossShape, setScorpion, setUfoBoss, setBoss1Ufo, SINK_TIME, BURROW_EVERY, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
@@ -651,9 +652,9 @@ export class Game {
       }
       hooks.enemyShot('boll');
     }
-    if (!b.ambush && !b.tractor) b.laserTimer -= dt; // tickar hela tiden (utom under Hyperspeed Ambush), så lasern kommer exakt var 10:e sekund
+    if (!b.ambush && !b.tractor && !b.plasma) b.laserTimer -= dt; // tickar hela tiden (utom under Hyperspeed Ambush), så lasern kommer exakt var 10:e sekund
     if (b.beam === 'off') {
-      const laserEvery = this.level === 3 ? TUNING.ufoLaserEvery : TUNING.bossLaserEvery; // tefatet har egen tid, bana 1:s är av som förut
+      const laserEvery = this.level === 3 ? TUNING.ufoLaserEvery : this.level === 1 ? 0 : TUNING.bossLaserEvery; // bana 1:s laser är ersatt av Plasma Beam (boss1plasma.ts); // tefatet har egen tid, bana 1:s är av som förut
       if (laserEvery > 0 && b.laserTimer <= 0) { // varningen börjar: strålen går från ögat åt ditt håll, och siktar på din höjd
         b.laserTimer += laserEvery * (b.rage ? 0.6 : 1);
         b.beam = 'warn'; b.beamT = 0; b.beamDir = dir;
@@ -877,6 +878,7 @@ export class Game {
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
     b.ambush = false; b.ambushPhase = 0; b.ambushT = 0; b.ghost = false; this.ambushGraceT = 0; this.ambushWasGhost = false;
     b.tractor = false; b.tractorPhase = 0; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0; b.tractorStrong = false;
+    b.plasma = false; b.plasmaPhase = 0; b.plasmaT = 0; b.plasmaCharge = 0; b.plasmaBeam = 0;
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.bank = 0; b.pitch = 0; b.mode = 'hover'; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
     if (this.level === 1) b.ringTimer = 1e9; // bana 1:s tefat har ingen skottring (varken skott, förvarning eller timerberoenden)
@@ -2104,6 +2106,10 @@ export class Game {
       const ahead = angleDiff(ship.theta, bs.beamTheta) * RADIUS * bs.beamDir; // hur långt ut i strålens riktning du är
       const beamY = bs.y + bossShape().eyeDy + bs.beamSlope * Math.max(0, ahead); // strålen är rak från ögat
       if (ahead > -1 && ahead < BEAM_LENGTH && Math.abs(ship.y - beamY) < BEAM_HALF + TUNING.shipHit * 0.7) { this.killShip(hooks); return; }
+    }
+    if (bs.active && bs.plasma && bs.plasmaPhase === PL_FIRE && !this.invincible) { // Plasma Beam (bana 1): samma båge och höjd som den ritade strålen
+      const ahead = angleDiff(ship.theta, bs.plasmaTheta) * RADIUS * bs.plasmaDir;
+      if (inPlasma(ahead, ship.y, bs.plasmaY0, bs.plasmaSlope, TUNING.shipHit * 0.7)) { this.killShip(hooks); return; }
     }
     for (const b of this.enemyBullets) {
       if (!b.alive) continue;

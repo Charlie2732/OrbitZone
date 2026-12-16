@@ -143,6 +143,8 @@ export interface Tuning {
   boss1AmbushCool: number; // Hyperspeed Ambush: vila mellan två gånger (s; 2/3 av det när bossen är arg)
   boss1Tractor: number; // 1 = bana 1:s boss kan använda Tractor Beam (en blå stråle som drar skeppet mot tefatet), 0 = av
   boss1TractorCool: number; // Tractor Beam: vila mellan två gånger (s; 70 % av det när bossen är arg)
+  boss1Plasma: number; // 1 = bana 1:s boss kan använda Plasma Beam (en orange energistråle som låser sin riktning och dödar vid träff), 0 = av
+  boss1PlasmaCool: number; // Plasma Beam: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1TractorPull: number; // Tractor Beam: dragkraftens styrka (1 = normal; taket följer alltid skeppets egen toppfart, så det går alltid att flyga loss)
   boss1Aggro: number; // hur ofta den ryckar och flankerar (x)
   rouletteBomb: number; // bana 1–2, full POWER-mätare: vikt för BOMB (chansen = vikten delat med summan av vikterna som går att få)
@@ -348,6 +350,8 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1Ambush', group: 'Boss bana 1 (tefat)', label: 'Hyperspeed Ambush på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1AmbushV', group: 'Boss bana 1 (tefat)', label: 'Ambush: toppfart (enh/s)', min: 80, max: 260, step: 5, value: 170 },
   { key: 'boss1AmbushCool', group: 'Boss bana 1 (tefat)', label: 'Ambush: vila mellan (s)', min: 8, max: 60, step: 1, value: 24 },
+  { key: 'boss1Plasma', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1PlasmaCool', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam: vila mellan (s)', min: 1, max: 40, step: 1, value: 3 },
   { key: 'boss1Tractor', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1TractorCool', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam: vila mellan (s)', min: 8, max: 60, step: 1, value: 22 },
   { key: 'boss1TractorPull', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam: dragkraft (1 = normal)', min: 0.3, max: 2, step: 0.1, value: 1 },

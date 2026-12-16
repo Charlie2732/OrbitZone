@@ -142,7 +142,7 @@ describe('bossens attacker', () => {
     }
   });
   it('ögat skjuter en laser var 10:e sekund, med varning först', () => {
-    const g = new Game(0, true), h = mk();
+    const g = new Game(0, true), h = mk(); g.level = 4; // bana 1:s laser är ersatt av Plasma Beam: lasern gäller övriga bossar
     const beams: string[] = [];
     (h as unknown as { bossBeam: (p: string) => void }).bossBeam = (p) => beams.push(p);
     g.startBoss(h); g.boss.enter = 0;
@@ -158,7 +158,7 @@ describe('bossens attacker', () => {
     expect(beams.filter((x) => x === 'warn').length).toBe(2);
   });
   it('strålen är rak från ögat och skadar bara när den är på, och bara där den går', () => {
-    const g = new Game(0, false), h = mk();
+    const g = new Game(0, false), h = mk(); g.level = 4;
     g.startBoss(h); g.boss.enter = 0;
     g.ship.shield = 0;
     g.boss.laserTimer = 0.001; g.boss.ringTimer = 99;

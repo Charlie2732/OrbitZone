@@ -13,7 +13,7 @@ const spam = (g: Game): Input => {
   const toBoss = angleDiff(g.boss.theta, g.ship.theta) >= 0 ? 1 : -1;
   return { moveX: toBoss * (Math.abs(angleDiff(g.boss.theta, g.ship.theta)) * R > 14 ? 1 : 0), moveY: Math.max(-1, Math.min(1, (g.boss.y - g.ship.y) * 0.8)), fire: true, fireDir: toBoss as 1 | -1 } as Input;
 };
-const mk = (seed: number): Game => { resetTuning(); const g = new Game(0, true); applyProductionConfig(g); g.bossSeed = seed; g.startBoss(h); g.boss.enter = 0; return g; };
+const mk = (seed: number): Game => { resetTuning(); TUNING.boss1Plasma = 0; const g = new Game(0, true); applyProductionConfig(g); g.bossSeed = seed; g.startBoss(h); g.boss.enter = 0; return g; };
 
 describe('undanmanövrar: variation och rörelsekvalitet', () => {
   it('alla fyra typer används, ingen dominerar och samma typ upprepas inte många gånger i rad', () => {
@@ -56,7 +56,7 @@ describe('undanmanövrar: variation och rörelsekvalitet', () => {
   it('bossen väjer fortfarande undan: minst 90 % av skotten den väljer att väja för missar', () => {
     let n = 0, ok = 0;
     for (let seed = 1; seed <= 60; seed++) {
-      resetTuning(); TUNING.boss1Evade = 1;
+      resetTuning(); TUNING.boss1Plasma = 0; TUNING.boss1Evade = 1;
       const br = new Boss1Brain(seed), b = new Boss(); b.active = true; b.theta = 0.3; b.y = 10 + ((seed % 5) - 2) * 0.8; b.ringTimer = 99;
       const o: Observation = { theta: 0.3 - 14 / R, y: b.y, velTheta: 0, velY: 0, facing: 1, alive: true, visible: true, yLo: 5.8, yHi: 15.5, rx: 4, ry: 1.6 };
       br.aimAware = false;
@@ -83,7 +83,7 @@ describe('undanmanövrar: variation och rörelsekvalitet', () => {
   }, 60000);
 
   it('Phantom: bossens bild av skeppet förblir frusen medan det är osynligt (och manövrarna avslöjar inget)', () => {
-    resetTuning();
+    resetTuning(); TUNING.boss1Plasma = 0;
     const br = new Boss1Brain(3), b = new Boss(); b.active = true; b.theta = 0.3; b.y = 10; b.ringTimer = 99;
     const o: Observation = { theta: 0.3 - 14 / R, y: 10, velTheta: 0, velY: 0, facing: 1, alive: true, visible: true, yLo: 5.8, yHi: 15.5, rx: 4, ry: 1.6 };
     for (let i = 0; i < 240; i++) br.step(DT, DT, b, o, []);
@@ -94,7 +94,7 @@ describe('undanmanövrar: variation och rörelsekvalitet', () => {
   });
 
   it('attacklås: ingen väjning medan en attack har låst rörelsen', () => {
-    resetTuning(); TUNING.boss1Evade = 1;
+    resetTuning(); TUNING.boss1Plasma = 0; TUNING.boss1Evade = 1;
     const br = new Boss1Brain(3), b = new Boss(); b.active = true; b.theta = 0.3; b.y = 10; b.ringTimer = 99;
     const o: Observation = { theta: 0.3 - 14 / R, y: 10, velTheta: 0, velY: 0, facing: 1, alive: true, visible: true, yLo: 5.8, yHi: 15.5, rx: 4, ry: 1.6 };
     br.aimAware = false;
