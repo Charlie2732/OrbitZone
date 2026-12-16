@@ -117,6 +117,13 @@ export interface Tuning {
   burstTime: number; // Phantom: så länge överdriften varar (s)
   burstMul: number; // Phantom: eldhastigheten under överdriften (gånger)
   burstCooldown: number; // Phantom: tid tills den kan användas igen (s)
+  boss1Size: number; // bana 1:s boss (tefatet): diameter i enheter (träffytan följer med)
+  boss1Tilt: number; // lutning mot kameran (grader; negativt = undersidan med energikällan syns)
+  boss1Spin: number; // långsam rotation runt egen lodrät axel (grader/s)
+  boss1Glow: number; // glödstyrka: lampor och energikälla (x)
+  boss1Env: number; // reflexernas styrka i skrovet (x)
+  boss1Rough: number; // skrovets råhet (x på texturens): lägre = blankare
+  boss1Normal: number; // normalkartans styrka (x): lägre = mjukare yta, mindre gryn
   rouletteBomb: number; // bana 1–2, full POWER-mätare: vikt för BOMB (chansen = vikten delat med summan av vikterna som går att få)
   rouletteShield: number; // vikt för SHIELD
   rouletteWeapon: number; // vikt för WEAPON UP
@@ -296,6 +303,13 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'weaponUpRaptorDmg', group: 'Roulett', label: 'WEAPON UP Raptor: skada (x)', min: 1, max: 2, step: 0.05, value: 1.5 },
   { key: 'shieldGrace', group: 'Roulett', label: 'SHIELD: skydd efter träff (s)', min: 0.3, max: 3, step: 0.1, value: 1.2 },
   { key: 'maxLives', group: 'Roulett', label: 'Flest liv', min: 3, max: 9, step: 1, value: 5 },
+  { key: 'boss1Size', group: 'Boss bana 1 (tefat)', label: 'Storlek: diameter (enheter)', min: 5, max: 16, step: 0.5, value: 8.5 },
+  { key: 'boss1Tilt', group: 'Boss bana 1 (tefat)', label: 'Lutning mot kameran (°)', min: -40, max: 40, step: 1, value: -7 },
+  { key: 'boss1Spin', group: 'Boss bana 1 (tefat)', label: 'Rotation (°/s)', min: -40, max: 40, step: 1, value: 8 },
+  { key: 'boss1Glow', group: 'Boss bana 1 (tefat)', label: 'Glöd: lampor och energikälla (x)', min: 0, max: 8, step: 0.1, value: 2.5 },
+  { key: 'boss1Env', group: 'Boss bana 1 (tefat)', label: 'Reflexer i skrovet (x)', min: 0, max: 4, step: 0.05, value: 1.3 },
+  { key: 'boss1Rough', group: 'Boss bana 1 (tefat)', label: 'Skrovets råhet (x, lägre = blankare)', min: 0.1, max: 1.5, step: 0.05, value: 0.45 },
+  { key: 'boss1Normal', group: 'Boss bana 1 (tefat)', label: 'Normalkartans styrka (x)', min: 0, max: 2, step: 0.05, value: 0.3 },
   { key: 'burstCooldown', group: 'Phantom', label: 'Överdrift: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
   { key: 'pierceTime', group: 'Raptor', label: 'Pierce: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
   { key: 'pierceCooldown', group: 'Raptor', label: 'Pierce: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },

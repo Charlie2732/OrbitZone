@@ -8,7 +8,7 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
-import { Boss, bossShape, setScorpion, setUfoBoss, SINK_TIME, BURROW_EVERY, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
+import { Boss, bossShape, setScorpion, setUfoBoss, setBoss1Ufo, SINK_TIME, BURROW_EVERY, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
 export interface Input { moveX: number; moveY: number; fire: boolean; fireDir?: -1 | 0 | 1; bomb?: boolean; power?: boolean; dodge?: boolean; dodgeHeld?: boolean }
@@ -818,7 +818,7 @@ export class Game {
   startBoss(hooks?: Hooks): void {
     for (const b of this.enemyBullets) b.alive = false;
     for (const c of this.crystals) c.alive = false;
-    setScorpion(this.level === 2); setUfoBoss(this.level === 3);
+    setScorpion(this.level === 2); setUfoBoss(this.level === 3); setBoss1Ufo(this.level === 1);
     const b = this.boss;
     b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0; b.enter = ENTER_TIME;
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s

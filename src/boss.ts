@@ -55,8 +55,13 @@ export function setScorpion(on: boolean): void { scorpion = on; }
 let ufoBoss = false;
 export function setUfoBoss(on: boolean): void { ufoBoss = on; }
 
+/** Bana 1:s boss, tefatet (boss1ufo.glb): en bred, låg skiva. size = diametern (enheter, boss1Size). Träffytan är en platt ellips efter skrovet; den svaga punkten är energikällan under (träff där tar tre gånger så mycket) och skotten utgår därifrån. */
+let ufo1 = false;
+export function setBoss1Ufo(on: boolean): void { ufo1 = on; }
+
 export function bossShape(): { size: number; rx: number; ry: number; eyeDx: number; eyeDy: number; eyeR: number } {
   if (ufoBoss) { const L = TUNING.ufoSize; return { size: L, rx: L * 0.5, ry: L * 0.2, eyeDx: 0, eyeDy: -L * 0.27, eyeR: L * 0.14 }; } // kärnan under är svag punkt (träff där tar tre gånger så mycket) och skotten och strålen utgår från den // måtten uppskattade från modellens mått
+  if (ufo1) { const L = TUNING.boss1Size; return { size: L, rx: L * 0.47, ry: L * 0.19, eyeDx: 0, eyeDy: -L * 0.125, eyeR: L * 0.09 }; }
   const size = 13 * modelUnit() * ENEMY_SIZE * 0.55 * 2.5 * (scorpion ? 1.25 : 1);
   // Ögat sitter på sidan mot skeppet (bossen är vriden mot dig), lite över mitten. Måtten är uppskattade från bilden.
   return { size, rx: size * 0.38, ry: size * 0.3, eyeDx: scorpion ? 0 : size * 0.18, eyeDy: scorpion ? 0 : size * 0.04, eyeR: size * 0.09 };

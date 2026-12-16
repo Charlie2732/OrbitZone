@@ -14,7 +14,7 @@ import { TUNING, baseRollDeg } from './tuning';
 import { bossShape, SINK_TIME, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
 import { makeRift } from './rift';
 import { makeSandPlume } from './sandplume';
-import { addEyelids } from './bosseye';
+import { prepareBoss1Ufo, idlePattern, BOSS1_MODEL, type Boss1UfoFx } from './boss1ufo';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { type VoxelModel } from './voxels';
 import { cityBuildings, CITY_BASE_Y } from './city';
@@ -347,7 +347,10 @@ export class Renderer {
   /** Bossmodellen. Läget kommer från spelet (game.boss). */
   private bossMesh: THREE.Group | null = null;
   private bossMats: THREE.MeshStandardMaterial[] = [];
-  private eye = { uShut: { value: 0 }, uFlash: { value: 0 } };
+  private bossFx: Boss1UfoFx | null = null;
+  private bossInner: THREE.Object3D | null = null;
+  private bossCore: THREE.Sprite | null = null;
+  private bossSpin = 0;
   /** Bossens laser: tre sammanhängande band (sken, stråle, vit kärna) som följer cylinderytan. */
   private beamLayers: { mesh: THREE.Mesh; pos: Float32Array; col: Float32Array; w: number; rgb: [number, number, number] }[] = [];
   /** Bossens skottring, ritad som glödande puffar som växer med tiden. */
@@ -747,39 +750,29 @@ export class Renderer {
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
   }
 
+  /** Bana 1:s boss, tefatet (boss1ufo.glb). Lamporna och energikällan styrs via bossFx (se boss1ufo.ts). */
   private loadBoss(): void {
-    new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/boss.glb').then((gltf) => {
-      gltf.scene.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (m && m.isMeshStandardMaterial) { m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 0.5; addEyelids(m, this.eye); } // lyser svagt, kärnan syns
-      });
+    new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/boss1ufo.glb').then((gltf) => {
+      const fx = prepareBoss1Ufo(gltf.scene, this.scene.environment, TUNING.boss1Env, this.renderer.capabilities.getMaxAnisotropy());
       const g = new THREE.Group();
       g.add(gltf.scene);
+      // energikällan under: ett mjukt blått sken (additiv sprite) som följer pulsen, så att den lyser utanför själva skivan
+      const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture([[0, 'rgba(230,248,255,1)'], [0.1, 'rgba(140,210,255,0.9)'], [0.3, 'rgba(50,120,255,0.3)'], [1, 'rgba(10,40,200,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+      core.position.set(0, BOSS1_MODEL.bottom - 0.015, 0);
+      g.add(core);
       hideLines(g);
       g.visible = false;
+      g.rotation.order = 'YXZ';
       this.scene.add(g);
-      this.bossMesh = g;
-      g.traverse((o) => { const mm = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mm && mm.isMeshStandardMaterial) this.bossMats.push(mm); });
+      this.bossMesh = g; this.bossInner = gltf.scene; this.bossFx = fx; this.bossCore = core;
+      gltf.scene.traverse((o) => { const mm = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (mm && mm.isMeshStandardMaterial) this.bossMats.push(mm); });
     }).catch((e) => console.warn('Bossmodellen gick inte att ladda', e));
   }
 
-  /** Före varje ring blundar bossen, och slår sedan upp ögat när skotten lossnar. */
-  private blinkEye(boss: Boss): void {
-    let shut = 0, flash = 0;
-    if (boss.enter <= 0) {
-      const since = TUNING.bossRingEvery * (boss.rage ? 0.6 : 1) - boss.ringTimer; // tid sedan förra ringen
-      if (boss.ringTimer < RING_CHARGE) shut = Math.min(1, (RING_CHARGE - boss.ringTimer) / (RING_CHARGE * 0.45));
-      else if (since >= 0 && since < 0.35) { shut = Math.max(0, 1 - since / 0.1); flash = 1 - since / 0.35; }
-    }
-    this.eye.uShut.value = shut * shut * (3 - 2 * shut);
-    this.eye.uFlash.value = flash;
-  }
-
-  /** Placerar bossen på banan, vänd mot kameran. Storlek ungefär 2,5 UFO:n bred (hälften av först tänkt). */
-  private bossYaw = 0;
-  private placeBoss(boss: Boss, shipTheta: number, level: number): void {
-    const g = this.bossMesh;
-    if (!g) return;
+  /** Placerar bossen på banan, vänd mot kameran. Storlek: TUNING.boss1Size (diameter). */
+  private placeBoss(boss: Boss, level: number, dt: number): void {
+    const g = this.bossMesh, fx = this.bossFx;
+    if (!g || !fx) return;
     // Ut ur revan: först en mörk, liten gestalt långt inne, sedan glider den fram i full storlek.
     const p = 1 - boss.enter / ENTER_TIME;
     const t = Math.min(1, Math.max(0, (p - 0.45) / 0.55));
@@ -793,18 +786,22 @@ export class Renderer {
     // under entrén kommer den bakifrån längs siktlinjen, så att den hela tiden sitter mitt i revan
     const away = g.position.distanceTo(this.camera.position);
     g.position.sub(this.camera.position).multiplyScalar((away + (1 - out) * 9) / away).add(this.camera.position);
-    // Ögat ska möta skeppets nos: du skjuter längs banan, så bossen vrids mot dig (åt det håll du är) men så att ögat ändå syns.
-    const cam = this.camera.position;
-    const camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z); // rakt mot kameran
-    const dir = angleDiff(shipTheta, boss.theta) >= 0 ? 1 : -1; // vilket håll skeppet är åt
-    const tanA = Math.atan2(dir * Math.cos(theta), -dir * Math.sin(theta)); // längs banan, mot skeppet
-    const want = camA + wrapAngle(tanA - camA) * 0.75;
-    this.bossYaw += wrapAngle(want - this.bossYaw) * 0.08; // vrider sig mjukt när du flyger förbi
-    g.rotation.y = this.bossYaw;
-    const blink = boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0; // blinkar vid träff
-    for (const mm of this.bossMats) mm.emissiveIntensity = boss.enter > 0 ? 0.04 + 0.46 * out * out : blink ? 2.4 : boss.rage ? 0.5 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6)) : 0.5; // arg boss pulserar
-    g.scale.setScalar((size / 1.9) * (0.2 + 0.8 * out));
-    this.blinkEye(boss);
+    // Tefatet vänds inte mot spelaren: det vetter mot kameran, lutar (undersidan syns) och snurrar långsamt runt sin egen axel. En liten stamp och krängning ger tyngd.
+    const cam = this.camera.position, camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z), sw = boss.swayT;
+    g.rotation.set((TUNING.boss1Tilt * Math.PI) / 180 + 0.012 * Math.sin((sw * Math.PI * 2) / 9 + 1), camA, 0.018 * Math.sin((sw * Math.PI * 2) / 11));
+    g.scale.setScalar((size / BOSS1_MODEL.diameter) * (0.2 + 0.8 * out));
+    this.bossSpin += (dt * TUNING.boss1Spin * Math.PI) / 180;
+    if (this.bossInner) this.bossInner.rotation.y = this.bossSpin;
+    for (const mm of this.bossMats) { mm.envMapIntensity = TUNING.boss1Env; mm.roughness = TUNING.boss1Rough; mm.normalScale.setScalar(TUNING.boss1Normal); }
+    // lampor och energikälla: standardmönstret (boss1ufo.ts) tills bossens AI styr dem. Före varje skottring laddar de.
+    const charge = boss.enter <= 0 && boss.ringTimer < RING_CHARGE ? 1 - boss.ringTimer / RING_CHARGE : 0;
+    idlePattern(fx, { time: this.time, out: boss.enter > 0 ? out : 1, rage: boss.rage, hit: boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0, charge });
+    fx.apply(TUNING.boss1Glow);
+    if (this.bossCore) {
+      const sm = this.bossCore.material as THREE.SpriteMaterial;
+      sm.opacity = Math.min(1, 0.12 + 0.2 * fx.core);
+      const cs = 0.38 + 0.1 * fx.core; this.bossCore.scale.set(cs, cs, 1);
+    }
   }
 
   /** Bana 3:s boss, tefatet: svävar tungt framför dig (sker i spelets logik), snurrar långsamt runt sin lodräta axel och lutar mot kameran. */
@@ -1545,7 +1542,7 @@ export class Renderer {
 
     this.writeDebris(particles, game);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
-    this.placeBoss(game.boss, ship.theta, game.level);
+    this.placeBoss(game.boss, game.level, dt);
     this.placeBoss2(game.boss, game.level, ship.theta, dt);
     this.placeUfoBoss(game.boss, game.level, dt);
     if (game.level === 1) this.rift.update(game.boss, this.camera, this.time); else this.rift.mesh.visible = false; // bana 2 kommer ur sanden
