@@ -140,6 +140,7 @@ export interface Tuning {
   boss1WaveQ: number; // energivågens nivå: 0 = följer grafikkvaliteten, 1 = låg, 2 = mellan, 3 = hög (för test)
   boss1Ambush: number; // 1 = bana 1:s boss kan göra Hyperspeed Ambush (ett varv runt cylindern och en hård inbromsning), 0 = av
   boss1AmbushV: number; // Hyperspeed Ambush: toppfart (enh/s)
+  boss1AmbushFirst: number; // Hyperspeed Ambush: tidigast efter så här lång tid (s) från bossens start
   boss1AmbushCool: number; // Hyperspeed Ambush: vila mellan två gånger (s; 2/3 av det när bossen är arg)
   boss1Tractor: number; // 1 = bana 1:s boss kan använda Tractor Beam (en blå stråle som drar skeppet mot tefatet), 0 = av
   boss1TractorCool: number; // Tractor Beam: vila mellan två gånger (s; 70 % av det när bossen är arg)
@@ -176,6 +177,14 @@ export interface Tuning {
   boss1RepulsorRange: number; // Repulsor Wave: vågens räckvidd (enheter); den synliga fronten och knuffen använder samma värde
   boss1RepulsorForce: number; // Repulsor Wave: knuffens längd (enheter) nära bossen; avtar linjärt till 0 vid räckvidden
   boss1RepulsorCharge: number; // Repulsor Wave: uppladdningen/förvarningen (s)
+  boss1Combo: number; // 1 = bana 1:s boss kombinerar attackerna (Ambush, Repulsor, Burst + en uppföljande Beam/Burst/Tractor), 0 = av
+  boss1ComboAmbush: number; // Attackkombinationer: andel av Ambush som får ett planerat uppföljningsanfall (resten är taktisk ompositionering)
+  boss1ComboChance: number; // Attackkombinationer: chans att en kombination planeras efter Repulsor Wave respektive Plasma Burst
+  boss1ComboCool: number; // Attackkombinationer: vila (s) som bara blockerar NYA kombinationer (de vanliga attackerna fortsätter som vanligt)
+  boss1ComboFirst: number; // Attackkombinationer: första tidigast efter (s) från bossens start
+  boss1ComboGap: number; // Attackkombinationer: minsta tid (s) mellan förstastegets slut och uppföljningen
+  boss1ComboWindow: number; // Attackkombinationer: utgångstid (s) efter förstastegets slut; därefter avbryts planen
+  boss1ComboShield: number; // Attackkombinationer: faktor på chansen för Plasma Beam och Plasma Burst medan Energy Shield är aktiv (1 = ingen skillnad); vilorna ändras aldrig
   boss1Shield: number; // 1 = bana 1:s boss kan tända Energy Shield (tar emot dina vanliga skott en stund vid intensiv beskjutning), 0 = av
   boss1ShieldHits: number; // Energy Shield: så många träffar på bossen inom fönstret krävs
   boss1ShieldWindow: number; // Energy Shield: träffarnas tidsfönster (s)
@@ -391,6 +400,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1WaveQ', group: 'Boss bana 1 (tefat)', label: 'Vågens nivå (0 auto, 1 låg, 2 mellan, 3 hög)', min: 0, max: 3, step: 1, value: 0 },
   { key: 'boss1Ambush', group: 'Boss bana 1 (tefat)', label: 'Hyperspeed Ambush på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1AmbushV', group: 'Boss bana 1 (tefat)', label: 'Ambush: toppfart (enh/s)', min: 80, max: 260, step: 5, value: 170 },
+  { key: 'boss1AmbushFirst', group: 'Boss bana 1 (tefat)', label: 'Ambush: första tidigast efter (s)', min: 0, max: 60, step: 0.5, value: 14 },
   { key: 'boss1AmbushCool', group: 'Boss bana 1 (tefat)', label: 'Ambush: vila mellan (s)', min: 8, max: 60, step: 0.5, value: 18 },
   { key: 'boss1Burst', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1BurstCool', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst: vila mellan (s)', min: 1, max: 40, step: 0.25, value: 2 },
@@ -424,6 +434,14 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1RepulsorRange', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: räckvidd (enh)', min: 6, max: 30, step: 0.5, value: 15 },
   { key: 'boss1RepulsorForce', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: knuff nära bossen (enh)', min: 0, max: 20, step: 0.5, value: 8 },
   { key: 'boss1RepulsorCharge', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: uppladdning (s)', min: 0.3, max: 2, step: 0.05, value: 0.7 },
+  { key: 'boss1Combo', group: 'Boss bana 1 (tefat)', label: 'Attackkombinationer på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1ComboAmbush', group: 'Boss bana 1 (tefat)', label: 'Kombo: Ambush med uppföljning (andel)', min: 0, max: 1, step: 0.05, value: 0.85 },
+  { key: 'boss1ComboChance', group: 'Boss bana 1 (tefat)', label: 'Kombo: chans efter Repulsor/Burst', min: 0, max: 1, step: 0.05, value: 0.7 },
+  { key: 'boss1ComboCool', group: 'Boss bana 1 (tefat)', label: 'Kombo: vila mellan kombinationer (s)', min: 0, max: 60, step: 0.5, value: 10 },
+  { key: 'boss1ComboFirst', group: 'Boss bana 1 (tefat)', label: 'Kombo: första tidigast efter (s)', min: 0, max: 60, step: 0.5, value: 12 },
+  { key: 'boss1ComboGap', group: 'Boss bana 1 (tefat)', label: 'Kombo: minst mellan stegen (s)', min: 0, max: 3, step: 0.05, value: 0.6 },
+  { key: 'boss1ComboWindow', group: 'Boss bana 1 (tefat)', label: 'Kombo: utgångstid efter första steget (s)', min: 0.5, max: 10, step: 0.1, value: 3 },
+  { key: 'boss1ComboShield', group: 'Boss bana 1 (tefat)', label: 'Kombo: offensiv chans under sköld (x)', min: 1, max: 3, step: 0.05, value: 1.6 },
   { key: 'boss1Shield', group: 'Boss bana 1 (tefat)', label: 'Energy Shield på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1ShieldHits', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: träffar i fönstret', min: 0, max: 20, step: 1, value: 6 },
   { key: 'boss1ShieldWindow', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: fönster (s)', min: 0.5, max: 6, step: 0.1, value: 2 },

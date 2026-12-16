@@ -115,6 +115,10 @@ export class Boss1Brain {
   /** Repulsor Wave (boss1repulsor.ts): vila (s, riktig tid), test: tvinga fram, egen slumpström, fasens tid, tidpunkter för träffar på bossen, hur länge bilden av dig legat nära och hur länge bossen håller sig borta efter vågen. */
   repCool = 6; forceRepulsor = false; private rpseed = 1; private rpT = 0; private rpHitN = 0; private rpHitSeen = 0; private readonly rpHits = new Float64Array(16); private rpNearT = 0; awayT = 0;
   /** Energy Shield (boss1shield.ts): vila (s, riktig tid), test: tvinga fram, egen slumpström, fasens tid och tidpunkter för träffar. */
+  /** Attackkombinationer: vila som bara blockerar nya kombinationer, planerad uppföljning (-1 ingen, 0 Beam, 1 Burst, 2 Tractor), kombinationens nummer (0 Ambush+Beam, 1 Ambush+Burst, 2 Ambush+Tractor, 3 Repulsor+Beam, 4 Burst+Tractor), om förstasteget är slut, tid sedan dess (s, riktig tid), historik, egen slumpström. comboGo: uppföljningen försöker starta (hoppar över slumpen men aldrig vilorna). */
+  comboCool = 12; private cFollow = -1; private cId = 0; private cArmed = false; private cT = 0; private cHist1 = -1; private cHist2 = -1; private cseed = 1; private comboGo = false;
+  comboPlanned = 0; ambushFollows = 0; comboCancelled = 0; readonly comboFired = [0, 0, 0, 0, 0]; /** Test: tvinga uppföljningen (0–2) vid nästa Ambush. */ forceCombo = -1;
+  get comboFollow(): number { return this.cFollow; } get comboArmed(): boolean { return this.cArmed; }
   shCool = 10; forceShield = false; private shseed = 1; private shT = 0; private shHitN = 0; private readonly shHits = new Float64Array(SHIELD_HIT_RING);
   burstCool = BURST_FIRST; forceBurst = false; forcePattern = -1; private bseed = 1; private uT = 0; private uK = 0; private uLast1 = -1; private uLast2 = -1;
   private plseed = 1; private pT = 0; private pRelX0 = 0; private pRelY0 = 0; private pTgtTheta = 0; private pTgtY = 0; private pWait = 0;
@@ -128,6 +132,7 @@ export class Boss1Brain {
 
   /** Börjar om (ny boss, ny bana, omstart). Samma frö ger exakt samma beteende. */
   reset(seed: number): void {
+    this.cseed = ((seed ^ 0x6a09e667) >>> 0) || 1; this.comboCool = TUNING.boss1ComboFirst; this.cFollow = -1; this.cArmed = false; this.cT = 0; this.cHist1 = -1; this.cHist2 = -1; this.comboGo = false; this.comboPlanned = 0; this.ambushFollows = 0; this.comboCancelled = 0; this.comboFired.fill(0); this.forceCombo = -1;
     this.shseed = ((seed ^ 0x2f6a1d3b) >>> 0) || 1; this.shCool = TUNING.boss1ShieldFirst; this.shT = 0; this.shHitN = 0; this.forceShield = false;
     this.rpseed = ((seed ^ 0x1b873593) >>> 0) || 1; this.repCool = TUNING.boss1RepulsorFirst; this.rpT = 0; this.rpHitN = 0; this.rpHitSeen = 0; this.rpNearT = 0; this.awayT = 0; this.forceRepulsor = false;
     this.resetAmbush(seed); this.resetTractor(seed); this.plseed = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.plasmaCool = PLASMA_FIRST; this.pT = 0; this.bseed = ((seed ^ 0x3c6ef372) >>> 0) || 1; this.burstCool = BURST_FIRST; this.uT = 0; this.uK = 0; this.uLast1 = -1; this.uLast2 = -1; this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
@@ -187,7 +192,7 @@ export class Boss1Brain {
     while (this.sa >= period) { this.sa -= period; this.sample(obs); this.profile(b, obs); this.scan(b, obs, bullets); }
     this.readBelief(); // bilden glider mjukt mellan två titt-tillfällen (ingen trappa)
     this.tractorCool = Math.max(0, this.tractorCool - rdt); this.plasmaCool = Math.max(0, this.plasmaCool - rdt); this.burstCool = Math.max(0, this.burstCool - rdt);
-    this.shCool = Math.max(0, this.shCool - rdt); this.repCool = Math.max(0, this.repCool - rdt); this.awayT = Math.max(0, this.awayT - rdt); this.repulsorWatch(b, rdt);
+    this.comboCool = Math.max(0, this.comboCool - rdt); this.comboTick(b, rdt); this.shCool = Math.max(0, this.shCool - rdt); this.repCool = Math.max(0, this.repCool - rdt); this.awayT = Math.max(0, this.awayT - rdt); this.repulsorWatch(b, rdt);
     this.updateOpp(b, obs, rdt);
     this.tryPredictive(b, obs); // snabb passage under tefatet: tajmar strålen mot var du kommer att vara
     this.ambushReadyT = this.ambushCool <= 0 && TUNING.boss1Ambush > 0 ? this.ambushReadyT + rdt : 0;
@@ -438,6 +443,7 @@ export class Boss1Brain {
     if (!this.bVisible) { if (m !== 'search') this.enter('search'); return; }
     if (m === 'search') { this.enterInline(); return; } // skeppet syntes igen (efter reaktionstiden): in i skottlinjen
     if (this.tryOpportunistic(b)) return; // du flög själv in under bossen: snabbt motanfall (före lägenas minimitider: det är en reaktion)
+    if (this.tryComboFollow(b, obs)) return; // en planerad uppföljning (efter Ambush, Repulsor eller Burst): sekventiell, med egen förvarning
     if (this.tryRepulsor(b)) return; // närstrid och intensiv beskjutning: chockvågen skapar avstånd (försvar, före de andra attackerna)
     if (this.plasmaCool > 0.6 && this.tryBurst(b, obs, Math.hypot(angleDiff(b.theta, this.bTheta) * RADIUS, b.y - this.bY))) return; // Plasma Burst fyller luckorna medan Plasma Beam vilar (den byter inget läge, så lägenas minimitider gäller inte)
     this.tryShield(b); // parallell flagga: ändrar inget läge och avbryter inget beslut
@@ -448,7 +454,7 @@ export class Boss1Brain {
     if (this.outT > (tac ? TUNING.boss1OutMax : OUT_OF_LINE_MAX) && !(m === 'reposition' && this.inline)) { this.enterInline(); return; } // lång tid utanför: tillbaka så att du kan skjuta (det är inte standard längre)
     if (m === 'flank' && this.modeT >= MIN_DUR.flank * mm) { if (tac) { this.pickSlot(obs, false); this.enter('reposition'); } else this.enterInline(); return; }
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, d = Math.hypot(relX, relY);
-    if (!b.burst && this.tryAmbush(b, relX, d)) return; // egen slumpström: de övriga besluten är oförändrade (ingen av dem startar under en Plasma Burst)
+    if (!b.burst && this.tryAmbush(b, obs, relX, d)) return; // egen slumpström: de övriga besluten är oförändrade (ingen av dem startar under en Plasma Burst)
     if (!b.burst && this.tryTractor(b, obs, d)) return; // också egen slumpström
     if (!b.burst && this.tryPlasma(b, obs, d)) return; // Plasma Beam: egen slumpström
     if (this.tryBurst(b, obs, d)) return; // Plasma Burst: egen slumpström, efter Plasma Beam (huvudvapnet får alltid första chansen)
@@ -546,7 +552,7 @@ export class Boss1Brain {
         vmaxX = cruise * 0.3; vmaxY = cruise * 0.2;
         this.recoverLeft -= dt;
         if (this.ambushHold) { this.aT += dt; b.ambushT = this.aT; }
-        if (this.recoverLeft <= 0) { if (this.ambushHold) this.ambushEnd(b); this.enter('hover'); }
+        if (this.recoverLeft <= 0) { if (this.ambushHold) { this.ambushEnd(b); this.cArmed = this.cFollow >= 0; this.cT = 0; } this.enter('hover'); } // Ambush klar: en planerad uppföljning börjar vänta (utgångstiden räknas härifrån)
         break;
       }
       case 'dash': {
@@ -600,6 +606,63 @@ export class Boss1Brain {
     this.integrate(b, obs, dt);
   }
 
+  // ---------- Attackkombinationer ----------
+  private crand(): number { let x = this.cseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.cseed = x || 1; return x / 4294967296; }
+  /** Faktor på chansen för Plasma Beam och Plasma Burst medan Energy Shield är aktiv (skölden är ett anfallsfönster). Vilorna ändras aldrig. */
+  private shieldBoost(b: Boss): number { return TUNING.boss1Combo > 0 && b.shield && b.shieldPhase === SH_ON ? Math.max(1, TUNING.boss1ComboShield) : 1; }
+  private followCoolLeft(f: number): number { return f === 0 ? this.plasmaCool : f === 1 ? this.burstCool : this.tractorCool; }
+  /** Är uppföljningen på- och redo inom så här lång tid (s)? Tractor kräver dessutom höjdutrymme ovanför dig. */
+  private followAvailable(f: number, within: number, obs: Observation): boolean {
+    if (f === 0) return TUNING.boss1Plasma > 0 && this.plasmaCool <= within;
+    if (f === 1) return TUNING.boss1Burst > 0 && this.burstCool <= within;
+    return TUNING.boss1Tractor > 0 && this.tractorCool <= within && this.bY <= tractorMaxShipY(obs.yHi, obs.ry);
+  }
+  /** Väljer uppföljning efter Ambush på bossens bild av dig: Beam när du flyger jämnt eller flyr, Burst när du flyr eller flyger högt, Tractor när du ligger stilla och lågt. Historiken motverkar upprepning. -1 = ingen är redo. */
+  private pickFollow(obs: Observation, within: number): number {
+    const high = clamp((this.bY - 9) / 5, 0, 1), moving = clamp((Math.abs(this.bVt * RADIUS) - 2) / 8, 0, 1);
+    const sc = [0.45 + 0.35 * moving + 0.2 * this.flee, 0.4 + 0.3 * this.flee + 0.25 * high + 0.15 * moving, 0.3 + 0.55 * this.still + 0.15 * this.aim - 0.3 * this.flee + 0.15 * (1 - high)];
+    let best = -1, bs = -1e9;
+    for (let f = 0; f < 3; f++) {
+      if (!this.followAvailable(f, within, obs)) continue;
+      const v = sc[f] + 0.25 * this.crand() - (f === this.cHist1 ? (f === this.cHist2 ? 0.5 : 0.25) : 0);
+      if (v > bs) { bs = v; best = f; }
+    }
+    return best;
+  }
+  /** Planerar en uppföljning efter ett avslutat första steg (Repulsor, Burst): bara om kombinationsvilan är slut, ingen plan finns, du syns och uppföljningen blir redo inom utgångstiden. */
+  private comboPlanAfter(id: number, follow: number, chance: number, obs: Observation): void {
+    if (TUNING.boss1Combo <= 0 || this.cFollow >= 0 || this.comboCool > 0 || !this.bVisible || !this.followAvailable(follow, TUNING.boss1ComboWindow, obs)) return;
+    if (this.crand() >= chance) return;
+    this.cFollow = follow; this.cId = id; this.cArmed = true; this.cT = 0; this.comboPlanned++;
+  }
+  private comboCancel(cool: boolean): void {
+    if (this.cFollow >= 0) this.comboCancelled++;
+    this.cFollow = -1; this.cArmed = false; this.cT = 0; if (cool) this.comboCool = TUNING.boss1ComboCool;
+  }
+  /** Varje tick: en plan avbryts om du blir osynlig (bossens bild), om utgångstiden efter första steget gått ut, eller om uppföljningens vila inte hinner ta slut. */
+  private comboTick(b: Boss, rdt: number): void {
+    if (this.cFollow < 0) { b.comboWatch = false; return; }
+    if (!this.bVisible || TUNING.boss1Combo <= 0) { this.comboCancel(true); b.comboWatch = false; return; }
+    b.comboWatch = this.cArmed;
+    if (!this.cArmed) return;
+    this.cT += rdt;
+    if (this.cT > TUNING.boss1ComboWindow || this.followCoolLeft(this.cFollow) > TUNING.boss1ComboWindow - this.cT) { this.comboCancel(true); b.comboWatch = false; }
+  }
+  /** Försöker starta den planerade uppföljningen (sekventiellt: ingen annan attack pågår, minsta gapet har gått, inga Burst-projektiler nära dig). Uppföljningens egna villkor, vilor och förvarningar gäller oförändrade. */
+  private tryComboFollow(b: Boss, obs: Observation): boolean {
+    if (this.cFollow < 0 || !this.cArmed || this.cT < TUNING.boss1ComboGap) return false;
+    if (b.ambush || b.tractor || b.plasma || b.burst || b.repulsor || b.burstNear > 0) return false;
+    const m = this.mode;
+    if (!(m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'flank' || m === 'retreat')) return false;
+    const d = Math.hypot(angleDiff(b.theta, this.bTheta) * RADIUS, b.y - this.bY), f = this.cFollow;
+    this.comboGo = true;
+    const ok = f === 0 ? this.tryPlasma(b, obs, d) : f === 1 ? this.tryBurst(b, obs, d) : this.tryTractor(b, obs, d);
+    this.comboGo = false;
+    if (!ok) return false;
+    this.comboFired[this.cId]++; this.cFollow = -1; this.cArmed = false; this.comboCool = TUNING.boss1ComboCool; b.comboWatch = false;
+    return true;
+  }
+
   // ---------- Energy Shield (boss1shield.ts) ----------
   private shrand(): number { let x = this.shseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.shseed = x || 1; return x / 4294967296; }
   private recentShieldHits(): number { let n = 0; const k = Math.min(this.shHitN, SHIELD_HIT_RING); for (let i = 0; i < k; i++) if (this.t - this.shHits[i] <= TUNING.boss1ShieldWindow) n++; return n; }
@@ -650,7 +713,7 @@ export class Boss1Brain {
   }
   private repulsorEnd(b: Boss, cool: number, away: boolean, obs: Observation): void {
     b.repulsor = false; b.repulsorPhase = RP_OFF; b.repulsorT = 0; b.repulsorCharge = 0; this.repCool = cool; this.outT = 0;
-    if (away) { this.awayT = REPULSOR_AWAY_T; this.pickSlot(obs, true); this.enter('retreat'); } // utnyttjar avståndet: ny taktisk plats på avstånd, ingen omedelbar jakt
+    if (away) { this.awayT = REPULSOR_AWAY_T; this.pickSlot(obs, true); this.enter('retreat'); this.comboPlanAfter(3, 0, TUNING.boss1ComboChance, obs); } // utnyttjar avståndet: ny taktisk plats på avstånd, ingen omedelbar jakt
     else this.enter('hover');
   }
   /** En tick av Repulsor Wave: bossen står still (bromsar), laddar, släpper vågen (knuffen sker i spelets logik med samma radiefunktion) och återhämtar sig kort. */
@@ -702,14 +765,14 @@ export class Boss1Brain {
     if (!forced && (d < BURST_PICK_MIN_D || d > TUNING.boss1BurstRange)) return false;
     if (!forced && this.plasmaCool > 0 && this.plasmaCool < 0.6) return false; // Plasma Beam är nästan redo: den väntar inte på en Burst
     const sp = Math.abs(this.bVt * RADIUS), high = clamp((this.bY - 9) / 5, 0, 1);
-    if (!forced && this.brand() >= clamp((0.3 + 0.12 * this.flee + 0.06 * (d > 16 ? 1 : 0) + 0.06 * high) * TUNING.boss1BurstChance, 0, 0.9)) return false;
+    if (!forced && !this.comboGo && this.brand() >= clamp((0.3 + 0.12 * this.flee + 0.06 * (d > 16 ? 1 : 0) + 0.06 * high) * TUNING.boss1BurstChance * this.shieldBoost(b), 0, 0.9)) return false;
     let best = -1, bs = -1e9;
     for (let pat = 0; pat < 3; pat++) {
       if (this.forcePattern >= 0 && pat !== this.forcePattern) continue;
       if (!this.burstAvailable(b, obs, pat)) continue;
       const moving = clamp((sp - 2) / 8, 0, 1); // jämn fart = salva; stilla och nära = solfjäder; högt, på avstånd eller på flykt = gardin
       const base = pat === BP_SALVO ? 0.3 + 0.45 * moving + (d > 12 ? 0.1 : 0) : pat === BP_FAN ? 0.3 + 0.45 * this.still * (1 - 0.5 * high) + (d < 14 ? 0.25 : 0) : 0.3 + 0.6 * high + 0.9 * this.flee + (d > 16 ? 0.25 : 0) + 0.15 * clamp(Math.abs(this.bVy) / 6, 0, 1);
-      const v = base + this.brand() * 0.35 - (pat === this.uLast1 ? (pat === this.uLast2 ? 0.45 : 0.2) : 0);
+      const v = base + this.brand() * 0.35 - (pat === this.uLast1 ? (pat === this.uLast2 ? 0.45 : 0.2) : 0) + (this.comboGo && pat !== BP_SALVO ? 0.35 : 0); // som uppföljning efter Ambush föredras de mönster som begränsar flyktvägarna (solfjäder, gardin; båda med verklig lucka)
       if (v > bs) { bs = v; best = pat; }
     }
     if (best < 0) return false;
@@ -763,7 +826,7 @@ export class Boss1Brain {
       }
     } else { // återhämtning: bossen är sårbar och rör sig som vanligt
       b.burstCharge = clamp(1 - this.uT / BURST_RECOVER, 0, 1);
-      if (this.uT >= BURST_RECOVER) this.burstEnd(b, cool);
+      if (this.uT >= BURST_RECOVER) { this.burstEnd(b, cool); this.comboPlanAfter(4, 2, TUNING.boss1ComboChance, obs); } // Burst klar: kanske Tractor Beam
     }
   }
 
@@ -777,7 +840,8 @@ export class Boss1Brain {
     if (!(m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'flank' || m === 'retreat')) return false;
     if (!forced && (Math.abs(relX) < PLASMA_MIN_D || d > PLASMA_MAX_D)) return false;
     if (!forced && this.bVt * RADIUS * relX < 0 && Math.abs(this.bVt * RADIUS) >= TRACTOR_PRED_V_MIN && Math.abs(relX) < 16 && TUNING.boss1Tractor > 0 && this.oppArmed) return false; // du flyger fort mot platsen under tefatet: Tractor Beams förutsägande motanfall får den passagen (Plasma Beam tar den inte)
-    if (!forced && this.plrand() >= clamp(0.7 + 0.1 * clamp((Math.abs(relX) - PLASMA_MIN_D) / 12, 0, 1) + 0.1 * (1 - this.still) + 0.1 * this.aim, 0.7, 0.95)) return false;
+    const sb = this.shieldBoost(b);
+    if (!forced && !this.comboGo && this.plrand() >= clamp(sb * (0.7 + 0.1 * clamp((Math.abs(relX) - PLASMA_MIN_D) / 12, 0, 1) + 0.1 * (1 - this.still) + 0.1 * this.aim), 0.7, sb > 1 ? 0.98 : 0.95)) return false;
     b.plasmaCharge = 0; b.plasmaBeam = 0; this.pT = 0;
     if (!this.plasmaAim(b, obs, PL_AIM)) return false; // du är rakt under, eller strålen når inte dit du är på väg: inget att sikta på
     this.pRelX0 = relX; this.pRelY0 = b.y - this.bY; this.pWait = 0;
@@ -853,11 +917,11 @@ export class Boss1Brain {
   /** Väljer Tractor Beam: bara när bossen är lugn och ser dig, det finns höjdutrymme ovanför dig (utifrån tefatets verkliga träffyta), och efter vilan. Oftare när du är stilla, sällan när du flyr. */
   private tryTractor(b: Boss, obs: Observation, d: number): boolean {
     const m = this.mode, forced = this.forceTractor;
-    if (!forced && TUNING.boss1Ambush > 0 && this.ambushCool <= 0 && this.ambushReadyT < TRACTOR_YIELD) return false; // Ambush är redo: den får först chansen (men Tractor väntar aldrig längre än TRACTOR_YIELD)
+    if (!forced && !this.comboGo && TUNING.boss1Ambush > 0 && this.ambushCool <= 0 && this.ambushReadyT < TRACTOR_YIELD) return false; // Ambush är redo: den får först chansen (men Tractor väntar aldrig längre än TRACTOR_YIELD)
     if (TUNING.boss1Tractor <= 0 || (this.tractorCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0 || b.ambush || b.tractor || b.repulsor) return false;
     if (!(m === 'hover' || m === 'pursue' || m === 'reposition') || (!forced && d > 30)) return false;
     if (this.bY > tractorMaxShipY(obs.yHi, obs.ry)) return false; // för högt: ingen plats för tefatet ovanför (du flyger nära taket)
-    if (!forced && this.trand() >= clamp(0.12 + 0.45 * this.still + 0.1 * this.aim - 0.12 * this.flee, 0.04, 0.55)) return false;
+    if (!forced && !this.comboGo && this.trand() >= clamp(0.12 + 0.45 * this.still + 0.1 * this.aim - 0.12 * this.flee, 0.04, 0.55)) return false;
     this.forceTractor = false; this.tractors++;
     this.mode = 'tractor'; this.modeT = 0; this.tT = 0; this.tOut = 0; this.tLost = 0; this.tWait = 0; this.tBraking = false; this.tBrakeT = 0; this.tOpp = false;
     b.tractor = true; b.tractorPhase = TR_POS; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0;
@@ -973,24 +1037,34 @@ export class Boss1Brain {
 
   // ---------- Hyperspeed Ambush (boss1ambush.ts) ----------
   private resetAmbush(seed: number): void {
-    this.aseed = ((seed ^ 0x5bd1e995) >>> 0) || 1; this.ambushCool = AMBUSH_FIRST; this.ambushes = 0; this.aT = 0; this.aDir = 1; this.aVF = 0; this.invisT = 0; this.forceAmbush = false; this.ambushHold = false; this.holdRel = 0;
+    this.aseed = ((seed ^ 0x5bd1e995) >>> 0) || 1; this.ambushCool = TUNING.boss1AmbushFirst; this.ambushes = 0; this.aT = 0; this.aDir = 1; this.aVF = 0; this.invisT = 0; this.forceAmbush = false; this.ambushHold = false; this.holdRel = 0;
   }
   private arand(): number { let x = this.aseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.aseed = x || 1; return x / 4294967296; }
 
   /** Väljer Ambush: bara när bossen är lugn och ser dig, nära nog att en ompositionering betyder något, och efter vilan. Sannolikheten per beslut stiger när du står still eller siktar på bossen och sjunker när du flyr. */
-  private tryAmbush(b: Boss, relX: number, d: number): boolean {
+  private tryAmbush(b: Boss, obs: Observation, relX: number, d: number): boolean {
     const m = this.mode;
     const forced = this.forceAmbush;
     if (TUNING.boss1Ambush <= 0 || (this.ambushCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0 || b.repulsor) return false;
     if (!(m === 'hover' || m === 'pursue' || m === 'reposition') || (!forced && (d < 6 || d > 30))) return false;
     if (!forced && this.arand() >= clamp(0.06 + 0.5 * this.aim + 0.35 * this.still - 0.5 * this.flee, 0, 0.6)) return false;
+    let follow = -1;
+    if (forced) { follow = this.forceCombo; this.forceCombo = -1; } // test: ingen planering om inte uppföljningen tvingas
+    else if (TUNING.boss1Combo > 0) {
+      if (this.crand() < TUNING.boss1ComboAmbush) { // ca 85 %: Ambush med ett planerat uppföljningsanfall (kräver ledig kombinationsvila och en uppföljning som är redo i tid)
+        if (this.cFollow >= 0 || this.comboCool > 0) return false;
+        follow = this.pickFollow(obs, 5.5 + TUNING.boss1ComboWindow);
+        if (follow < 0) return false;
+      } else if (!(this.inT > 0.6 || this.aim > 0.35)) return false; // ca 15 %: taktisk ompositionering, bara när bossen står illa till (länge i din skottlinje eller du siktar på den)
+    }
+    if (follow >= 0 && TUNING.boss1Combo > 0) { this.cFollow = follow; this.cId = follow; this.cArmed = false; this.cT = 0; this.comboPlanned++; this.ambushFollows++; this.cHist2 = this.cHist1; this.cHist1 = follow; }
     this.forceAmbush = false;
     this.mode = 'ambush'; this.modeT = 0; this.aT = 0; this.aDir = relX >= 0 ? 1 : -1; this.ambushes++; this.ambushHold = false;
     b.ambush = true; b.ambushPhase = PH_CHARGE; b.ambushT = 0; b.ambushDir = this.aDir; b.ghost = false; b.ambushBrake = AMBUSH_BRAKE;
     return true;
   }
   private ambushEnd(b: Boss): void { this.ambushHold = false; this.outT = 0; b.ambush = false; b.ambushPhase = PH_OFF; b.ambushT = 0; b.ghost = false; }
-  private ambushAbort(b: Boss, cool: number): void { this.ambushEnd(b); this.ambushCool = cool; this.enter('hover'); }
+  private ambushAbort(b: Boss, cool: number): void { this.comboCancel(false); this.ambushEnd(b); this.ambushCool = cool; this.enter('hover'); }
 
   private ambushStep(b: Boss, obs: Observation, dt: number): void {
     const R = RADIUS, a = TUNING.boss1Accel, brk = a * 1.45, V = TUNING.boss1AmbushV, ph = b.ambushPhase;
