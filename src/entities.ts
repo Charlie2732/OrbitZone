@@ -3,6 +3,7 @@
 import { ENEMY_SCORE, BOSS_SCORE, COMBO_MAX } from './score';
 import { TUNING } from './tuning';
 import { Boss1Brain, type Observation } from './boss1movement';
+import { Boss1Entrance, ENTRANCE_TOTAL, CONTACT_SAFE_TIME, type EntranceObs } from './boss1entrance';
 import { gunTips, onTrack } from './guns';
 import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
@@ -340,6 +341,11 @@ export class Game {
   script1 = false;
   /** Bana 1:s boss rör sig med hjärnan (boss1movement.ts). Sätts av applyProductionConfig, som både main.ts och testerna använder. Av = den gamla fjäderrörelsen (moveBoss). */
   bossBrain = false;
+  /** Bana 1:s filmiska entré (boss1entrance.ts): tillståndet, om den pågår, och att hjärnans första bild av skeppet ska komma ur entréns senast sedda läge (Phantom). contactSafe: ingen krockskada förrän du varit utanför bossen efter entrén. */
+  readonly entr = new Boss1Entrance(); entranceOn = false; private handoverPending = false; contactSafeT = 0;
+  /** Krockskyddet efter entrén (högst CONTACT_SAFE_TIME s, och det slutar när du lämnat bossen). */
+  get contactSafe(): boolean { return this.contactSafeT > 0; }
+  private readonly entrObs: EntranceObs = { theta: 0, y: 0, facing: 1, vel: 0, visible: true, yLo: 0, yHi: 0 };
   readonly brain = new Boss1Brain();
   /** Fast frö för hjärnan (test). null = slumpas vid varje boss. */
   bossSeed: number | null = null;
@@ -524,11 +530,21 @@ export class Game {
    * rörelsen blir mjuk. Ser den ett skott komma kastar den sig ur vägen med en knuff i farten och glider sedan vidare.
    */
   /** Bana 1:s boss: hjärnan (boss1movement.ts). Den får bara se det en människa ser, inte dina knapptryckningar. */
+  private fillEntrObs(ry: number): EntranceObs {
+    const s = this.ship, o = this.entrObs;
+    o.theta = s.theta; o.y = s.y; o.facing = s.facing; o.vel = s.velTheta * RADIUS; o.visible = s.alive && !(s.cloak && s.dodgeLeft > 0); o.yLo = Y_MIN + ry; o.yHi = Y_MAX - ry;
+    return o;
+  }
+
   private moveBoss1(dt: number): void {
     const b = this.boss, ship = this.ship, sh = bossShape(), o = this.brainObs;
     b.swayT += dt;
     o.theta = ship.theta; o.y = ship.y; o.velTheta = ship.velTheta; o.velY = ship.velY; o.facing = ship.facing;
     o.alive = ship.alive; o.visible = !(ship.cloak && ship.dodgeLeft > 0); // Phantom är osynlig medan väjningen pågår
+    if (this.handoverPending) { // första steget efter entrén: är du osynlig får hjärnan bara det läge entrén senast såg, aldrig det verkliga
+      this.handoverPending = false;
+      if (!o.visible) { const seen = this.entr.lastSeen; o.theta = seen.theta; o.y = seen.y; o.velTheta = 0; o.velY = 0; o.facing = this.entr.seenFacing as 1 | -1; o.visible = true; }
+    }
     o.yLo = Y_MIN + sh.ry; o.yHi = Y_MAX - sh.ry; o.rx = sh.rx; o.ry = sh.ry;
     this.brain.step(dt, dt / this.timeScale, b, o, this.bullets);
   }
@@ -838,12 +854,15 @@ export class Game {
     for (const c of this.crystals) c.alive = false;
     setScorpion(this.level === 2); setUfoBoss(this.level === 3); setBoss1Ufo(this.level === 1);
     const b = this.boss;
-    b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0; b.enter = ENTER_TIME;
+    this.entranceOn = this.level === 1 && this.bossBrain && TUNING.boss1Brain > 0 && TUNING.boss1Entrance > 0; this.handoverPending = false; this.contactSafeT = 0;
+    b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0; b.enterTotal = this.entranceOn ? ENTRANCE_TOTAL : ENTER_TIME; b.enter = b.enterTotal;
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.bank = 0; b.pitch = 0; b.mode = 'hover'; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
     if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; b.ringTimer = 1e9; b.spiralTimer = 3; b.spiralLeft = 0; b.pressure = 0; b.stillT = 0; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
-    this.brain.reset(this.bossSeed ?? (Math.random() * 4294967296) >>> 0); // hjärnan börjar om vid varje boss (ny bana, omstart, död)
+    const seed = this.bossSeed ?? (Math.random() * 4294967296) >>> 0;
+    if (this.entranceOn) { const sh = bossShape(), o = this.fillEntrObs(sh.ry); this.entr.start(b, o, BOSS_BASE_Y); }
+    this.brain.reset(seed); // hjärnan börjar om vid varje boss (ny bana, omstart, död)
     hooks?.bossSpawned?.(b);
   }
 
@@ -1246,10 +1265,13 @@ export class Game {
       if (b.life <= 0 || b.y < Y_MIN - 0.5 || b.y > HEIGHT + 1) b.alive = false;
     }
 
+    if (this.contactSafeT > 0) this.contactSafeT = Math.max(0, this.contactSafeT - dt);
     if (this.boss.active && this.boss.enter > 0) {
+      if (this.entranceOn) this.entr.step(dt, this.boss, this.fillEntrObs(bossShape().ry)); // bana 1: entrén flyttar och poserar bossen (i spelets tid, så slow motion sträcker den)
       this.boss.enter -= dt;
       if (this.boss.enter <= 0) {
         this.boss.enter = 0;
+        if (this.entranceOn) { this.entranceOn = false; this.handoverPending = true; this.contactSafeT = this.inBossBox() ? CONTACT_SAFE_TIME : 0; } // hjärnan tar över från bossens nuvarande läge och fart
         for (const e of this.enemies) e.alive = false;
         hooks.bossArrived?.(this.boss);
         if (this.level === 2) { this.stingLeft = this.boss.rage ? 2 : 1; this.stingT = 0; }
@@ -1869,6 +1891,12 @@ export class Game {
     e.fireTimer = this.nextInterval(e.kind); // ett skott i taget, så det går att hinna undan
   }
 
+  /** Är skeppet inne i bossens träffyta? */
+  private inBossBox(): boolean {
+    const sh = bossShape(), bx = angleDiff(this.ship.theta, this.boss.theta) * RADIUS, by = this.ship.y - this.boss.y;
+    return (bx / (sh.rx + TUNING.shipHit)) ** 2 + (by / (sh.ry + TUNING.shipHit)) ** 2 < 1;
+  }
+
   private killShip(hooks: Hooks, absorbable = true): void {
     const ship = this.ship;
     if (absorbable && ship.carried) { ship.carried = false; ship.grace = TUNING.shieldGrace; hooks.shieldBroke?.(ship); return; } // den burna skölden tar träffen: inget liv förloras
@@ -2030,9 +2058,9 @@ export class Game {
       return;
     }
     if (this.boss.active && !this.boss.burrow && !this.invincible) { // flyger du in i bossen exploderar du
-      const sh = bossShape();
-      const bx = angleDiff(ship.theta, this.boss.theta) * RADIUS, by = ship.y - this.boss.y;
-      if ((bx / (sh.rx + TUNING.shipHit)) ** 2 + (by / (sh.ry + TUNING.shipHit)) ** 2 < 1) { this.killShip(hooks, false); return; } // in i bossen: skölden räddar inte
+      const inside = this.inBossBox();
+      if (this.contactSafeT > 0) { if (!inside) this.contactSafeT = 0; } // efter entrén: ingen krockskada förrän du varit utanför
+      else if (inside) { this.killShip(hooks, false); return; } // in i bossen: skölden räddar inte
     }
     for (const e of this.enemies) {
       if (!e.alive) continue;

@@ -11,6 +11,8 @@ export class Boss {
   flash = 0; // sekunder kvar av träffblinkningen
   /** Sekunder kvar av entrén ur revan. Under tiden kan bossen varken skada eller skadas. */
   enter = 0;
+  /** Hela entréns längd (s): bana 1:s tefat har den filmiska entrén (boss1entrance.ts), övriga ENTER_TIME. */
+  enterTotal = 3.5;
   /** Attacker: tid till nästa skottring och nästa laser, och laserns läge. */
   ringTimer = 3; laserTimer = 6;
   beam: 'off' | 'warn' | 'fire' = 'off';

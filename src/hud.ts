@@ -1,6 +1,7 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
 import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game, type Reward } from './entities';
 import { TUNING } from './tuning';
+import { alarmFade, hpFill, T_BRAKE } from './boss1entrance';
 import { COMBO_MAX, gradeFor, getRecord, saveRecord, type Grade } from './score';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
@@ -152,7 +153,7 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 export function updateHud(game: Game, nextLevel: () => void): void {
   if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, slowEl, weaponEl, rouletteEl, rewardBig, bar, end);
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
-  const hideBar = game.introHold > 0;
+  const hideBar = game.introHold > 0 && !(game.boss.active && game.boss.enter > 0 && game.entranceOn); // bana 1:s boss-entré visar sin mätare även om banintrots text ligger kvar (testlänken ?boss)
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
   set('introscore', hideBar ? 1 : 0, () => { scoreEl.style.opacity = hideBar ? '0' : '1'; });
   set('score', game.score, () => { scoreText.textContent = game.score.toLocaleString('en-US'); });
@@ -223,11 +224,14 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   });
 
   const boss = game.boss;
-  const pulse = boss.active && boss.enter > 0 ? Math.round((0.35 + 0.65 * Math.abs(Math.sin(boss.enter * 4))) * 20) / 20 : 0;
+  const ent = boss.active && boss.enter > 0 && game.entranceOn ? game.entr.t : -1; // bana 1:s filmiska entré (-1 = ingen): varningsramen tonar ut före vågen, mätaren fylls under aktiveringen
+  const pulse = boss.active && boss.enter > 0 ? Math.round((0.35 + 0.65 * Math.abs(Math.sin(boss.enter * 4))) * (ent >= 0 ? alarmFade(ent) : 1) * 20) / 20 : 0;
   set('alarm', pulse, () => { alarm.style.opacity = String(pulse); });
   if (boss.active) {
     set('mode', 'boss', () => { track.style.borderColor = '#ff5a46'; track.style.boxShadow = '0 0 10px rgba(255,60,40,0.55)'; fill.style.background = 'linear-gradient(90deg,#ff2a1a,#ff7a3a)'; label.style.color = '#ffb0a0'; label.textContent = 'BOSS'; bar.style.display = 'block'; });
-    set('fill', Math.round((boss.hp / boss.maxHp) * 500), () => { fill.style.transform = `scaleX(${Math.max(0, boss.hp / boss.maxHp)})`; });
+    const shown = ent >= 0 ? hpFill(ent) : 1; // bara utseende: riktiga hp ändras inte
+    set('fill', `${ent >= 0 ? 'e' : 'n'}${Math.round((boss.hp / boss.maxHp) * shown * 500)}`, () => { fill.style.transform = `scaleX(${Math.max(0, (boss.hp / boss.maxHp) * shown)})`; });
+    set('barvis', ent >= 0 && ent < T_BRAKE ? 'h' : 'v', () => { bar.style.visibility = ent >= 0 && ent < T_BRAKE ? 'hidden' : 'visible'; });
   } else if (game.bossDone || (game.level > 2 && game.fills >= 2)) { // bana 1–2: POWER göms aldrig; bana 3–4: mätaren försvinner efter andra rundan
     set('mode', 'none', () => { bar.style.display = 'none'; });
   } else if (game.level <= 2) {

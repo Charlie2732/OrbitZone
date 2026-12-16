@@ -14,6 +14,8 @@ import { TUNING, baseRollDeg } from './tuning';
 import { bossShape, SINK_TIME, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
 import { makeRift } from './rift';
 import { makeSandPlume } from './sandplume';
+import { Boss1Wave } from './boss1wave';
+import { ENTRANCE_TOTAL, WAVE_START, lampLevel, coreLevel, programWeight, envBoost } from './boss1entrance';
 import { prepareBoss1Ufo, idlePattern, BOSS1_MODEL, LAMP_ANGLES, type Boss1UfoFx } from './boss1ufo';
 import { movementSignals } from './boss1movement';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
@@ -352,6 +354,8 @@ export class Renderer {
   private bossInner: THREE.Object3D | null = null;
   private bossCore: THREE.Sprite | null = null;
   private bossSpin = 0;
+  /** Bana 1:s entré: energivågen (boss1wave.ts), om den är laddad för släpp, och om förvärmningen är gjord. */
+  private wave: Boss1Wave | null = null; private waveArmed = true; private warmed = 0; private warmRT: THREE.WebGLRenderTarget | null = null;
   /** Bossens laser: tre sammanhängande band (sken, stråle, vit kärna) som följer cylinderytan. */
   private beamLayers: { mesh: THREE.Mesh; pos: Float32Array; col: Float32Array; w: number; rgb: [number, number, number] }[] = [];
   /** Bossens skottring, ritad som glödande puffar som växer med tiden. */
@@ -777,41 +781,77 @@ export class Renderer {
   }
 
   /** Placerar bossen på banan, vänd mot kameran. Storlek: TUNING.boss1Size (diameter). */
-  private placeBoss(boss: Boss, level: number, dt: number): void {
+  private placeBoss(boss: Boss, level: number, dt: number, game: Game): void {
     const g = this.bossMesh, fx = this.bossFx;
     if (!g || !fx) return;
+    const ent = level === 1 && boss.active && boss.enter > 0 && game.entranceOn; // bana 1:s filmiska entré (boss1entrance.ts): ingen revöppning, bossen kommer ovanifrån
+    const et = ent ? game.entr.t : 0;
     // Ut ur revan: först en mörk, liten gestalt långt inne, sedan glider den fram i full storlek.
     const p = 1 - boss.enter / ENTER_TIME;
     const t = Math.min(1, Math.max(0, (p - 0.45) / 0.55));
     const out = t * t * (3 - 2 * t);
-    g.visible = level === 1 && boss.active && out > 0;
+    g.visible = level === 1 && boss.active && (ent ? et > 0 && this.warmed === 3 : out > 0); // under entrén visas den först när dess shaders är klara (annars hackar första bilden)
     if (!g.visible) return;
     const size = bossShape().size;
     const theta = boss.theta, y = boss.y;
     // samma plan som ditt skepp: framför linjerna, med dem i bakgrunden
-    const useBrain = level === 1 && TUNING.boss1Brain > 0 && boss.enter <= 0;
+    const useBrain = level === 1 && TUNING.boss1Brain > 0 && (boss.enter <= 0 || ent);
     g.position.set(RADIUS * Math.sin(theta), y + (useBrain ? boss.bob : 0), RADIUS * Math.cos(theta)); // svävningen är bara utseende (träffytan följer boss.y)
     // under entrén kommer den bakifrån längs siktlinjen, så att den hela tiden sitter mitt i revan
     const away = g.position.distanceTo(this.camera.position);
-    g.position.sub(this.camera.position).multiplyScalar((away + (1 - out) * 9) / away).add(this.camera.position);
+    if (!ent) g.position.sub(this.camera.position).multiplyScalar((away + (1 - out) * 9) / away).add(this.camera.position);
     // Tefatet vänds inte mot spelaren: det vetter mot kameran, lutar (undersidan syns) och snurrar långsamt runt sin egen axel. En liten stamp och krängning ger tyngd.
     const cam = this.camera.position, camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z), sw = boss.swayT;
-    const brain = level === 1 && TUNING.boss1Brain > 0 && boss.enter <= 0; // hjärnan styr lutningen: bank i sidled, pitch med höjdfarten (grundlutningen oförändrad)
+    const brain = level === 1 && TUNING.boss1Brain > 0 && (boss.enter <= 0 || ent); // hjärnan styr lutningen: bank i sidled, pitch med höjdfarten (grundlutningen oförändrad)
     g.rotation.set((TUNING.boss1Tilt * Math.PI) / 180 + 0.012 * Math.sin((sw * Math.PI * 2) / 9 + 1) + (brain ? boss.pitch : 0), camA + (brain ? boss.yaw * this.bossScreenDir(boss.theta, g.position) : 0), 0.018 * Math.sin((sw * Math.PI * 2) / 11) + (brain ? -boss.bank * this.bossScreenDir(boss.theta, g.position) : 0));
-    g.scale.setScalar((size / BOSS1_MODEL.diameter) * (0.2 + 0.8 * out));
+    g.scale.setScalar((size / BOSS1_MODEL.diameter) * (ent ? 1 : 0.2 + 0.8 * out));
     this.bossSpin += (dt * TUNING.boss1Spin * (brain ? boss.spin : 1) * Math.PI) / 180;
     if (this.bossInner) this.bossInner.rotation.y = this.bossSpin;
-    for (const mm of this.bossMats) { mm.envMapIntensity = TUNING.boss1Env; mm.roughness = TUNING.boss1Rough; mm.normalScale.setScalar(TUNING.boss1Normal); }
+    const eb = 1 + 1.6 * envBoost(ent ? et : this.wave && this.wave.clock >= 0 ? WAVE_START + this.wave.clock : 0); // skrovets reflexer förstärks kort vid vågen (bara tefatets egna material) och är sedan tillbaka
+    for (const mm of this.bossMats) { mm.envMapIntensity = TUNING.boss1Env * eb; mm.roughness = TUNING.boss1Rough; mm.normalScale.setScalar(TUNING.boss1Normal); }
     // lampor och energikälla: standardmönstret (boss1ufo.ts) tills bossens AI styr dem. Före varje skottring laddar de.
     const charge = boss.enter <= 0 && boss.ringTimer < RING_CHARGE ? 1 - boss.ringTimer / RING_CHARGE : 0;
-    idlePattern(fx, { time: this.time, out: boss.enter > 0 ? out : 1, rage: boss.rage, hit: boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0, charge });
+    idlePattern(fx, { time: this.time, out: boss.enter > 0 ? (ent ? 1 : out) : 1, rage: boss.rage, hit: boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0, charge });
     if (level === 1 && TUNING.boss1Brain > 0 && boss.enter <= 0) movementSignals(fx, LAMP_ANGLES, boss.mode, boss.velT, this.bossSpin, this.bossScreenDir(boss.theta, g.position), charge, this.time, boss.tell, boss.tellDir);
+    if (ent) { // entréns program tar lamporna och kärnan, och lämnar mjukt över till vanliga mönstret mot slutet
+      const w = programWeight(et);
+      for (let i = 0; i < fx.lamps.length; i++) fx.lamps[i] += (lampLevel(et, i, fx.lamps.length) - fx.lamps[i]) * w;
+      fx.core += (coreLevel(et) - fx.core) * w;
+    }
     fx.apply(TUNING.boss1Glow);
     if (this.bossCore) {
       const sm = this.bossCore.material as THREE.SpriteMaterial;
       sm.opacity = Math.min(1, 0.12 + 0.2 * fx.core);
       const cs = 0.38 + 0.1 * fx.core; this.bossCore.scale.set(cs, cs, 1);
     }
+  }
+
+  /** Bana 1:s entré: förvärmning av shaders (en gång, medan varningen pågår), släpper vågen i rätt ögonblick och uppdaterar den (egen klocka, så efterglöden lever kvar efter överlämningen). */
+  private updateBossWave(game: Game, dt: number, quality: number): void {
+    const boss = game.boss, g = this.bossMesh;
+    if (game.level !== 1 || !g) { if (this.wave) this.wave.reset(); return; }
+    if (!this.wave) { this.wave = new Boss1Wave(); this.scene.add(this.wave.group); }
+    const w = this.wave, t = game.entr.t, ent = boss.active && boss.enter > 0 && game.entranceOn;
+    if (this.warmed === 0) { // så fort bana 1:s tefat är laddat (långt före bossen): kompilera tefatets och vågens shaders parallellt (compileAsync blockerar inte bildrutan) och ladda upp texturerna
+      this.warmed = 1; const was = g.visible; g.visible = true; w.reveal(true);
+      this.renderer.compileAsync(this.scene, this.camera).then(() => { this.warmed = 2; }, () => { this.warmed = 2; });
+      g.visible = was; w.reveal(false);
+      for (const m of this.bossMats) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'] as const) { const tx = m[k]; if (tx) this.renderer.initTexture(tx); }
+    } else if (this.warmed === 2) { // shaders klara: en osynlig 1×1-ritning laddar upp tefatets och vågens geometri, så att första riktiga bilden inte hackar
+      this.warmed = 3; const was = g.visible; g.visible = true; w.reveal(true);
+      this.warmRT ??= new THREE.WebGLRenderTarget(1, 1);
+      const prev = this.renderer.getRenderTarget(); this.renderer.setRenderTarget(this.warmRT); this.renderer.render(this.scene, this.camera); this.renderer.setRenderTarget(prev);
+      g.visible = was; w.reveal(false);
+    }
+    if (t < WAVE_START - 0.05 || !boss.active) { if (!this.waveArmed || w.active) { w.reset(); } this.waveArmed = true; }
+    if (ent && this.waveArmed && t >= WAVE_START && this.warmed === 3) { // vågen släpps; nivån låses nu
+      this.waveArmed = false;
+      const q = TUNING.boss1WaveQ > 0 ? TUNING.boss1WaveQ : quality >= 0.7 ? 3 : quality >= 0.4 ? 2 : 1;
+      w.release(q);
+    }
+    const sdir = this.bossScreenDir(boss.theta, g.position);
+    w.update(dt, this.camera, g.position, ent ? t : ENTRANCE_TOTAL, boss.velT * sdir, boss.velY, ent && g.visible);
+    if (w.active && !g.visible) w.reset();
   }
 
   /** Bana 3:s boss, tefatet: svävar tungt framför dig (sker i spelets logik), snurrar långsamt runt sin lodräta axel och lutar mot kameran. */
@@ -1552,10 +1592,11 @@ export class Renderer {
 
     this.writeDebris(particles, game);
     this.updateCamera(dt, ship.theta, ship.velTheta, ship.y);
-    this.placeBoss(game.boss, game.level, dt);
+    this.placeBoss(game.boss, game.level, dt, game);
+    this.updateBossWave(game, dt, quality);
     this.placeBoss2(game.boss, game.level, ship.theta, dt);
     this.placeUfoBoss(game.boss, game.level, dt);
-    if (game.level === 1) this.rift.update(game.boss, this.camera, this.time); else this.rift.mesh.visible = false; // bana 2 kommer ur sanden
+    if (game.level === 1 && !game.entranceOn) this.rift.update(game.boss, this.camera, this.time); else this.rift.mesh.visible = false; // bana 2 kommer ur sanden
     this.sand.update(game.boss, game.level, this.time);
     if (this.desert) this.desert.update(this.time, this.camTheta, this.camera.position);
     if (this.ice && game.level === 3) this.ice.update(this.time, this.camTheta, this.camera.position);

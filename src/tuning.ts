@@ -136,6 +136,8 @@ export interface Tuning {
   boss1Rest: number; // vila efter en väjning (s)
   boss1Recover: number; // återhämtning efter ryck och väjning (s, mitt i spannet)
   boss1Chaos: number; // hur mycket den slingrar (x)
+  boss1Entrance: number; // 1 = bana 1:s boss kommer in med den filmiska entrén (≈4 s), 0 = gamla entrén
+  boss1WaveQ: number; // energivågens nivå: 0 = följer grafikkvaliteten, 1 = låg, 2 = mellan, 3 = hög (för test)
   boss1Aggro: number; // hur ofta den ryckar och flankerar (x)
   rouletteBomb: number; // bana 1–2, full POWER-mätare: vikt för BOMB (chansen = vikten delat med summan av vikterna som går att få)
   rouletteShield: number; // vikt för SHIELD
@@ -335,6 +337,8 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1Rest', group: 'Boss bana 1 (tefat)', label: 'Vila efter väjning (s)', min: 0, max: 8, step: 0.1, value: 2.5 },
   { key: 'boss1Recover', group: 'Boss bana 1 (tefat)', label: 'Återhämtning (s)', min: 0.6, max: 3, step: 0.1, value: 1.4 },
   { key: 'boss1Chaos', group: 'Boss bana 1 (tefat)', label: 'Slingrande (x)', min: 0, max: 2, step: 0.1, value: 1 },
+  { key: 'boss1Entrance', group: 'Boss bana 1 (tefat)', label: 'Filmisk entré (1) / gammal (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1WaveQ', group: 'Boss bana 1 (tefat)', label: 'Vågens nivå (0 auto, 1 låg, 2 mellan, 3 hög)', min: 0, max: 3, step: 1, value: 0 },
   { key: 'boss1Aggro', group: 'Boss bana 1 (tefat)', label: 'Ryck och flankering (x)', min: 0, max: 2, step: 0.1, value: 1 },
   { key: 'burstCooldown', group: 'Phantom', label: 'Överdrift: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
   { key: 'pierceTime', group: 'Raptor', label: 'Pierce: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
