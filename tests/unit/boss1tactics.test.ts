@@ -72,3 +72,30 @@ describe('Plasma Burst under naturlig rörelse', () => {
     expect(starts).toBeGreaterThanOrEqual(8); expect(moved).toBeGreaterThan(1);
   });
 });
+
+describe('Stridsavstånd', () => {
+  it('önskat sidoavstånd per läge ligger i tuning-intervallen (hover 18–22, pursue 16–20, reposition 18–24, flank 18–22, retreat 24–28)', () => {
+    const want: Record<string, [number, number]> = { hover: [18, 22], pursue: [16, 20], reposition: [18, 24], flank: [18, 22], retreat: [24, 28] };
+    for (const [m, [lo, hi]] of Object.entries(want)) for (let seed = 1; seed <= 20; seed++) {
+      const br = new Boss1Brain(seed); br['enter'](m as never); const d = Math.abs(br['slotDist']); expect(d).toBeGreaterThanOrEqual(lo); expect(d).toBeLessThanOrEqual(hi);
+    }
+    expect(TUNING.boss1RetreatAt).toBe(13); expect(TUNING.boss1MinDist).toBe(13);
+  });
+  it('i vanlig strid håller bossen ca 13–31 enheter i sidled (mjukt, utanför ryck, väjning, återhämtning och sök)', () => {
+    let n = 0, near = 0, far = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const br = new Boss1Brain(seed), b = mkB(0.9, 12), o = mkO({ y: 8 });
+      for (let i = 0; i < 120 * 60; i++) {
+        br.step(DT, DT, b, o, []);
+        if (!['hover', 'pursue', 'reposition', 'retreat'].includes(br.mode) || i < 120 * 5) continue;
+        const dx = Math.abs(angleDiff(b.theta, o.theta)) * R, dy = Math.abs(b.y - o.y); if (dy < 3.5) { n++; if (dx < 10) near++; if (dx > 33) far++; } // jämsides i höjd (sidbyten över dig sker 4,6 ovanför eller under och räknas inte)
+      }
+    }
+    expect(n).toBeGreaterThan(1000); expect(near / n).toBeLessThan(0.1); expect(far / n).toBeLessThan(0.02);
+  });
+  it('bossen jagar inte för fort när den redan ligger på önskat avstånd: ingen uppsnabbning under 24 enheter', () => {
+    const br = new Boss1Brain(2), b = mkB(0.4, 8), o = mkO({ theta: 0, y: 8 }); // 19 enheter bort
+    let vmax = 0; for (let i = 0; i < 120 * 4; i++) { br.step(DT, DT, b, o, []); if (Math.abs(angleDiff(b.theta, o.theta)) * R < 24) vmax = Math.max(vmax, Math.abs(b.velT)); }
+    expect(vmax).toBeLessThanOrEqual(TUNING.boss1Speed + 1.5);
+  });
+});

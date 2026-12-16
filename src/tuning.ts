@@ -153,6 +153,20 @@ export interface Tuning {
   boss1OutMax: number; // längst tid utanför skottlinjen innan den återvänder dit (s)
   boss1ModeMin: number; // lägenas minimitider (x)
   boss1FlankCool: number; // vila mellan flankeringar (s)
+  boss1DistHoverLo: number;
+  boss1DistHoverHi: number;
+  boss1DistPursueLo: number;
+  boss1DistPursueHi: number;
+  boss1DistRepoLo: number;
+  boss1DistRepoHi: number;
+  boss1DistFlankLo: number;
+  boss1DistFlankHi: number;
+  boss1DistRetreatLo: number;
+  boss1DistRetreatHi: number;
+  boss1RetreatAt: number;
+  boss1MinDist: number;
+  boss1MaxDist: number;
+  // Avstånd (enheter, längs banan) till skeppet: önskat sidoavstånd per läge, retreat-tröskel, och ett mjukt minimum/maximum i strid som brus och framförhållning inte kan bryta (sidbyten, väjning, Tractor, Ambush och Plasma Beam berörs inte). Största avståndet ligger under den synliga bågen (camArc 38° = ca 32 enheter) och skottens räckvidd (34).
   boss1BurstRange: number; // Plasma Burst: längsta avstånd (enheter) bossen väljer den på
   boss1BurstCool: number; // Plasma Burst: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1PlasmaCool: number; // Plasma Beam: vila mellan två gånger (s; 70 % av det när bossen är arg)
@@ -370,6 +384,19 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1LineMax', group: 'Boss bana 1 (tefat)', label: 'Längst i din skottlinje (s)', min: 0.5, max: 10, step: 0.1, value: 1.5 },
   { key: 'boss1OutMax', group: 'Boss bana 1 (tefat)', label: 'Längst utanför skottlinjen (s)', min: 2, max: 15, step: 0.5, value: 6 },
   { key: 'boss1ModeMin', group: 'Boss bana 1 (tefat)', label: 'Lägenas minimitider (x)', min: 0.2, max: 2, step: 0.05, value: 1 },
+  { key: 'boss1DistHoverLo', group: 'Boss bana 1 (tefat)', label: 'Avstånd hover: från (enh)', min: 10, max: 40, step: 0.5, value: 18 },
+  { key: 'boss1DistHoverHi', group: 'Boss bana 1 (tefat)', label: 'Avstånd hover: till (enh)', min: 10, max: 40, step: 0.5, value: 22 },
+  { key: 'boss1DistPursueLo', group: 'Boss bana 1 (tefat)', label: 'Avstånd pursue: från (enh)', min: 6, max: 40, step: 0.5, value: 16 },
+  { key: 'boss1DistPursueHi', group: 'Boss bana 1 (tefat)', label: 'Avstånd pursue: till (enh)', min: 6, max: 40, step: 0.5, value: 20 },
+  { key: 'boss1DistRepoLo', group: 'Boss bana 1 (tefat)', label: 'Avstånd reposition: från (enh)', min: 8, max: 40, step: 0.5, value: 18 },
+  { key: 'boss1DistRepoHi', group: 'Boss bana 1 (tefat)', label: 'Avstånd reposition: till (enh)', min: 8, max: 40, step: 0.5, value: 24 },
+  { key: 'boss1DistFlankLo', group: 'Boss bana 1 (tefat)', label: 'Avstånd flankering: från (enh)', min: 8, max: 40, step: 0.5, value: 18 },
+  { key: 'boss1DistFlankHi', group: 'Boss bana 1 (tefat)', label: 'Avstånd flankering: till (enh)', min: 8, max: 40, step: 0.5, value: 22 },
+  { key: 'boss1DistRetreatLo', group: 'Boss bana 1 (tefat)', label: 'Avstånd retreat: från (enh)', min: 14, max: 45, step: 0.5, value: 24 },
+  { key: 'boss1DistRetreatHi', group: 'Boss bana 1 (tefat)', label: 'Avstånd retreat: till (enh)', min: 14, max: 45, step: 0.5, value: 28 },
+  { key: 'boss1RetreatAt', group: 'Boss bana 1 (tefat)', label: 'Retreat när närmare än (enh)', min: 4, max: 25, step: 0.5, value: 13 },
+  { key: 'boss1MinDist', group: 'Boss bana 1 (tefat)', label: 'Mjukt minimiavstånd i strid (enh)', min: 0, max: 25, step: 0.5, value: 13 },
+  { key: 'boss1MaxDist', group: 'Boss bana 1 (tefat)', label: 'Mjukt största avstånd i strid (enh)', min: 20, max: 40, step: 0.5, value: 29 },
   { key: 'boss1FlankCool', group: 'Boss bana 1 (tefat)', label: 'Flankering: vila mellan (s)', min: 2, max: 30, step: 0.5, value: 5 },
   { key: 'boss1BurstRange', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst: längsta avstånd (enh)', min: 15, max: 60, step: 1, value: 38 },
   { key: 'boss1Plasma', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },

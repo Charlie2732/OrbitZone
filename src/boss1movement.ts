@@ -33,6 +33,12 @@ const BUF = 16;
 const FIRE_RANGE = 34; // Phantoms skott når ca 36 enheter
 export const OUT_OF_LINE_MAX = 2.2; // det gamla värdet (gäller bara när taktiska positionsbyten är av; annars TUNING.boss1OutMax)
 export const TAC_REPICK = 2.2;
+/** Avståndsgränser (enheter) som hör ihop med det önskade stridsavståndet 16–24: jakt, ryck, sidolåsning och uppsnabbad jakt börjar först utanför det. */
+const DASH_LEN = 20; // ett ryck är ca 20 enheter (toppfart 21, kryssfart 12 vid inbromsningen)
+const PURSUE_FROM = 22, DASH_FROM = 26, FAR_D = 28, CHASE_FROM = 24;
+/** Mjukt max/min (bredd 2): kontinuerligt, ingen knyck i målet. */
+const softMax = (a: number, b: number): number => 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + 4));
+const softMin = (a: number, b: number): number => a + b - softMax(a, b);
 /** Så nära tak och golv ligger bossen aldrig vid en taktisk höjdplats: den måste kunna väja åt båda hållen. */
 const EVADE_ROOM = 2.5; // sedan ompositionerar bossen sig in i skottlinjen (s)
 
@@ -372,15 +378,17 @@ export class Boss1Brain {
     return ahead > 0 && ahead < FIRE_RANGE && Math.abs(b.y - this.bY) < obs.ry + 1.0;
   }
 
+  /** Önskat sidoavstånd: slumpat mellan två tuning-värden (ordningen spelar ingen roll). */
+  private dRand(a: number, b: number): number { return Math.min(a, b) + Math.abs(b - a) * this.rand(); }
   private enter(m: Boss1Mode): void {
     this.mode = m; this.modeT = 0;
     this.inline = false; this.slotYOff = 0; this.slotFollow = 0.45; this.slotDist = 14;
     switch (m) {
-      case 'hover': this.slotDist = 12 + 4 * this.rand(); break;
-      case 'pursue': this.slotDist = 8 + 3 * this.rand(); this.slotFollow = 0.8; break;
-      case 'reposition': this.slotDist = 11 + 9 * this.rand(); this.slotFollow = 0.2 + 0.7 * this.rand(); break;
-      case 'retreat': this.slotDist = 23 + 5 * this.rand(); break;
-      case 'flank': this.slotDist = -(11 + 3 * this.rand()); this.flankSide = this.rand() < 0.5 ? 1 : -1; this.flankCool = 12; break;
+      case 'hover': this.slotDist = this.dRand(TUNING.boss1DistHoverLo, TUNING.boss1DistHoverHi); break;
+      case 'pursue': this.slotDist = this.dRand(TUNING.boss1DistPursueLo, TUNING.boss1DistPursueHi); this.slotFollow = 0.8; break;
+      case 'reposition': this.slotDist = this.dRand(TUNING.boss1DistRepoLo, TUNING.boss1DistRepoHi); this.slotFollow = 0.2 + 0.7 * this.rand(); break;
+      case 'retreat': this.slotDist = this.dRand(TUNING.boss1DistRetreatLo, TUNING.boss1DistRetreatHi); break;
+      case 'flank': this.slotDist = -this.dRand(TUNING.boss1DistFlankLo, TUNING.boss1DistFlankHi); this.flankSide = this.rand() < 0.5 ? 1 : -1; this.flankCool = 12; break;
       case 'dash': this.phase = 0; this.phaseT = 0; this.holdFor = 0.1 + 0.2 * this.rand(); this.dashCool = 4; this.dashes++; this.tellT = DASH_TELL; this.dashInit = false; break;
       case 'evade': this.phase = 0; this.phaseT = 0; this.evadeT = 0; break;
       case 'recover': this.recoverLeft = (1.2 + 0.4 * this.rand()) * (TUNING.boss1Recover / 1.4); break;
@@ -398,7 +406,7 @@ export class Boss1Brain {
     this.tacT = 0;
     if (TUNING.boss1Tactics <= 0) { this.tacSide = 1; this.tacY = 0; return; }
     const vf = this.bVt * RADIUS * this.bFace, fwd = clamp(vf / 8, 0, 1), roomUp = obs.yHi - EVADE_ROOM - (this.bY + 5), roomDn = this.bY - 5 - (obs.yLo + EVADE_ROOM); // höjdplatserna lämnar utrymme att väja åt båda hållen
-    const sideSc = [0.5 + 0.25 * fwd - 0.35 * this.aim, 0.25 + 0.45 * this.aim + 0.25 * this.still + 0.15 * (vf > 6 ? 1 : 0)];
+    const sideSc = [0.6 + 0.25 * fwd - 0.35 * this.aim, 0.25 + 0.45 * this.aim + 0.25 * this.still + 0.15 * (vf > 6 ? 1 : 0)];
     const lvlSc = [0.2, roomUp < 0 ? -9 : 0.28 + 0.3 * this.aim + 0.2 * clamp(roomUp / 5, 0, 1), roomDn < 0 ? -9 : 0.25 + 0.3 * this.aim + 0.2 * clamp(roomDn / 5, 0, 1)];
     let best = 0, bs = -1e9;
     for (let c = 0; c < 6; c++) {
@@ -412,7 +420,7 @@ export class Boss1Brain {
     const lvl = best % 3; this.tacSide = best < 3 ? 1 : -1; this.tacY = lvl === 0 ? 0 : (lvl === 1 ? 1 : -1) * (5 + 2 * this.rand());
     this.lastSlot = best; this.tacMoves++;
   }
-  private enterInline(): void { this.tacSide = 1; this.tacY = 0; this.enter('reposition'); this.inline = true; this.slotDist = 11 + 7 * this.rand(); this.slotFollow = 1; this.slotYOff = (this.rand() - 0.5) * 0.8; }
+  private enterInline(): void { this.tacSide = 1; this.tacY = 0; this.enter('reposition'); this.inline = true; this.slotDist = this.dRand(TUNING.boss1DistRepoLo, TUNING.boss1DistRepoHi); this.slotFollow = 1; this.slotYOff = (this.rand() - 0.5) * 0.8; }
 
   private decide(b: Boss, obs: Observation): void {
     const m = this.mode;
@@ -437,11 +445,12 @@ export class Boss1Brain {
     const noise = (): number => this.rand() * 0.3;
     let best = 'hover' as Boss1Mode, bs = (tac ? 0.35 : 0.45) + (!tac && this.inFireLine(b, obs) ? 0.25 : 0) + noise() - (m === 'hover' ? (tac ? 0.3 : 0.15) : 0);
     const consider = (mm: Boss1Mode, s: number): void => { const v = s + noise() - (m === mm ? 0.3 : 0); if (v > bs) { bs = v; best = mm; } };
-    consider('pursue', 0.2 + 0.6 * clamp((d - 14) / 10, 0, 1) + 0.3 * this.flee);
+    consider('pursue', 0.2 + 0.6 * clamp((d - PURSUE_FROM) / 10, 0, 1) + 0.3 * this.flee); // jakt först när den ligger längre bort än det önskade stridsavståndet
     consider('reposition', (tac ? 0.4 : 0.25) + 0.2 * this.still + 0.2 * this.aim);
-    consider('retreat', 0.05 + 0.9 * clamp((8 - d) / 4, 0, 1) + 0.2 * this.aim * (d < 14 ? 1 : 0));
-    if (this.flankCool <= 0 && d < (tac ? 24 : 20) && (this.still > 0.5 || tac)) consider('flank', (tac ? 0.65 : 0.55) * aggro);
-    if (!b.burst && this.dashCool <= 0 && !(d > 24 && this.flee > 0.3) && this.dashPathClear(b, obs)) consider('dash', ((tac ? 0.35 : 0.1) + 0.6 * clamp((d - 20) / 8, 0, 1) + 0.4 * this.flee) * aggro);
+    const rAt = TUNING.boss1RetreatAt;
+    consider('retreat', 0.05 + 0.9 * clamp((rAt - d) / 4, 0, 1) + 0.2 * this.aim * (d < rAt + 1 ? 1 : 0));
+    if (this.flankCool <= 0 && d < (tac ? 32 : 28) && (this.still > 0.5 || tac)) consider('flank', (tac ? 0.65 : 0.55) * aggro);
+    if (!b.burst && this.dashCool <= 0 && !(d > 24 && this.flee > 0.3) && this.dashPathClear(b, obs)) consider('dash', ((tac ? 0.35 : 0.1) + 0.6 * clamp((d - DASH_FROM) / 8, 0, 1) + 0.4 * this.flee) * aggro);
     if (best === 'dash') {
       const want = angleDiff(this.bTheta + (this.bFace * 12) / RADIUS, b.theta) * RADIUS;
       this.dashDir = d < 7 ? (relX >= 0 ? 1 : -1) : want >= 0 ? 1 : -1;
@@ -452,11 +461,12 @@ export class Boss1Brain {
   }
 
   private dashPathClear(b: Boss, obs: Observation): boolean { return this.dashClear(b, obs, 1) || this.dashClear(b, obs, -1); }
-  /** Ett ryck är ca 14 enheter. Det får inte korsa skeppets ruta (utom på säkert höjdavstånd). */
+  /** Ett ryck är ca DASH_LEN enheter. Det får inte korsa skeppets ruta (utom på säkert höjdavstånd). */
   private dashClear(b: Boss, obs: Observation, dir: 1 | -1): boolean {
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = Math.abs(b.y - this.bY);
     if (relY >= obs.ry + 3.4) return true;
-    const end = relX + dir * 14, box = obs.rx + 3;
+    const end = relX + dir * DASH_LEN, box = obs.rx + 3;
+    if (Math.abs(end) > TUNING.boss1MaxDist + 4) return false; // ryckets slut ska ligga inom synfältet
     return (relX > box && end > box) || (relX < -box && end < -box) || (Math.abs(relX) > box && Math.abs(end) > box && relX * end > 0);
   }
 
@@ -481,9 +491,14 @@ export class Boss1Brain {
     this.nX = clamp(this.nX, -5 * sc * amp, 5 * sc * amp); this.nY = clamp(this.nY, -2 * sc, 2 * sc);
     // önskat läge relativt skeppets bild: framför dess nos (+) eller bakom (-)
     // långt bort stannar den på sin nuvarande sida (den jagar efter, i stället för att försöka köra om skeppet)
-    const far = Math.hypot(relX, relY) > 20 && this.mode !== 'flank' && this.mode !== 'retreat', side = far ? (relX * this.bFace >= 0 ? 1 : -1) : this.tacSide;
-    let tRel = this.bFace * side * Math.abs(this.slotDist) + this.nX + clamp(this.bVt * R * 0.3, -5, 5);
-    if (this.slotDist < 0 && !far) tRel = this.bFace * this.slotDist + this.nX + clamp(this.bVt * R * 0.3, -5, 5); // flankering: bakom
+    const far = Math.hypot(relX, relY) > FAR_D && this.mode !== 'flank' && this.mode !== 'retreat', side = far ? (relX * this.bFace >= 0 ? 1 : -1) : this.tacSide;
+    let tBase = this.bFace * side * Math.abs(this.slotDist);
+    if (this.slotDist < 0 && !far) tBase = this.bFace * this.slotDist; // flankering: bakom
+    let tRel = tBase + this.nX + clamp(this.bVt * R * 0.3, -5, 5);
+    if (tBase !== 0 && (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'retreat' || this.mode === 'flank')) { // mjukt min- och maxavstånd efter brus och framförhållning (rör inte sidbyten: tecknet behålls; väjning, Tractor, Ambush och Plasma Beam går inte hit)
+      const s0 = tBase >= 0 ? 1 : -1, mag = softMin(softMax(s0 * tRel, TUNING.boss1MinDist), TUNING.boss1MaxDist);
+      tRel = s0 * mag;
+    }
     const em = this.tacY !== 0 && this.mode !== 'flank' ? EVADE_ROOM : 0;
     let tY = clamp(BOSS_BASE_Y + (this.bY - BOSS_BASE_Y) * this.slotFollow + this.slotYOff + this.nY, obs.yLo + em, obs.yHi - em);
     const boxX = obs.rx + 2.6 + Math.abs(this.bVt * R) * 0.3, boxY = obs.ry + 2.2;
@@ -512,7 +527,7 @@ export class Boss1Brain {
     let errX = tRel - relX, errY = tY - b.y;
     let vmaxX = cruise, vmaxY = cruise * 0.67, ax = a, dx = brk, ay = a, dy = brk;
     // långt bort: den hinner ikapp (annars lämnar den bild när du flyger iväg fortare än kryssfarten)
-    if (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'search') vmaxX += Math.max(0, TUNING.boss1Dash - cruise) * clamp((Math.hypot(relX, relY) - 18) / 14, 0, 1); // upp till rycktoppfarten (21) på 32 enheters avstånd
+    if (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'search') vmaxX += Math.max(0, TUNING.boss1Dash - cruise) * clamp((Math.hypot(relX, relY) - CHASE_FROM) / 8, 0, 1); // upp till rycktoppfarten (21) på 32 enheters avstånd
     if (this.guardT > 0 && (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'retreat' || this.mode === 'search')) { vmaxX = Math.min(vmaxX, cruise * 0.3); vmaxY = Math.min(vmaxY, cruise * 0.2); }
     switch (this.mode) {
       case 'recover': {
