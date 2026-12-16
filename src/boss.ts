@@ -42,6 +42,8 @@ export class Boss {
   /** Bana 1:s Plasma Burst (boss1burst.ts): pågår (inga samtidiga attacker), fas (BU_*), sekunder i fasen, mönster (BP_*), uppladdning 0..1 och mynningsblixt 0..1 (bara utseendet). burstOut/burstN: skotten som avfyras den här tick:en (theta, y, fart i sidled, fart i höjd, färg), hämtas av spelet. */
   burst = false; burstPhase = 0; burstT = 0; burstPattern = 0; burstCharge = 0; burstFlash = 0;
   burstOut = new Float64Array(40); burstN = 0;
+  /** Bana 1:s Repulsor Wave (boss1repulsor.ts): pågår (inga samtidiga attacker), fas (RP_*), sekunder i fasen, uppladdning 0..1. hitsTaken räknar träffar på bossen (för aktiveringen). */
+  repulsor = false; repulsorPhase = 0; repulsorT = 0; repulsorCharge = 0; hitsTaken = 0;
   /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
   trackY = 0;
   /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */

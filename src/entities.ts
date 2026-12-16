@@ -14,6 +14,7 @@ import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
 import { PL_FIRE, inPlasma } from './boss1plasma';
 import { BURST_LIFE, BURST_MAX_LIVE } from './boss1burst';
+import { RP_WAVE, REPULSOR_PUSH_T, REPULSOR_ROOF_MARGIN, repulsorRadius, repulsorPush, pushProgress } from './boss1repulsor';
 import { Boss, bossShape, setScorpion, setUfoBoss, setBoss1Ufo, SINK_TIME, BURROW_EVERY, BOSS_BASE_Y, BEAM_LENGTH, BEAM_HALF, BEAM_WARN, BEAM_FIRE, RING_COUNT, ENTER_TIME } from './boss';
 
 /** fireDir: -1 skjuter åt vänster, 1 åt höger, 0 (eller utelämnad) = dit skeppet tittar. */
@@ -545,6 +546,30 @@ export class Game {
   }
 
   /** Tractor Beam (boss1tractor.ts): dragkraften läggs som extra läge ovanpå din egen styrning (skeppets fart och tröghet är orörda), så du kan alltid flyga loss. Ingen dragning medan du väjer/är osynlig. */
+  /** Repulsor Wave: knuffen. En enda mjuk förflyttning (ingen fart att styra bort, ingen teleportering) i det ögonblick den synliga fronten (samma radiefunktion) når skeppet. */
+  private push = { active: false, t: 0, s: 0, nx: 1, ny: 0, done: 0, hit: false };
+  private readonly pushTmp = { s: 0, nx: 1, ny: 0 };
+  private repulsorPush(dt: number): void {
+    const b = this.boss, ship = this.ship, p = this.push;
+    const waving = b.active && b.repulsor && b.repulsorPhase === RP_WAVE;
+    if (!waving) p.hit = false; // nästa våg får träffa igen
+    const immune = ship.dodgeLeft > 0 || ship.arrive > 0 || !ship.alive; // väjningen (och Phantoms osynlighet under den) påverkas aldrig
+    if (waving && !p.hit) {
+      const dx = angleDiff(ship.theta, b.theta) * RADIUS, dy = ship.y - b.y, D = Math.hypot(dx, dy), range = TUNING.boss1RepulsorRange;
+      if (D < range && repulsorRadius(b.repulsorT, range) >= D) {
+        p.hit = true; // en våg träffar högst en gång
+        if (!immune) { const q = repulsorPush(dx, dy, range, TUNING.boss1RepulsorForce, this.pushTmp, dx >= 0 ? 1 : -1); p.active = q.s > 0; p.t = 0; p.done = 0; p.s = q.s; p.nx = q.nx; p.ny = q.ny; }
+      }
+    }
+    if (!p.active) return;
+    if (immune) { p.active = false; return; }
+    p.t += dt; const prog = pushProgress(p.t / REPULSOR_PUSH_T), step = p.s * (prog - p.done); p.done = prog;
+    if (p.t >= REPULSOR_PUSH_T) p.active = false;
+    ship.theta = wrapAngle(ship.theta + (p.nx * step) / RADIUS);
+    const dyp = p.ny * step, floor = Math.max(Y_MIN, crashY() + REPULSOR_ROOF_MARGIN); // knuffen trycker aldrig ned under den vanliga flyghöjden över taken (en redan lägre höjd lämnas orörd), och stannar under taket
+    ship.y = dyp < 0 ? Math.max(ship.y + dyp, Math.min(ship.y, floor)) : Math.min(Y_MAX, ship.y + dyp);
+  }
+
   private tractorPull(dt: number): void {
     const b = this.boss, ship = this.ship;
     if (!b.active || b.tractorPull <= 0 || ship.dodgeLeft > 0 || ship.arrive > 0) return;
@@ -886,6 +911,7 @@ export class Game {
     b.tractor = false; b.tractorPhase = 0; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0; b.tractorStrong = false;
     b.plasma = false; b.plasmaPhase = 0; b.plasmaT = 0; b.plasmaCharge = 0; b.plasmaBeam = 0;
     b.burst = false; b.burstPhase = 0; b.burstT = 0; b.burstCharge = 0; b.burstFlash = 0; b.burstN = 0;
+    b.repulsor = false; b.repulsorPhase = 0; b.repulsorT = 0; b.repulsorCharge = 0; b.hitsTaken = 0; this.push.active = false;
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.bank = 0; b.pitch = 0; b.mode = 'hover'; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
     if (this.level === 1) b.ringTimer = 1e9; // bana 1:s tefat har ingen skottring (varken skott, förvarning eller timerberoenden)
@@ -1159,6 +1185,7 @@ export class Game {
       ship.cloak = this.burst; // Phantom
       stepShip(ship, input, dt);
       this.tractorPull(dt);
+      this.repulsorPush(dt);
       if (this.level === 4) { input.moveX = keepX; input.fireDir = keepDir; ship.facing = 1; }
       if (ship.turning > 0) ship.turning -= dt;
       if (ship.facing !== faced) ship.turning = TURN_FIRE_HOLD;
@@ -1934,7 +1961,7 @@ export class Game {
   private killShip(hooks: Hooks, absorbable = true): void {
     const ship = this.ship;
     if (absorbable && ship.carried) { ship.carried = false; ship.grace = TUNING.shieldGrace; hooks.shieldBroke?.(ship); return; } // den burna skölden tar träffen: inget liv förloras
-    ship.alive = false;
+    ship.alive = false; this.push.active = false;
     this.combo = 1; this.comboT = 0; // blir du träffad nollställs kombot
     if (this.level === 3) this.boss.pressure = -0.5; // tefatet blir lugnare när du dött
     ship.respawnTimer = RESPAWN_DELAY;
@@ -1945,7 +1972,7 @@ export class Game {
   private damageBoss(amount: number, strong: boolean, hooks: Hooks): void {
     const boss = this.boss;
     if (!boss.active || boss.enter > 0 || boss.burrow || this.bossGhost) return; // Hyperspeed Ambush: oträffbar under hög fart (boss1ambush.ts)
-    boss.hp -= amount;
+    boss.hp -= amount; boss.hitsTaken++;
     boss.flash = 0.12;
     hooks.bossHit?.(strong, boss);
     if (boss.hp <= 0) {

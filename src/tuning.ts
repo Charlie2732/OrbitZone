@@ -168,6 +168,14 @@ export interface Tuning {
   boss1MaxDist: number;
   // Avstånd (enheter, längs banan) till skeppet: önskat sidoavstånd per läge, retreat-tröskel, och ett mjukt minimum/maximum i strid som brus och framförhållning inte kan bryta (sidbyten, väjning, Tractor, Ambush och Plasma Beam berörs inte). Största avståndet ligger under den synliga bågen (camArc 38° = ca 32 enheter) och skottens räckvidd (34).
   boss1BurstRange: number; // Plasma Burst: längsta avstånd (enheter) bossen väljer den på
+  boss1Repulsor: number; // 1 = bana 1:s boss kan släppa Repulsor Wave (chockvåg som knuffar bort dig vid närstrid och intensiv beskjutning), 0 = av
+  boss1RepulsorCool: number; // Repulsor Wave: vila mellan två gånger (s; 70 % av det när bossen är arg)
+  boss1RepulsorFirst: number; // Repulsor Wave: tidigast efter så här lång tid (s) från bossens start
+  boss1RepulsorNear: number; // Repulsor Wave: bossens bild av dig måste ligga närmare än så här (enheter) under en kort stund
+  boss1RepulsorHits: number; // Repulsor Wave: så många träffar på bossen inom 1,5 s krävs (intensiv beskjutning)
+  boss1RepulsorRange: number; // Repulsor Wave: vågens räckvidd (enheter); den synliga fronten och knuffen använder samma värde
+  boss1RepulsorForce: number; // Repulsor Wave: knuffens längd (enheter) nära bossen; avtar linjärt till 0 vid räckvidden
+  boss1RepulsorCharge: number; // Repulsor Wave: uppladdningen/förvarningen (s)
   boss1BurstCool: number; // Plasma Burst: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1PlasmaCool: number; // Plasma Beam: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1TractorPull: number; // Tractor Beam: dragkraftens styrka (1 = normal; taket följer alltid skeppets egen toppfart, så det går alltid att flyga loss)
@@ -399,6 +407,14 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1MaxDist', group: 'Boss bana 1 (tefat)', label: 'Mjukt största avstånd i strid (enh)', min: 20, max: 40, step: 0.5, value: 29 },
   { key: 'boss1FlankCool', group: 'Boss bana 1 (tefat)', label: 'Flankering: vila mellan (s)', min: 2, max: 30, step: 0.5, value: 5 },
   { key: 'boss1BurstRange', group: 'Boss bana 1 (tefat)', label: 'Plasma Burst: längsta avstånd (enh)', min: 15, max: 60, step: 1, value: 38 },
+  { key: 'boss1Repulsor', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1RepulsorCool', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: vila mellan (s)', min: 2, max: 40, step: 0.5, value: 8 },
+  { key: 'boss1RepulsorFirst', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: första tidigast efter (s)', min: 0, max: 40, step: 0.5, value: 6 },
+  { key: 'boss1RepulsorNear', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: närhetsavstånd (enh)', min: 4, max: 30, step: 0.5, value: 11 },
+  { key: 'boss1RepulsorHits', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: träffar inom 1,5 s', min: 1, max: 12, step: 1, value: 3 },
+  { key: 'boss1RepulsorRange', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: räckvidd (enh)', min: 6, max: 30, step: 0.5, value: 15 },
+  { key: 'boss1RepulsorForce', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: knuff nära bossen (enh)', min: 0, max: 20, step: 0.5, value: 8 },
+  { key: 'boss1RepulsorCharge', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: uppladdning (s)', min: 0.3, max: 2, step: 0.05, value: 0.7 },
   { key: 'boss1Plasma', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1PlasmaCool', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam: vila mellan (s)', min: 1, max: 40, step: 0.25, value: 1.5 },
   { key: 'boss1Tractor', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
