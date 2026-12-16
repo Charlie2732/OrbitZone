@@ -28,14 +28,11 @@ describe('bana 1:s boss: tefatet, träffyta', () => {
     g.startLevel(3); g.startBoss();
     expect(bossShape().size).toBe(TUNING.ufoSize);
   });
-  it('skottringen utgår från energikällan under tefatet', () => {
+  it('bana 1:s tefat skjuter ingen skottring (varken från energikällan eller någon annanstans)', () => {
     const g = new Game(0, true); g.startLevel(1); g.startBoss(); g.boss.enter = 0; g.boss.ringTimer = 0.001;
     g.ship.arrive = 0;
     g.update(1 / 120, { moveX: 0, moveY: 0, fire: false }, hooks);
-    const b = g.enemyBullets.filter((x) => x.alive);
-    expect(b.length).toBeGreaterThan(5);
-    const sh = bossShape();
-    for (const x of b) expect(Math.abs(x.y - (g.boss.y + sh.eyeDy))).toBeLessThan(0.5);
+    expect(g.enemyBullets.filter((x) => x.alive && x.kind === 'boll').length).toBe(0);
   });
 });
 

@@ -104,14 +104,14 @@ describe('bossens attacker', () => {
     expect(Math.min(...ring.map((b) => b.velTheta * RADIUS))).toBeGreaterThan(g.boss.velT * 0.9);
   });
   it('ringen har en lucka att slinka igenom', () => {
-    const g = new Game(0, true), h = mk();
+    const g = new Game(0, true), h = mk(); g.level = 4; // bana 1:s tefat har ingen skottring längre: ringen gäller övriga bossar
     g.startBoss(h); g.boss.enter = 0; g.boss.ringTimer = 0.001;
     g.update(1 / 120, none, h);
     expect(g.enemyBullets.filter((b) => b.alive && b.kind === 'boll').length).toBe(15);
   });
   it('skjuter en ring av små skott var 5:e sekund som växer', () => {
     TUNING.bossRingGap = 0;
-    const g = new Game(0, true), h = mk();
+    const g = new Game(0, true), h = mk(); g.level = 4;
     g.startBoss(h); g.boss.enter = 0;
     g.ship.theta = 2.5;
     run(g, h, 3.2); // första ringen efter 3 s
@@ -127,7 +127,7 @@ describe('bossens attacker', () => {
   it('ringen är rund och skjuts mot dit du är', () => {
     TUNING.bossRingGap = 0;
     for (const sideTheta of [2.5, -2.5, 0.8]) {
-      const g = new Game(0, true), h = mk();
+      const g = new Game(0, true), h = mk(); g.level = 4;
       g.startBoss(h); g.boss.enter = 0;
       g.ship.theta = sideTheta; g.ship.velTheta = 0; g.ship.y = 8;
       run(g, h, 3.05);
@@ -231,7 +231,7 @@ describe('smart boss', () => {
     expect(Math.abs(g2.boss.velY - w0)).toBeLessThan(2);
   });
   it('under halva livet blir bossen arg och skjuter oftare', () => {
-    const calm = new Game(0, true), angry = new Game(0, true), h = mk();
+    const calm = new Game(0, true), angry = new Game(0, true), h = mk(); calm.level = 4; angry.level = 4;
     calm.startBoss(h); angry.startBoss(h); calm.boss.enter = 0; angry.boss.enter = 0;
     angry.boss.hp = Math.floor(angry.boss.maxHp * 0.4);
     expect(angry.boss.rage).toBe(true);

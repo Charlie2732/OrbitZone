@@ -17,6 +17,8 @@ import { makeSandPlume } from './sandplume';
 import { Boss1Wave } from './boss1wave';
 import { ENTRANCE_TOTAL, WAVE_START, lampLevel, coreLevel, programWeight, envBoost } from './boss1entrance';
 import { Boss1AmbushFx } from './boss1ambushfx';
+import { Boss1TractorFx } from './boss1tractorfx';
+import { tractorSignals } from './boss1tractor';
 import { PH_SURGE, PH_BRAKE, speedLevel, ambushSignals } from './boss1ambush';
 import { prepareBoss1Ufo, idlePattern, BOSS1_MODEL, LAMP_ANGLES, type Boss1UfoFx } from './boss1ufo';
 import { movementSignals } from './boss1movement';
@@ -358,6 +360,7 @@ export class Renderer {
   private bossSpin = 0;
   /** Bana 1:s entré: energivågen (boss1wave.ts), om den är laddad för släpp, och om förvärmningen är gjord. */
   private ambFx: Boss1AmbushFx | null = null;
+  private trFx: Boss1TractorFx | null = null;
   private readonly tmpV = new THREE.Vector3();
   private wave: Boss1Wave | null = null; private waveArmed = true; private warmed = 0; private warmRT: THREE.WebGLRenderTarget | null = null;
   /** Bossens laser: tre sammanhängande band (sken, stråle, vit kärna) som följer cylinderytan. */
@@ -827,6 +830,7 @@ export class Renderer {
       fx.core += (coreLevel(et) - fx.core) * w;
     }
     if (amb) ambushSignals(fx, LAMP_ANGLES, boss.ambushPhase, boss.ambushT, this.time);
+    if (level === 1 && boss.active && boss.tractor) tractorSignals(fx, LAMP_ANGLES, boss.tractorCharge, boss.tractorPull, this.time);
     fx.apply(TUNING.boss1Glow);
     if (this.bossCore) {
       const sm = this.bossCore.material as THREE.SpriteMaterial;
@@ -839,18 +843,18 @@ export class Renderer {
   private updateBossWave(game: Game, dt: number, quality: number): void {
     const boss = game.boss, g = this.bossMesh;
     if (game.level !== 1 || !g) { if (this.wave) this.wave.reset(); return; }
-    if (!this.wave) { this.wave = new Boss1Wave(); this.scene.add(this.wave.group); this.ambFx = new Boss1AmbushFx(); this.scene.add(this.ambFx.group); }
+    if (!this.wave) { this.wave = new Boss1Wave(); this.scene.add(this.wave.group); this.ambFx = new Boss1AmbushFx(); this.scene.add(this.ambFx.group); this.trFx = new Boss1TractorFx(); this.scene.add(this.trFx.group); }
     const w = this.wave, t = game.entr.t, ent = boss.active && boss.enter > 0 && game.entranceOn;
     if (this.warmed === 0) { // så fort bana 1:s tefat är laddat (långt före bossen): kompilera tefatets och vågens shaders parallellt (compileAsync blockerar inte bildrutan) och ladda upp texturerna
-      this.warmed = 1; const was = g.visible; g.visible = true; w.reveal(true); this.ambFx?.reveal(true);
+      this.warmed = 1; const was = g.visible; g.visible = true; w.reveal(true); this.ambFx?.reveal(true); this.trFx?.reveal(true);
       this.renderer.compileAsync(this.scene, this.camera).then(() => { this.warmed = 2; }, () => { this.warmed = 2; });
-      g.visible = was; w.reveal(false); this.ambFx?.reveal(false);
+      g.visible = was; w.reveal(false); this.ambFx?.reveal(false); this.trFx?.reveal(false);
       for (const m of this.bossMats) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'] as const) { const tx = m[k]; if (tx) this.renderer.initTexture(tx); }
     } else if (this.warmed === 2) { // shaders klara: en osynlig 1×1-ritning laddar upp tefatets och vågens geometri, så att första riktiga bilden inte hackar
-      this.warmed = 3; const was = g.visible; g.visible = true; w.reveal(true); this.ambFx?.reveal(true);
+      this.warmed = 3; const was = g.visible; g.visible = true; w.reveal(true); this.ambFx?.reveal(true); this.trFx?.reveal(true);
       this.warmRT ??= new THREE.WebGLRenderTarget(1, 1);
       const prev = this.renderer.getRenderTarget(); this.renderer.setRenderTarget(this.warmRT); this.renderer.render(this.scene, this.camera); this.renderer.setRenderTarget(prev);
-      g.visible = was; w.reveal(false); this.ambFx?.reveal(false);
+      g.visible = was; w.reveal(false); this.ambFx?.reveal(false); this.trFx?.reveal(false);
     }
     if (t < WAVE_START - 0.05 || !boss.active) { if (!this.waveArmed || w.active) { w.reset(); } this.waveArmed = true; }
     if (ent && this.waveArmed && t >= WAVE_START && this.warmed === 3) { // vågen släpps; nivån låses nu
@@ -875,6 +879,16 @@ export class Renderer {
       phase: b.ambushPhase, phaseT: b.ambushT, brakeLen: b.ambushBrake, speed: Math.abs(b.velT), vTop: TUNING.boss1AmbushV,
       uCam: angleDiff(th, this.camTheta), halfArc: this.viewHalfArc, bodyHalf: (bossShape().size / 2) * (1 + 0.9 * speedLevel(b.velT, TUNING.boss1AmbushV)), tier: TUNING.boss1WaveQ > 0 ? TUNING.boss1WaveQ : quality >= 0.7 ? 3 : quality >= 0.4 ? 2 : 1,
     });
+  }
+
+  /** Bana 1:s Tractor Beam: blå kon, kärnglöd och energipartiklar (boss1tractorfx.ts). Bara utseende. */
+  private updateBossTractor(game: Game, quality: number): void {
+    const fx = this.trFx, b = game.boss;
+    if (!fx) return;
+    if (game.level !== 1 || !b.active || !b.tractor) { if (fx.active) fx.reset(); return; }
+    const th = b.theta;
+    this.tmpV.set(RADIUS * Math.sin(th), b.y - bossShape().ry, RADIUS * Math.cos(th));
+    fx.update({ dt: 0, time: this.time, camera: this.camera, pos: this.tmpV, phase: b.tractorPhase, charge: b.tractorCharge, pull: b.tractorPull, tier: TUNING.boss1WaveQ > 0 ? TUNING.boss1WaveQ : quality >= 0.7 ? 3 : quality >= 0.4 ? 2 : 1, viewH: this.renderer.domElement.height });
   }
 
   /** Bana 3:s boss, tefatet: svävar tungt framför dig (sker i spelets logik), snurrar långsamt runt sin lodräta axel och lutar mot kameran. */
@@ -1618,6 +1632,7 @@ export class Renderer {
     this.placeBoss(game.boss, game.level, dt, game);
     this.updateBossWave(game, dt, quality);
     this.updateBossAmbush(game, dt, quality);
+    this.updateBossTractor(game, quality);
     this.placeBoss2(game.boss, game.level, ship.theta, dt);
     this.placeUfoBoss(game.boss, game.level, dt);
     if (game.level === 1 && !game.entranceOn) this.rift.update(game.boss, this.camera, this.time); else this.rift.mesh.visible = false; // bana 2 kommer ur sanden

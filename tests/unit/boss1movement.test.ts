@@ -4,7 +4,7 @@ import { Boss1Brain, movementSignals, type Observation, type BulletLike } from '
 import { resetTuning, TUNING } from '../../src/tuning';
 import { RADIUS, angleDiff } from '../../src/world';
 
-beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush (egna tester i boss1ambush.test.ts)
+beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; TUNING.boss1Tractor = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush och Tractor Beam (egna tester i boss1ambush.test.ts)
 
 const DT = 1 / 120;
 const R = RADIUS;
@@ -117,19 +117,6 @@ describe('bosshjärnan: rörelse', () => {
     }
     expect(t).toBeGreaterThanOrEqual(1.2 - 0.02); expect(t).toBeLessThanOrEqual(1.6 + 0.02);
     expect(vmax).toBeLessThanOrEqual(TUNING.boss1Speed * 0.3 + 0.5);
-    expect(br.evades).toBe(0);
-  });
-
-  it('skottringens laddning (0,7 s) bromsar bossen så att förvarningen syns, och ingen väjning eller ryck startar då', () => {
-    TUNING.boss1Evade = 1;
-    const br = new Boss1Brain(2), b = mkBoss(0.3, 10), o = mkObs({ theta: 0.3 - 14 / R });
-    br.aimAware = false;
-    run(br, b, o, 2);
-    b.velT = 9; b.ringTimer = 0.5;
-    run(br, b, o, 1);
-    expect(Math.abs(b.velT)).toBeLessThan(TUNING.boss1Speed * 0.4 + 0.5);
-    const bl = [bullet({ alive: true, theta: b.theta - 33 / R, y: b.y })];
-    run(br, b, o, 0.4, bl, () => { b.ringTimer = 0.5; bl[0].theta += (45 / R) * DT; });
     expect(br.evades).toBe(0);
   });
 });
@@ -346,9 +333,8 @@ describe('bosshjärnan: förberedelse för traktorstrålen', () => {
     expect(br.mode).toBe('recover');
     run(br, b, o, 2);
     expect(['hover', 'pursue', 'reposition', 'retreat', 'flank']).toContain(br.mode);
-    b.ringTimer = 99;
-    br['mode'] = 'hover'; expect(br.canStartAttack(b)).toBe(true);
-    b.ringTimer = 1; expect(br.canStartAttack(b)).toBe(false);
+    br['mode'] = 'hover'; expect(br.canStartAttack(b)).toBe(true); // ingen skottring att vänta på längre
+    br['mode'] = 'recover'; expect(br.canStartAttack(b)).toBe(false);
   });
 });
 

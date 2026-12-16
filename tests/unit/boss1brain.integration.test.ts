@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import mainSource from '../../src/main.ts?raw';
 import { Game, applyProductionConfig, type Hooks, type Input } from '../../src/entities';
-import { bossShape, RING_CHARGE, RING_COUNT } from '../../src/boss';
+import { bossShape, RING_CHARGE } from '../../src/boss';
 import { resetTuning, TUNING } from '../../src/tuning';
 import { RADIUS as R, angleDiff } from '../../src/world';
 
@@ -21,7 +21,7 @@ const mk = (): H => {
   const h = { deaths: 0, died: 0, shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() { h.deaths++; }, gameOver() {}, crystal() {}, bossHit() {}, bossDied() { h.died++; } };
   return h as unknown as H;
 };
-beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush (egna tester i boss1ambush.test.ts)
+beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; TUNING.boss1Tractor = 0; }); // grundrörelsens gränser mäts utan Hyperspeed Ambush och Tractor Beam (egna tester i boss1ambush.test.ts)
 
 /** Ett spel som i produktion, med bossen på plats på bana 1. */
 function prod(seed = 1, invincible = true): { g: Game; h: H } {
@@ -106,19 +106,11 @@ describe('bosshjärnan i det riktiga spelet', () => {
     expect(trace(11)).not.toEqual(trace(12));
   });
 
-  it('skottringen och dess förvarning är oförändrade: ringen kommer när timern går ut, och bossen står nästan stilla under laddningen', () => {
+  it('bana 1:s tefat har ingen skottring: inga skott, ingen laddningsglöd och timern styr ingenting', () => {
     const { g, h } = prod(2);
-    g.boss.ringTimer = 2.5; // 2,5 s till ringen
-    let spawned = 0, slowestCharge = 99, fastestCharge = 0;
-    for (let i = 0; i < 120 * 3; i++) {
-      const before = g.enemyBullets.filter((x) => x.alive).length;
-      g.update(DT, none, h);
-      if (g.enemyBullets.filter((x) => x.alive).length > before) spawned++;
-      if (g.boss.ringTimer < RING_CHARGE && g.boss.ringTimer > 0.15) { fastestCharge = Math.max(fastestCharge, Math.hypot(g.boss.velT, g.boss.velY)); slowestCharge = Math.min(slowestCharge, Math.hypot(g.boss.velT, g.boss.velY)); }
-    }
-    expect(spawned).toBeGreaterThan(0);
-    expect(RING_COUNT).toBe(18);
-    expect(fastestCharge).toBeLessThan(TUNING.boss1Speed * 0.5 + 1); // inget ryck eller väjning under laddningen
+    g.boss.ringTimer = 0.001; let balls = 0, charge = 0;
+    for (let i = 0; i < 120 * 8; i++) { g.update(DT, none, h); balls += g.enemyBullets.filter((x) => x.alive && x.kind === 'boll').length; if (g.boss.ringTimer < RING_CHARGE) charge++; }
+    expect(balls).toBe(0); expect(charge).toBeGreaterThan(0); // timern är tom och ändå kommer inget skott
   });
 
   it('entrén fungerar som förut: ingen skada och ingen rörelse hjärnan styr, förrän bossen är framme', () => {

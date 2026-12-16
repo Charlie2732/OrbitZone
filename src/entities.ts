@@ -5,6 +5,7 @@ import { TUNING } from './tuning';
 import { Boss1Brain, type Observation } from './boss1movement';
 import { Boss1Entrance, ENTRANCE_TOTAL, CONTACT_SAFE_TIME, type EntranceObs } from './boss1entrance';
 import { AMBUSH_GRACE } from './boss1ambush';
+import { pullVelocity, TRACTOR_GRIP_T, TRACTOR_GRIP_D, TR_BEAM, type PullOut } from './boss1tractor';
 import { gunTips, onTrack } from './guns';
 import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
@@ -346,6 +347,7 @@ export class Game {
   readonly entr = new Boss1Entrance(); entranceOn = false; private handoverPending = false; contactSafeT = 0;
   /** Hyperspeed Ambush: bossen är oträffbar och ofarlig under hög fart (boss.ghost) och, om den landar medan du står i dess träffyta, tills du lämnat den (högst AMBUSH_GRACE s). */
   private ambushGraceT = 0; private ambushWasGhost = false;
+  private readonly pullOut: PullOut = { vx: 0, vy: 0 };
   get bossGhost(): boolean { return this.boss.ghost || this.ambushGraceT > 0; }
   /** Krockskyddet efter entrén (högst CONTACT_SAFE_TIME s, och det slutar när du lämnat bossen). */
   get contactSafe(): boolean { return this.contactSafeT > 0; }
@@ -540,6 +542,18 @@ export class Game {
     return o;
   }
 
+  /** Tractor Beam (boss1tractor.ts): dragkraften läggs som extra läge ovanpå din egen styrning (skeppets fart och tröghet är orörda), så du kan alltid flyga loss. Ingen dragning medan du väjer/är osynlig. */
+  private tractorPull(dt: number): void {
+    const b = this.boss, ship = this.ship;
+    if (!b.active || b.tractorPull <= 0 || ship.dodgeLeft > 0 || ship.arrive > 0) return;
+    const h = b.y - bossShape().ry - ship.y, dx = angleDiff(ship.theta, b.theta) * RADIUS;
+    const p = pullVelocity(dx, h, b.tractorPull * TUNING.boss1TractorPull, TUNING.shipSpeedAngular, TUNING.shipSpeedVertical, this.pullOut, b.tractorStrong);
+    if (p.vx === 0 && p.vy === 0) return;
+    ship.theta = wrapAngle(ship.theta + (p.vx * dt) / RADIUS);
+    ship.y = Math.min(Y_MAX, ship.y + p.vy * dt);
+    if (b.tractorStrong && b.tractorPhase === TR_BEAM && b.tractorT < TRACTOR_GRIP_T) { const f = Math.exp(-TRACTOR_GRIP_D * dt); ship.velTheta *= f; ship.velY *= f; } // greppet: strålen tar skeppets rörelsemängd (motanfallet)
+  }
+
   private moveBoss1(dt: number): void {
     const b = this.boss, ship = this.ship, sh = bossShape(), o = this.brainObs;
     b.swayT += dt;
@@ -617,8 +631,8 @@ export class Game {
     if (this.level === 3) this.plasmaSpiral(dt, hooks); // bana 3:s boss: plasmaspiral i stället för skottring (och stråle om den är på i panelen)
     const b = this.boss, sh = bossShape(), ship = this.ship;
     const dir = angleDiff(ship.theta, b.theta) >= 0 ? 1 : -1;
-    if (!b.ambush) b.ringTimer -= dt; // Hyperspeed Ambush: inga samtidiga attacker, ringen väntar tills manövern och återhämtningen är över
-    if (b.ringTimer <= 0) {
+    if (this.level !== 1 && !b.ambush && !b.tractor) b.ringTimer -= dt; // Hyperspeed Ambush: inga samtidiga attacker, ringen väntar tills manövern och återhämtningen är över. Bana 1:s tefat har ingen skottring längre.
+    if (this.level !== 1 && b.ringTimer <= 0) {
       b.ringTimer += TUNING.bossRingEvery * (b.rage ? 0.6 : 1); // arg boss skjuter oftare
       // En rund ring som förut (skotten vidgas lika åt alla håll), men ringens mitt skjuts mot dit du är just nu.
       const sp = TUNING.enemyBulletSpeed;
@@ -637,7 +651,7 @@ export class Game {
       }
       hooks.enemyShot('boll');
     }
-    if (!b.ambush) b.laserTimer -= dt; // tickar hela tiden (utom under Hyperspeed Ambush), så lasern kommer exakt var 10:e sekund
+    if (!b.ambush && !b.tractor) b.laserTimer -= dt; // tickar hela tiden (utom under Hyperspeed Ambush), så lasern kommer exakt var 10:e sekund
     if (b.beam === 'off') {
       const laserEvery = this.level === 3 ? TUNING.ufoLaserEvery : TUNING.bossLaserEvery; // tefatet har egen tid, bana 1:s är av som förut
       if (laserEvery > 0 && b.laserTimer <= 0) { // varningen börjar: strålen går från ögat åt ditt håll, och siktar på din höjd
@@ -862,8 +876,10 @@ export class Game {
     b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0; b.enterTotal = this.entranceOn ? ENTRANCE_TOTAL : ENTER_TIME; b.enter = b.enterTotal;
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
     b.ambush = false; b.ambushPhase = 0; b.ambushT = 0; b.ghost = false; this.ambushGraceT = 0; this.ambushWasGhost = false;
+    b.tractor = false; b.tractorPhase = 0; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0; b.tractorStrong = false;
     b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.bank = 0; b.pitch = 0; b.mode = 'hover'; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
+    if (this.level === 1) b.ringTimer = 1e9; // bana 1:s tefat har ingen skottring (varken skott, förvarning eller timerberoenden)
     if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; b.ringTimer = 1e9; b.spiralTimer = 3; b.spiralLeft = 0; b.pressure = 0; b.stillT = 0; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
     const seed = this.bossSeed ?? (Math.random() * 4294967296) >>> 0;
     if (this.entranceOn) { const sh = bossShape(), o = this.fillEntrObs(sh.ry); this.entr.start(b, o, BOSS_BASE_Y); }
@@ -1133,6 +1149,7 @@ export class Game {
       ship.freeDodge = this.raptor;
       ship.cloak = this.burst; // Phantom
       stepShip(ship, input, dt);
+      this.tractorPull(dt);
       if (this.level === 4) { input.moveX = keepX; input.fireDir = keepDir; ship.facing = 1; }
       if (ship.turning > 0) ship.turning -= dt;
       if (ship.facing !== faced) ship.turning = TURN_FIRE_HOLD;

@@ -8,7 +8,7 @@ const DT = 1 / 120;
 const h = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() {}, gameOver() {}, crystal() {}, bossHit() {}, bossDied() {} } as unknown as Hooks;
 const strafe = (t: number): Input => ({ moveX: Math.floor(t / 1.6) % 2 === 0 ? 1 : -1, moveY: Math.sin(t * 0.9), fire: false, fireDir: 0 } as Input);
 const still: Input = { moveX: 0, moveY: 0, fire: false, fireDir: 0 } as Input;
-const mk = (seed: number): Game => { const g = new Game(0, true); applyProductionConfig(g); g.bossSeed = seed; g.startBoss(h); g.boss.enter = 0; return g; };
+const mk = (seed: number): Game => { const g = new Game(0, true); applyProductionConfig(g); g.bossSeed = seed; TUNING.boss1Tractor = 0; TUNING.boss1Ambush = 0; g.startBoss(h); g.boss.enter = 0; return g; };
 
 describe('mjuk rörelse (bana 1:s boss)', () => {
   it('hastighet, acceleration, pose och svävning är ändliga och inom gränser i 90 s för flera frön', () => {

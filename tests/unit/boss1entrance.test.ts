@@ -99,11 +99,12 @@ describe('bana 1:s filmiska entré', () => {
     expect(b.mode).toBeDefined();
   });
 
-  it('attacktiderna rörs inte av entrén: första ringen kommer ~3 s efter att den är klar', () => {
+  it('bana 1:s tefat har ingen skottring: inga ringskott efter entrén', () => {
     const { g, h } = start();
     const b = g.boss;
     while (b.enter > 0) frame(g, h);
-    expect(b.ringTimer).toBeCloseTo(3, 1);
+    let balls = 0; for (let i = 0; i < 120 * 6; i++) { frame(g, h); balls += g.enemyBullets.filter((x) => x.alive && x.kind === 'boll').length; }
+    expect(balls).toBe(0);
   });
 
   it('klarar helfart, tvära riktningsbyten och sömmen vid ±π', () => {

@@ -31,6 +31,10 @@ export class Boss {
   yaw = 0; spin = 1; bob = 0; tell = 0; tellDir = 0;
   /** Bana 1:s Hyperspeed Ambush (boss1ambush.ts): pågår (frys ring och laser), fas (PH_* i boss1ambush.ts), sekunder i fasen, riktning (±1), inbromsningens längd (s) och oträffbar/ofarlig under hög fart. Bara utseende och skydd: bossens träffyta ändras aldrig. */
   ambush = false; ambushPhase = 0; ambushT = 0; ambushDir: 1 | -1 = 1; ambushBrake = 0.7; ghost = false;
+  /** Bana 1:s Tractor Beam (boss1tractor.ts): pågår (frys ring och laser), fas (TR_* i boss1tractor.ts), sekunder i fasen, dragkraftens/strålens styrka 0..1 och uppladdningen av kärnan 0..1 (bara utseendet). */
+  tractor = false; tractorPhase = 0; tractorT = 0; tractorPull = 0; tractorCharge = 0;
+  /** Den opportunistiska varianten (du flög in under bossen): starkare dragkraft. */
+  tractorStrong = false;
   /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
   trackY = 0;
   /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */

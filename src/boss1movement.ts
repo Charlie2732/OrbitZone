@@ -11,9 +11,10 @@
 import { BOSS_BASE_Y, type Boss } from './boss';
 import { RADIUS, angleDiff, wrapAngle } from './world';
 import { TUNING } from './tuning';
+import { TRACTOR_OPP_OUT, TRACTOR_OPP_FADE, TRACTOR_PRED_V_MIN, TRACTOR_PRED_X, TRACTOR_PRED_ABORT, TRACTOR_PRED_MARGIN, TRACTOR_OPP_WARN, TRACTOR_OPP_RAMP, TRACTOR_OPP_H_MIN, TRACTOR_OPP_H_MAX, TRACTOR_OPP_X, TRACTOR_OPP_SUSTAIN, TRACTOR_OPP_CHASE_V, TRACTOR_OPP_LEAD_MAX, TRACTOR_OPP_ABORT_X, TRACTOR_OPP_WAIT_MAX, TR_OFF, TR_POS, TR_CHARGE, TR_BEAM, TR_FADE, TR_RECOVER, TRACTOR_H0, TRACTOR_WARN, TRACTOR_BEAM, TRACTOR_RAMP_IN, TRACTOR_FADE, TRACTOR_RECOVER, TRACTOR_POS_MAX, TRACTOR_LEAD_T, TRACTOR_LEAD_MAX, TRACTOR_ABORT_X, TRACTOR_LOST_T, TRACTOR_REACH, TRACTOR_WAIT_MAX, TRACTOR_BRAKE_MAX, TRACTOR_FIRST, TRACTOR_YIELD, TRACTOR_COOL_RAGE, TRACTOR_LEN, coneHalf, tractorMaxShipY, tractorCharge } from './boss1tractor';
 import { AmbushSlot, AMBUSH_CHARGE, AMBUSH_SURGE, AMBUSH_RECOVER, AMBUSH_BRAKE, AMBUSH_SLOT, AMBUSH_CLOSING_GAIN, AMBUSH_EXTRA_MAX, AMBUSH_FIRST, AMBUSH_COOL_RAGE, CLOAK_COAST, PH_OFF, PH_CHARGE, PH_SURGE, PH_CRUISE, PH_BRAKE, PH_RECOVER, distAlong, brakePos } from './boss1ambush';
 
-export type Boss1Mode = 'hover' | 'pursue' | 'reposition' | 'flank' | 'retreat' | 'dash' | 'evade' | 'recover' | 'search' | 'lock' | 'ambush';
+export type Boss1Mode = 'hover' | 'pursue' | 'reposition' | 'flank' | 'retreat' | 'dash' | 'evade' | 'recover' | 'search' | 'lock' | 'ambush' | 'tractor';
 
 /** Det bossen får veta om spelet. Inget om knapptryckningar. visible = false medan Phantom är osynlig. */
 export interface Observation {
@@ -46,7 +47,7 @@ export const DASH_TELL = 0.09;
 /** Utseendet: fjädrar (egenfrekvens rad/s, dämpning) för bank, pitch och yaw; svävning (enheter, period s); rotationsökning vid snabba manövrar. */
 export const BANK_W = 7.5, BANK_Z = 0.7, PITCH_W = 6.5, PITCH_Z = 0.7, YAW_W = 5, YAW_Z = 0.8;
 export const BOB_AMP = 0.15, BOB_PERIOD = 3.6, SPIN_BOOST = 2.0;
-const MIN_DUR: Record<Boss1Mode, number> = { hover: 1.2, pursue: 1.0, reposition: 1.2, flank: 2.8, retreat: 1.2, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0, ambush: 0 };
+const MIN_DUR: Record<Boss1Mode, number> = { hover: 1.2, pursue: 1.0, reposition: 1.2, flank: 2.8, retreat: 1.2, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0, ambush: 0, tractor: 0 };
 
 export class Boss1Brain {
   mode: Boss1Mode = 'hover';
@@ -87,6 +88,11 @@ export class Boss1Brain {
   /** Test och felsökning: startar Ambush vid nästa beslut (ignorerar vilan och slumpen, men inte kraven på ett lugnt läge). */ forceAmbush = false;
   ambushCool = AMBUSH_FIRST; ambushes = 0; private aseed = 1; private aT = 0; private aDir: 1 | -1 = 1; private aV0 = 0; private aD0 = 0; private aTd = AMBUSH_BRAKE;
   private readonly aSlot = new AmbushSlot(); private aVF = 0; private invisT = 0; private ambushHold = false; private holdRel = 0;
+  /** Tractor Beam (boss1tractor.ts): vila till nästa (s, riktig tid), antal hittills, egen slumpström, fasens tid, höjden när förvarningen började, tid utanför strålen, och rörelsens mål (sätts av tractorTargets). */
+  /** Test och felsökning: startar Tractor Beam vid nästa beslut (ignorerar vilan och slumpen, men inte kraven på höjdutrymme och ett lugnt läge). */ forceTractor = false;
+  /** Hur länge (s, riktig tid) Hyperspeed Ambush varit redo att väljas utan att ha startat: Tractor Beam väntar på den, högst TRACTOR_YIELD s, så att ingen av dem trängs undan. */ ambushReadyT = 0;
+  tractorCool = TRACTOR_FIRST; tractors = 0; private trseed = 1; private tT = 0; private tY0 = 0; private tOut = 0; private tOpp = false; private oppT = 0; oppArmed = true; private tPred = false; private tLost = 0; private tWait = 0; private tBraking = false; private tBrakeT = 0;
+  private tgX = 0; private tgY = 0; private tvx = 0; private tvy = 0;
   private locked = false;
   private lastLife = new Float32Array(0); private lastTh = new Float64Array(0); private wasAlive = new Uint8Array(0);
   private judged = new Uint8Array(0); private reactAt = new Float64Array(0);
@@ -96,7 +102,7 @@ export class Boss1Brain {
 
   /** Börjar om (ny boss, ny bana, omstart). Samma frö ger exakt samma beteende. */
   reset(seed: number): void {
-    this.resetAmbush(seed); this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
+    this.resetAmbush(seed); this.resetTractor(seed); this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
     this.mode = 'hover'; this.modeT = 0; this.outT = 0; this.t = 0; this.evadeRest = 0; this.dashCool = 3; this.flankCool = 9;
     this.still = 0; this.flee = 0; this.aim = 0; this.evades = 0; this.dashes = 0; this.judgedCount = 0; this.aimEvades = 0; this.aimT = 0; this.aimGap = 0; this.aimJudged = false;
     this.sa = 0; this.da = 0; this.primed = false; this.head = 0; this.bVisible = true;
@@ -127,9 +133,9 @@ export class Boss1Brain {
   /** Fryser besluten tills release(): en framtida attack tar över rörelsen. */
   lock(): void { this.locked = true; this.mode = 'lock'; this.modeT = 0; }
   release(): void { this.locked = false; this.enter('recover'); }
-  /** Får en ny attack starta nu? Inte under ryck, väjning, återhämtning, osynlighet eller när skottringen laddar. */
-  canStartAttack(b: Boss): boolean {
-    return !this.locked && this.bVisible && (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition') && b.ringTimer > 1.5;
+  /** Får en ny attack starta nu? Inte under ryck, väjning, återhämtning eller osynlighet. */
+  canStartAttack(_b: Boss): boolean {
+    return !this.locked && this.bVisible && (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition');
   }
   /** Plats ovanför skeppet för en strål: false om det inte finns höjd (då ska bossen välja en annan taktik). Resultatet i aboveTheta/aboveY. */
   stationAbove(obs: Observation): boolean {
@@ -152,6 +158,10 @@ export class Boss1Brain {
     const period = 1 / SAMPLE_HZ;
     while (this.sa >= period) { this.sa -= period; this.sample(obs); this.profile(b, obs); this.scan(b, obs, bullets); }
     this.readBelief(); // bilden glider mjukt mellan två titt-tillfällen (ingen trappa)
+    this.tractorCool = Math.max(0, this.tractorCool - rdt);
+    this.updateOpp(b, obs, rdt);
+    this.tryPredictive(b, obs); // snabb passage under tefatet: tajmar strålen mot var du kommer att vara
+    this.ambushReadyT = this.ambushCool <= 0 && TUNING.boss1Ambush > 0 ? this.ambushReadyT + rdt : 0;
     this.ambushCool = Math.max(0, this.ambushCool - rdt); this.invisT = this.bVisible ? 0 : this.invisT + rdt;
     this.da += rdt;
     if (this.da >= DECIDE_EVERY) { this.da -= DECIDE_EVERY; this.decide(b, obs); }
@@ -205,7 +215,7 @@ export class Boss1Brain {
 
   /** Skeppet har siktat på bossen en stund: väjchansen (en gång per sådan period). */
   private aimEvade(b: Boss, obs: Observation): void {
-    if (!this.aimAware || !this.canEvade(b)) return;
+    if (!this.aimAware || !this.canEvade()) return;
     if (this.rand() >= TUNING.boss1Evade) return;
     if (this.startEvade(b, obs, b.y - this.bY >= 0 ? 1 : -1, 1.0, 1.2)) this.aimEvades++;
   }
@@ -235,9 +245,9 @@ export class Boss1Brain {
     }
   }
 
-  private canEvade(b: Boss): boolean {
-    if (this.evadeRest > 0 || this.locked || this.mode === 'recover' || this.mode === 'evade' || this.mode === 'dash' || this.mode === 'lock' || this.mode === 'ambush') return false;
-    return b.ringTimer >= 0.7; // inte medan skottringen laddar: förvarningen ska synas
+  private canEvade(): boolean {
+    if (this.evadeRest > 0 || this.locked || this.mode === 'recover' || this.mode === 'evade' || this.mode === 'dash' || this.mode === 'lock' || this.mode === 'ambush' || this.mode === 'tractor') return false;
+    return true;
   }
 
   /** Planerar en manöver (alla fyra typerna, även den vertikala): hur långt (dq, dx), hur länge (T), och om den är säker. Kurvan rullas ut numeriskt; är accelerationen (vektorn i höjd och sidled) eller farten för hög förlängs manövern tills den håller. Godtas bara om den håller fart- och accelerationsgränserna, rymmer sig i höjd, inte går in i skeppets ruta och hinner undan skottet. */
@@ -321,7 +331,7 @@ export class Boss1Brain {
   }
 
   private tryEvade(b: Boss, obs: Observation, dyArrive: number, tA: number): void {
-    if (!this.canEvade(b)) return;
+    if (!this.canEvade()) return;
     const need = obs.ry + 0.9 - Math.abs(dyArrive); // så långt måste den flytta sig i sidled (höjd)
     const tNeed = Math.sqrt((2 * Math.max(0.3, need)) / Math.max(1, TUNING.boss1EvadeAccel)) + 0.08;
     if (tA < tNeed) return; // för sent: omöjligt, så den försöker inte
@@ -356,24 +366,26 @@ export class Boss1Brain {
 
   private decide(b: Boss, obs: Observation): void {
     const m = this.mode;
-    if (this.locked || m === 'dash' || m === 'evade' || m === 'recover' || m === 'lock' || m === 'ambush') return;
+    if (this.locked || m === 'dash' || m === 'evade' || m === 'recover' || m === 'lock' || m === 'ambush' || m === 'tractor') return;
     if (!this.bVisible) { if (m !== 'search') this.enter('search'); return; }
     if (m === 'search') { this.enterInline(); return; } // skeppet syntes igen (efter reaktionstiden): in i skottlinjen
+    if (this.tryOpportunistic(b)) return; // du flög själv in under bossen: snabbt motanfall (före lägenas minimitider: det är en reaktion)
     if (this.modeT < MIN_DUR[m]) return;
     if (m === 'reposition' && this.inline && this.outT > 0 && this.modeT < 4) return; // ompositioneringen in i skottlinjen avbryts inte förrän den är framme
     if (this.outT > OUT_OF_LINE_MAX && !(m === 'reposition' && this.inline)) { this.enterInline(); return; }
     if (m === 'flank' && this.modeT >= MIN_DUR.flank) { this.enterInline(); return; }
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, d = Math.hypot(relX, relY);
     if (this.tryAmbush(b, relX, d)) return; // egen slumpström: de övriga besluten är oförändrade
-    const calm = b.ringTimer > 1.3, aggro = TUNING.boss1Aggro;
+    if (this.tryTractor(b, obs, d)) return; // också egen slumpström
+    const aggro = TUNING.boss1Aggro; // bana 1:s skottring är borttagen: inga ringtimer-villkor i attackvalet
     const noise = (): number => this.rand() * 0.3;
     let best = 'hover' as Boss1Mode, bs = 0.45 + (this.inFireLine(b, obs) ? 0.25 : 0) + noise() - (m === 'hover' ? 0.15 : 0);
     const consider = (mm: Boss1Mode, s: number): void => { const v = s + noise() - (m === mm ? 0.3 : 0); if (v > bs) { bs = v; best = mm; } };
     consider('pursue', 0.2 + 0.6 * clamp((d - 14) / 10, 0, 1) + 0.3 * this.flee);
     consider('reposition', 0.25 + 0.2 * this.still + 0.2 * this.aim);
     consider('retreat', 0.05 + 0.9 * clamp((8 - d) / 4, 0, 1) + 0.2 * this.aim * (d < 14 ? 1 : 0));
-    if (calm && this.flankCool <= 0 && d < 20 && this.still > 0.5) consider('flank', 0.55 * aggro);
-    if (calm && this.dashCool <= 0 && !(d > 24 && this.flee > 0.3) && this.dashPathClear(b, obs)) consider('dash', (0.1 + 0.6 * clamp((d - 20) / 8, 0, 1) + 0.4 * this.flee) * aggro);
+    if (this.flankCool <= 0 && d < 20 && this.still > 0.5) consider('flank', 0.55 * aggro);
+    if (this.dashCool <= 0 && !(d > 24 && this.flee > 0.3) && this.dashPathClear(b, obs)) consider('dash', (0.1 + 0.6 * clamp((d - 20) / 8, 0, 1) + 0.4 * this.flee) * aggro);
     if (best === 'dash') {
       const want = angleDiff(this.bTheta + (this.bFace * 12) / RADIUS, b.theta) * RADIUS;
       this.dashDir = d < 7 ? (relX >= 0 ? 1 : -1) : want >= 0 ? 1 : -1;
@@ -406,7 +418,6 @@ export class Boss1Brain {
     const cruise = TUNING.boss1Speed, a = TUNING.boss1Accel, brk = TUNING.boss1Accel * 1.45;
     const R = RADIUS;
     const relX = angleDiff(b.theta, this.bTheta) * R, relY = b.y - this.bY;
-    const charging = b.ringTimer < 0.7;
     // hovrande brus: en utjämnad slumpvandring, inte en upprepad sinus
     const sc = TUNING.boss1Chaos, k = 1 - Math.exp(-dt / 1.3), amp = this.mode === 'search' ? 2.2 : 1;
     this.nX += (-this.nX * k + Math.sqrt(2 * k) * this.gauss() * 1.6 * sc * amp); this.nY += (-this.nY * k + Math.sqrt(2 * k) * this.gauss() * 0.7 * sc);
@@ -440,11 +451,10 @@ export class Boss1Brain {
     tRel = this.tRelSm; tY = this.tYSm;
     // spärr: bossen stannar vid rutans kant tills den är på säkert höjdavstånd (efter filtret, så att den alltid gäller)
     if (Math.abs(relY) < boxY) { if (relX >= 0 && tRel < boxX) tRel = boxX; else if (relX < 0 && tRel > -boxX) tRel = -boxX; }
-    const errX = tRel - relX, errY = tY - b.y;
+    let errX = tRel - relX, errY = tY - b.y;
     let vmaxX = cruise, vmaxY = cruise * 0.67, ax = a, dx = brk, ay = a, dy = brk;
     // långt bort: den hinner ikapp (annars lämnar den bild när du flyger iväg fortare än kryssfarten)
     if (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'search') vmaxX += Math.max(0, TUNING.boss1Dash - cruise) * clamp((Math.hypot(relX, relY) - 18) / 14, 0, 1); // upp till rycktoppfarten (21) på 32 enheters avstånd
-    if (charging) { vmaxX *= 0.4; vmaxY *= 0.4; }
     switch (this.mode) {
       case 'recover': {
         vmaxX = cruise * 0.3; vmaxY = cruise * 0.2;
@@ -493,12 +503,140 @@ export class Boss1Brain {
         return;
       }
       case 'ambush': this.ambushStep(b, obs, dt); return;
+      case 'tractor': this.tractorTargets(b, obs, dt, relX, relY); errX = this.tgX; errY = this.tgY; vmaxX = this.tvx; vmaxY = this.tvy; break; // följer den vanliga rörelsen (axisStep + integrate) med egna mål
       case 'lock': vmaxX = 0.01; vmaxY = 0.01; break;
       default: break;
     }
     this.axisStep(b.velT, this.accT, errX, vmaxX, ax, dx, dt); b.velT = this.rv; this.accT = this.ra;
     this.axisStep(b.velY, this.accY, errY, vmaxY, ay, dy, dt); b.velY = this.rv; this.accY = this.ra;
     this.integrate(b, obs, dt);
+  }
+
+  // ---------- Tractor Beam (boss1tractor.ts) ----------
+  private resetTractor(seed: number): void {
+    this.trseed = ((seed ^ 0x2545f491) >>> 0) || 1; this.tractorCool = TRACTOR_FIRST; this.oppArmed = true; this.tractors = 0; this.ambushReadyT = 0; this.tT = 0; this.tY0 = 0; this.tOut = 0; this.tLost = 0; this.tWait = 0; this.tBraking = false; this.tBrakeT = 0; this.tOpp = false; this.tPred = false; this.oppT = 0; this.forceTractor = false;
+  }
+  private trand(): number { let x = this.trseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.trseed = x || 1; return x / 4294967296; }
+
+  /** Väljer Tractor Beam: bara när bossen är lugn och ser dig, det finns höjdutrymme ovanför dig (utifrån tefatets verkliga träffyta), och efter vilan. Oftare när du är stilla, sällan när du flyr. */
+  private tryTractor(b: Boss, obs: Observation, d: number): boolean {
+    const m = this.mode, forced = this.forceTractor;
+    if (!forced && TUNING.boss1Ambush > 0 && this.ambushCool <= 0 && this.ambushReadyT < TRACTOR_YIELD) return false; // Ambush är redo: den får först chansen (men Tractor väntar aldrig längre än TRACTOR_YIELD)
+    if (TUNING.boss1Tractor <= 0 || (this.tractorCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0 || b.ambush || b.tractor) return false;
+    if (!(m === 'hover' || m === 'pursue' || m === 'reposition') || (!forced && d > 30)) return false;
+    if (this.bY > tractorMaxShipY(obs.yHi, obs.ry)) return false; // för högt: ingen plats för tefatet ovanför (du flyger nära taket)
+    if (!forced && this.trand() >= clamp(0.12 + 0.45 * this.still + 0.1 * this.aim - 0.12 * this.flee, 0.04, 0.55)) return false;
+    this.forceTractor = false; this.tractors++;
+    this.mode = 'tractor'; this.modeT = 0; this.tT = 0; this.tOut = 0; this.tLost = 0; this.tWait = 0; this.tBraking = false; this.tBrakeT = 0; this.tOpp = false;
+    b.tractor = true; b.tractorPhase = TR_POS; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0;
+    return true;
+  }
+  /** Ligger du inom strålens område under tefatet (på bossens fördröjda bild)? Räknar hur länge i sträck (riktig tid). */
+  private updateOpp(b: Boss, obs: Observation, rdt: number): void {
+    const relX = angleDiff(b.theta, this.bTheta) * RADIUS, h = b.y - obs.ry - this.bY;
+    const inside = this.bVisible && h >= TRACTOR_OPP_H_MIN && h <= TRACTOR_OPP_H_MAX && Math.abs(relX) < TRACTOR_OPP_X * coneHalf(h);
+    this.oppT = inside ? this.oppT + rdt : 0;
+    if (!inside) this.oppArmed = true; // du har lämnat området: nästa passage kan fångas
+    if (b.tractor && this.tOpp) this.oppArmed = false;
+  }
+  private oppGate(b: Boss): boolean {
+    const m = this.mode;
+    if (TUNING.boss1Tractor <= 0 || !this.oppArmed || !this.bVisible || this.locked || b.enter > 0 || b.ambush || b.tractor) return false;
+    return (m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'retreat' || m === 'flank'); // företräde framför retreat; dash/evade/recover/Ambush avbryts aldrig
+  }
+  private startOpp(b: Boss, pred: boolean): void {
+    this.tractors++; this.mode = 'tractor'; this.modeT = 0; this.tT = 0; this.tOut = 0; this.tLost = 0; this.tWait = 0; this.tBraking = false; this.tBrakeT = 0; this.tOpp = true; this.tPred = pred;
+    this.tY0 = this.bY; this.oppT = 0;
+    b.tractor = true; b.tractorPhase = TR_CHARGE; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0; b.tractorStrong = true;
+  }
+  /** Du ligger (nästan) stilla under tefatet: bossen utnyttjar det direkt (ingen positionering), med kort förvarning, starkare dragkraft och begränsad förföljelse. Egen vila. */
+  private tryOpportunistic(b: Boss): boolean {
+    if (this.oppT < TRACTOR_OPP_SUSTAIN || Math.abs(this.bVt * RADIUS) >= TRACTOR_PRED_V_MIN || !this.oppGate(b)) return false; // snabba passager hör till tryPredictive
+    this.startOpp(b, false);
+    return true;
+  }
+  /** Du flyger fort mot en punkt under tefatet: bossen räknar ut (på sin fördröjda bild och din observerade fart, aldrig din input) var du är när förvarning och inbromsning är klara, och startar när det är rakt under. */
+  private tryPredictive(b: Boss, obs: Observation): boolean {
+    if (!this.oppGate(b)) return false;
+    const R = RADIUS, v = this.bVt * R;
+    if (Math.abs(v) < TRACTOR_PRED_V_MIN) return false; // höjdrörelse stoppar inte längre förutsägelsen: din höjd räknas fram i stället (hp nedan)
+    const brk = TUNING.boss1Accel * 1.45, vb = b.velT, stopD = (vb * Math.abs(vb)) / (2 * brk);
+    const lag = TUNING.boss1React + 0.5 / SAMPLE_HZ, tl = Math.max(TRACTOR_OPP_WARN, Math.abs(vb) / brk) + TRACTOR_PRED_MARGIN;
+    const s0 = -angleDiff(b.theta, this.bTheta) * R - stopD, xn = s0 + v * lag, xp = s0 + v * (lag + tl);
+    const h = b.y - obs.ry - this.bY, hp = h - this.bVy * (lag + tl);
+    if (xn * v >= 0 || Math.abs(xp) > TRACTOR_PRED_X) return false; // måste vara på väg mot punkten och hamna rakt under när strålen tänds
+    if (h < TRACTOR_OPP_H_MIN || h > TRACTOR_OPP_H_MAX + 1 || hp < TRACTOR_OPP_H_MIN || hp > TRACTOR_OPP_H_MAX) return false;
+    this.startOpp(b, true);
+    return true;
+  }
+  private tractorEnd(b: Boss, cool: number): void {
+    const opp = this.tOpp; b.tractor = false; b.tractorPhase = TR_OFF; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0; b.tractorStrong = false; this.tOpp = false; this.tPred = false;
+    if (opp) this.oppArmed = false; else this.tractorCool = cool; // motanfallet har ingen tidsvila: det måste bara ha lämnats (nästa passage) innan det kan utlösas igen; den vanliga behåller sin vila
+    this.outT = 0; this.enter('hover');
+  }
+  private tractorAbort(b: Boss, cool: number): void { this.tractorEnd(b, cool); this.tgX = 0; this.tgY = 0; this.tvx = TUNING.boss1Speed; this.tvy = TUNING.boss1Speed * 0.67; }
+
+  /** En tick av Tractor Beam: sätter rörelsens mål (tgX/tgY = avstånd till målet, tvx/tvy = högsta fart) och styr faserna. Allt bygger på bossens bild av skeppet (fördröjd, fryst när du är osynlig). */
+  private tractorTargets(b: Boss, obs: Observation, dt: number, relX: number, relY: number): void {
+    const R = RADIUS, ry = obs.ry, cruise = TUNING.boss1Speed, ph = b.tractorPhase;
+    const lMax = this.tOpp ? TRACTOR_OPP_LEAD_MAX : TRACTOR_LEAD_MAX, warn = this.tOpp ? TRACTOR_OPP_WARN : TRACTOR_WARN;
+    const lead = clamp(this.bVt * R * TRACTOR_LEAD_T, -lMax, lMax); // siktar framför din fart (på den fördröjda bilden)
+    const tY = clamp(this.bY + ry + TRACTOR_H0, obs.yLo, obs.yHi);
+    this.tvx = cruise; this.tvy = cruise * 0.67; this.tgX = lead - relX; this.tgY = tY - b.y;
+    this.tT += dt; b.tractorT = this.tT;
+    if (ph === TR_POS || ph === TR_CHARGE) {
+      if (!this.bVisible) { this.tractorAbort(b, 8); return; } // du försvann (Phantom): den tappar dig
+      if (!this.tOpp && this.bY > tractorMaxShipY(obs.yHi, ry) + 0.3) { this.tractorAbort(b, 6); return; } // du steg så högt att tefatet inte får plats ovanför
+    }
+    if (ph === TR_POS) {
+      const boxX = obs.rx + 2.6, boxY = ry + 2.2;
+      if (relY < boxY + 0.4) { const sx = relX >= 0 ? 1 : -1; this.tgX = sx * Math.max(Math.abs(lead), boxX + 1) - relX; } // först upp över din ruta, sedan i sidled (aldrig rakt igenom dig)
+      this.tvx = cruise + Math.max(0, TUNING.boss1Dash - cruise) * clamp((Math.abs(relX) - 8) / 12, 0, 1);
+      b.tractorCharge = 0;
+      if (Math.abs(relX - lead) < 1.2 && Math.abs(tY - b.y) < 0.6 && relY >= boxY) { b.tractorPhase = TR_CHARGE; this.tT = 0; this.tY0 = this.bY; b.tractorT = 0; }
+      else if (this.tT > TRACTOR_POS_MAX) this.tractorAbort(b, 8);
+    } else if (ph === TR_CHARGE && this.tPred) { // förutsägande motanfall: bromsar direkt och står still; strålen tänds när förvarningen och inbromsningen är klara
+      const brk = TUNING.boss1Accel * 1.45, v = this.bVt * R, vb = b.velT;
+      this.tvx = 0.01; this.tvy = 0.01; this.tgX = 0; this.tgY = 0;
+      b.tractorCharge = tractorCharge(TR_CHARGE, this.tT, warn);
+      const left = Math.max(0, warn - this.tT) + Math.abs(vb) / brk, xp = -relX - (vb * Math.abs(vb)) / (2 * brk) + v * (TUNING.boss1React + left);
+      const hp = b.y - ry - this.bY - this.bVy * (TUNING.boss1React + left); // din förväntade höjd under tefatet när strålen tänds
+      if (Math.abs(xp) > TRACTOR_PRED_ABORT || hp < 1 || hp > TRACTOR_LEN - 0.5 || Math.abs(this.bY - this.tY0) > 2.2) { this.tractorAbort(b, 5); return; } // du vände, stannade eller bytte höjd: förutsägelsen stämmer inte längre
+      if (this.tT >= warn && ((Math.abs(vb) < 0.3 && Math.abs(b.velY) < 0.3) || this.tT > warn + TRACTOR_BRAKE_MAX)) { b.tractorPhase = TR_BEAM; this.tT = 0; this.tOut = 0; b.tractorT = 0; }
+    } else if (ph === TR_CHARGE) { // förvarning: följer dig med vanliga fartgränser (upp till rycktoppfarten när den ligger efter); ingen dragkraft än
+      const brk = TUNING.boss1Accel * 1.45, v = b.velT;
+      this.tvx = cruise + Math.max(0, TUNING.boss1Dash - cruise) * clamp((Math.abs(this.tgX) - 2) / 6, 0, 1); this.tvy = 2.5;
+      if (this.tOpp) { this.tvx = Math.min(cruise, TRACTOR_OPP_CHASE_V); this.tvy = 1; this.tgY = 0; } // motanfallet: begränsad förföljelse, håller sin höjd
+      b.tractorCharge = tractorCharge(TR_CHARGE, this.tT, warn); // förvarningen är full och synlig även under den extra väntan
+      this.tLost = Math.abs(relX) > (this.tOpp ? TRACTOR_OPP_ABORT_X : TRACTOR_ABORT_X) ? this.tLost + dt : 0;
+      if (this.tLost > TRACTOR_LOST_T || Math.abs(this.bY - this.tY0) > 2.2) { this.tractorAbort(b, 5); return; } // den har tappat dig (sida, höjd): avbryter
+      if (this.tT >= warn) {
+        if (!this.tBraking) { // börjar bromsa när den, med sin nuvarande fart och din förväntade rörelse, stannar inom räckvidd av din mitt
+          this.tWait += dt;
+          const tStop = Math.abs(v) / brk, stopRel = relX + Math.sign(v) * (v * v) / (2 * brk) - this.bVt * R * tStop;
+          if (Math.abs(stopRel) < TRACTOR_REACH) { this.tBraking = true; this.tBrakeT = 0; }
+          else if (this.tWait > (this.tOpp ? TRACTOR_OPP_WAIT_MAX : TRACTOR_WAIT_MAX)) { this.tractorAbort(b, 5); return; } // fick aldrig läge: ger upp
+        }
+        if (this.tBraking) { // bromsar färdigt innan strålen tänds, och står sedan helt still
+          this.tBrakeT += dt; this.tvx = 0.01; this.tvy = 0.01; this.tgX = 0; this.tgY = 0;
+          if ((Math.abs(b.velT) < 0.3 && Math.abs(b.velY) < 0.3) || this.tBrakeT > TRACTOR_BRAKE_MAX) { b.tractorPhase = TR_BEAM; this.tT = 0; this.tOut = 0; b.tractorT = 0; }
+        }
+      }
+    } else if (ph === TR_BEAM) { // positionen är låst: bossen står helt still, så du flyger ur en stillastående kon
+      this.tvx = 0.01; this.tvy = 0.01; this.tgX = 0; this.tgY = 0;
+      b.tractorCharge = 1; b.tractorPull = clamp(this.tT / (this.tOpp ? TRACTOR_OPP_RAMP : TRACTOR_RAMP_IN), 0, 1); b.tractorPull = b.tractorPull * b.tractorPull * (3 - 2 * b.tractorPull);
+      const h = b.y - ry - this.bY, out = !this.bVisible || h > TRACTOR_LEN + 2 || Math.abs(relX) > coneHalf(clamp(h, 0, TRACTOR_LEN)) + 2;
+      this.tOut = out ? this.tOut + dt : 0;
+      if (!this.bVisible || this.tT >= TRACTOR_BEAM || this.tOut > (this.tOpp ? TRACTOR_OPP_OUT : 0.6)) { b.tractorPhase = TR_FADE; this.tT = 0; b.tractorT = 0; } // slut: tiden är ute, du kom loss, eller du försvann
+    } else if (ph === TR_FADE) {
+      this.tvx = 2; this.tvy = 1.5; this.tgX = 0; this.tgY = 0;
+      const fd = this.tOpp ? TRACTOR_OPP_FADE : TRACTOR_FADE, k = clamp(this.tT / fd, 0, 1), f = 1 - k * k * (3 - 2 * k);
+      b.tractorPull = Math.min(b.tractorPull, f); b.tractorCharge = f;
+      if (this.tT >= fd) { if (this.tOpp) { this.tractorEnd(b, 0); return; } b.tractorPhase = TR_RECOVER; this.tT = 0; b.tractorT = 0; b.tractorPull = 0; b.tractorCharge = 0; }
+    } else { // återhämtning: sårbar, stilla, inga attacker
+      this.tvx = cruise * 0.3; this.tvy = cruise * 0.2; this.tgX = 0; this.tgY = 0;
+      if (this.tT >= TRACTOR_RECOVER * (TUNING.boss1Recover / 1.4)) this.tractorEnd(b, TUNING.boss1TractorCool * (b.rage ? TRACTOR_COOL_RAGE : 1));
+    }
   }
 
   // ---------- Hyperspeed Ambush (boss1ambush.ts) ----------
@@ -512,7 +650,7 @@ export class Boss1Brain {
     const m = this.mode;
     const forced = this.forceAmbush;
     if (TUNING.boss1Ambush <= 0 || (this.ambushCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0) return false;
-    if (!(m === 'hover' || m === 'pursue' || m === 'reposition') || b.ringTimer <= 1.5 || (!forced && (d < 6 || d > 30))) return false;
+    if (!(m === 'hover' || m === 'pursue' || m === 'reposition') || (!forced && (d < 6 || d > 30))) return false;
     if (!forced && this.arand() >= clamp(0.06 + 0.5 * this.aim + 0.35 * this.still - 0.5 * this.flee, 0, 0.6)) return false;
     this.forceAmbush = false;
     this.mode = 'ambush'; this.modeT = 0; this.aT = 0; this.aDir = relX >= 0 ? 1 : -1; this.ambushes++; this.ambushHold = false;
