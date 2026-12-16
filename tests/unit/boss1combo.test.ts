@@ -10,7 +10,8 @@ import { RADIUS as R, angleDiff } from '../../src/world';
 import { SH_ON } from '../../src/boss1shield';
 
 const DT = 1 / 120;
-beforeEach(() => { resetTuning(); });
+// Avståndsgrindarna (Beam/Burst-uppföljning minst 11 enheter, sköldbonus minst 13) har egna tester i boss1avstand.test.ts. Här mäts sekvens, gap, fönster och avbrott, så grindarna är av i dessa isolerade tester; produktionsfighten längst ner kör med produktionsvärdena.
+beforeEach(() => { resetTuning(); TUNING.boss1ComboMinDist = 0; TUNING.boss1ShieldBonusMin = 0; });
 
 const mkO = (o: Partial<Observation> = {}): Observation => ({ theta: 0, y: 8, velTheta: 0, velY: 0, facing: 1, alive: true, visible: true, yLo: 5.8, yHi: 15.5, rx: 4, ry: 1.6, ...o });
 const mkB = (theta: number, y = 10): Boss => { const b = new Boss(); b.active = true; b.theta = theta; b.y = y; b.ringTimer = 99; return b; };

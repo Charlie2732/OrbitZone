@@ -113,7 +113,7 @@ export class Boss1Brain {
   plasmaCool = PLASMA_FIRST;
   /** Plasma Burst (boss1burst.ts): vila (s, riktig tid), test: tvinga fram (och mönster, -1 = fritt val), egen slumpström och mönsterhistorik. */
   /** Repulsor Wave (boss1repulsor.ts): vila (s, riktig tid), test: tvinga fram, egen slumpström, fasens tid, tidpunkter för träffar på bossen, hur länge bilden av dig legat nära och hur länge bossen håller sig borta efter vågen. */
-  repCool = 6; forceRepulsor = false; private rpseed = 1; private rpT = 0; private rpHitN = 0; private rpHitSeen = 0; private readonly rpHits = new Float64Array(16); private rpNearT = 0; awayT = 0;
+  repCool = 6; forceRepulsor = false; private rpseed = 1; private rpT = 0; private rpHitN = 0; private rpHitSeen = 0; private rpAbsSeen = 0; private readonly rpHits = new Float64Array(16); private rpNearT = 0; awayT = 0;
   /** Energy Shield (boss1shield.ts): vila (s, riktig tid), test: tvinga fram, egen slumpström, fasens tid och tidpunkter för träffar. */
   /** Attackkombinationer: vila som bara blockerar nya kombinationer, planerad uppföljning (-1 ingen, 0 Beam, 1 Burst, 2 Tractor), kombinationens nummer (0 Ambush+Beam, 1 Ambush+Burst, 2 Ambush+Tractor, 3 Repulsor+Beam, 4 Burst+Tractor), om förstasteget är slut, tid sedan dess (s, riktig tid), historik, egen slumpström. comboGo: uppföljningen försöker starta (hoppar över slumpen men aldrig vilorna). */
   comboCool = 12; private cFollow = -1; private cId = 0; private cArmed = false; private cT = 0; private cHist1 = -1; private cHist2 = -1; private cseed = 1; private comboGo = false;
@@ -134,7 +134,7 @@ export class Boss1Brain {
   reset(seed: number): void {
     this.cseed = ((seed ^ 0x6a09e667) >>> 0) || 1; this.comboCool = TUNING.boss1ComboFirst; this.cFollow = -1; this.cArmed = false; this.cT = 0; this.cHist1 = -1; this.cHist2 = -1; this.comboGo = false; this.comboPlanned = 0; this.ambushFollows = 0; this.comboCancelled = 0; this.comboFired.fill(0); this.forceCombo = -1;
     this.shseed = ((seed ^ 0x2f6a1d3b) >>> 0) || 1; this.shCool = TUNING.boss1ShieldFirst; this.shT = 0; this.shHitN = 0; this.forceShield = false;
-    this.rpseed = ((seed ^ 0x1b873593) >>> 0) || 1; this.repCool = TUNING.boss1RepulsorFirst; this.rpT = 0; this.rpHitN = 0; this.rpHitSeen = 0; this.rpNearT = 0; this.awayT = 0; this.forceRepulsor = false;
+    this.rpseed = ((seed ^ 0x1b873593) >>> 0) || 1; this.repCool = TUNING.boss1RepulsorFirst; this.rpT = 0; this.rpHitN = 0; this.rpHitSeen = 0; this.rpAbsSeen = 0; this.rpNearT = 0; this.awayT = 0; this.forceRepulsor = false;
     this.resetAmbush(seed); this.resetTractor(seed); this.plseed = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.plasmaCool = PLASMA_FIRST; this.pT = 0; this.bseed = ((seed ^ 0x3c6ef372) >>> 0) || 1; this.burstCool = BURST_FIRST; this.uT = 0; this.uK = 0; this.uLast1 = -1; this.uLast2 = -1; this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
     this.mode = 'hover'; this.modeT = 0; this.outT = 0; this.t = 0; this.evadeRest = 0; this.dashCool = 3; this.flankCool = 9;
     this.still = 0; this.flee = 0; this.aim = 0; this.evades = 0; this.dashes = 0; this.judgedCount = 0; this.aimEvades = 0; this.aimT = 0; this.aimGap = 0; this.aimJudged = false;
@@ -536,6 +536,7 @@ export class Boss1Brain {
       tY = clamp(this.bY + up * (boxY + 0.8), obs.yLo, obs.yHi);
     }
     // mjukt mål: filtreras så att varken bildens uppdatering eller ett lägesbyte ger en trappa eller ett hopp i målet
+    const tRaw = tRel; // målet före filtret (för avståndskorrigeringen: ett sidbyte räknas direkt, inte först när filtret hunnit ikapp)
     if (!this.tgtInit) { this.tRelSm = tRel; this.tYSm = tY; this.tgtInit = true; }
     const kt = 1 - Math.exp(-dt / TARGET_TAU);
     this.tRelSm += (tRel - this.tRelSm) * kt; this.tYSm += (tY - this.tYSm) * kt;
@@ -546,6 +547,14 @@ export class Boss1Brain {
     let vmaxX = cruise, vmaxY = cruise * 0.67, ax = a, dx = brk, ay = a, dy = brk;
     // långt bort: den hinner ikapp (annars lämnar den bild när du flyger iväg fortare än kryssfarten)
     if (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'search') vmaxX += Math.max(0, TUNING.boss1Dash - cruise) * clamp((Math.hypot(relX, relY) - CHASE_FROM) / 8, 0, 1); // upp till rycktoppfarten (21) på 32 enheters avstånd
+    // avståndskorrigering: på nära håll kan bossen få högre toppfart BORT från dig (upp till rycktoppfarten; accelerationen och bromsförmågan är de vanliga gränserna). Extra fart ges aldrig mot dig: bara när målet ligger längre bort på samma sida. Läser bara bossens bild (Phantom).
+    if (TUNING.boss1AwayBoost > 0 && (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'retreat')) {
+      const rp = relX - this.bVt * R * TUNING.boss1React, dd = Math.min(Math.hypot(relX, relY), Math.hypot(rp, relY)), k = clamp((TUNING.boss1AwayFrom - dd) / Math.max(0.5, TUNING.boss1AwayFrom - TUNING.boss1AwayFull), 0, 1);
+      const sg = relX >= 0 ? 1 : -1, closing = this.bVt * R * sg, g = Math.max(clamp(closing / 3, 0, 1), clamp((TUNING.boss1AwayNear - dd) / 3, 0, 1)); // bara när du närmar dig (bossens bild av din fart) eller redan ligger riktigt nära: en stilla spelare på normalt stridsavstånd påverkas inte
+      if (k > 0 && g > 0) {
+        if (errX * sg > 0 && tRel * sg > 0 && tRaw * sg > 0 && rp * sg > 0) { vmaxX = Math.max(vmaxX, cruise + Math.max(0, TUNING.boss1Dash - cruise) * k * g); } // bort på samma sida, även enligt den framräknade platsen: bossen flyger aldrig förbi dig med extra fart
+      }
+    }
     if (this.guardT > 0 && (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'retreat' || this.mode === 'search')) { vmaxX = Math.min(vmaxX, cruise * 0.3); vmaxY = Math.min(vmaxY, cruise * 0.2); }
     switch (this.mode) {
       case 'recover': {
@@ -609,7 +618,7 @@ export class Boss1Brain {
   // ---------- Attackkombinationer ----------
   private crand(): number { let x = this.cseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.cseed = x || 1; return x / 4294967296; }
   /** Faktor på chansen för Plasma Beam och Plasma Burst medan Energy Shield är aktiv (skölden är ett anfallsfönster). Vilorna ändras aldrig. */
-  private shieldBoost(b: Boss): number { return TUNING.boss1Combo > 0 && b.shield && b.shieldPhase === SH_ON ? Math.max(1, TUNING.boss1ComboShield) : 1; }
+  private shieldBoost(b: Boss, d: number): number { return TUNING.boss1Combo > 0 && b.shield && b.shieldPhase === SH_ON && d >= TUNING.boss1ShieldBonusMin ? Math.max(1, TUNING.boss1ComboShield) : 1; } // ingen offensiv bonus på nära håll
   private followCoolLeft(f: number): number { return f === 0 ? this.plasmaCool : f === 1 ? this.burstCool : this.tractorCool; }
   /** Är uppföljningen på- och redo inom så här lång tid (s)? Tractor kräver dessutom höjdutrymme ovanför dig. */
   private followAvailable(f: number, within: number, obs: Observation): boolean {
@@ -655,6 +664,7 @@ export class Boss1Brain {
     const m = this.mode;
     if (!(m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'flank' || m === 'retreat')) return false;
     const d = Math.hypot(angleDiff(b.theta, this.bTheta) * RADIUS, b.y - this.bY), f = this.cFollow;
+    if (f !== 2 && d < TUNING.boss1ComboMinDist) return false; // säkert avstånd: Beam och Burst följer inte upp på nära håll (planen väntar eller löper ut); Tractors avsiktliga närstrid är undantagen
     this.comboGo = true;
     const ok = f === 0 ? this.tryPlasma(b, obs, d) : f === 1 ? this.tryBurst(b, obs, d) : this.tryTractor(b, obs, d);
     this.comboGo = false;
@@ -697,6 +707,9 @@ export class Boss1Brain {
   private repulsorWatch(b: Boss, rdt: number): void {
     if (b.hitsTaken < this.rpHitSeen) this.rpHitSeen = b.hitsTaken;
     for (; this.rpHitSeen < b.hitsTaken; this.rpHitSeen++) { this.rpHits[this.rpHitN % 16] = this.t; this.rpHitN++; this.shHits[this.shHitN % SHIELD_HIT_RING] = this.t; this.shHitN++; }
+    // skott som Energy Shield tar emot räknas bara för Repulsor (intensiv beskjutning), aldrig för skölden själv (shHits)
+    if (b.shieldHitN < this.rpAbsSeen) this.rpAbsSeen = b.shieldHitN;
+    for (; this.rpAbsSeen < b.shieldHitN; this.rpAbsSeen++) if (TUNING.boss1RepulsorAbsorb > 0) { this.rpHits[this.rpHitN % 16] = this.t; this.rpHitN++; }
     const d = Math.hypot(angleDiff(b.theta, this.bTheta) * RADIUS, b.y - this.bY);
     this.rpNearT = this.bVisible && d < TUNING.boss1RepulsorNear ? this.rpNearT + rdt : 0;
   }
@@ -765,7 +778,7 @@ export class Boss1Brain {
     if (!forced && (d < BURST_PICK_MIN_D || d > TUNING.boss1BurstRange)) return false;
     if (!forced && this.plasmaCool > 0 && this.plasmaCool < 0.6) return false; // Plasma Beam är nästan redo: den väntar inte på en Burst
     const sp = Math.abs(this.bVt * RADIUS), high = clamp((this.bY - 9) / 5, 0, 1);
-    if (!forced && !this.comboGo && this.brand() >= clamp((0.3 + 0.12 * this.flee + 0.06 * (d > 16 ? 1 : 0) + 0.06 * high) * TUNING.boss1BurstChance * this.shieldBoost(b), 0, 0.9)) return false;
+    if (!forced && !this.comboGo && this.brand() >= clamp((0.3 + 0.12 * this.flee + 0.06 * (d > 16 ? 1 : 0) + 0.06 * high) * TUNING.boss1BurstChance * this.shieldBoost(b, d), 0, 0.9)) return false;
     let best = -1, bs = -1e9;
     for (let pat = 0; pat < 3; pat++) {
       if (this.forcePattern >= 0 && pat !== this.forcePattern) continue;
@@ -840,7 +853,7 @@ export class Boss1Brain {
     if (!(m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'flank' || m === 'retreat')) return false;
     if (!forced && (Math.abs(relX) < PLASMA_MIN_D || d > PLASMA_MAX_D)) return false;
     if (!forced && this.bVt * RADIUS * relX < 0 && Math.abs(this.bVt * RADIUS) >= TRACTOR_PRED_V_MIN && Math.abs(relX) < 16 && TUNING.boss1Tractor > 0 && this.oppArmed) return false; // du flyger fort mot platsen under tefatet: Tractor Beams förutsägande motanfall får den passagen (Plasma Beam tar den inte)
-    const sb = this.shieldBoost(b);
+    const sb = this.shieldBoost(b, d);
     if (!forced && !this.comboGo && this.plrand() >= clamp(sb * (0.7 + 0.1 * clamp((Math.abs(relX) - PLASMA_MIN_D) / 12, 0, 1) + 0.1 * (1 - this.still) + 0.1 * this.aim), 0.7, sb > 1 ? 0.98 : 0.95)) return false;
     b.plasmaCharge = 0; b.plasmaBeam = 0; this.pT = 0;
     if (!this.plasmaAim(b, obs, PL_AIM)) return false; // du är rakt under, eller strålen når inte dit du är på väg: inget att sikta på

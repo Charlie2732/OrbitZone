@@ -185,6 +185,13 @@ export interface Tuning {
   boss1ComboGap: number; // Attackkombinationer: minsta tid (s) mellan förstastegets slut och uppföljningen
   boss1ComboWindow: number; // Attackkombinationer: utgångstid (s) efter förstastegets slut; därefter avbryts planen
   boss1ComboShield: number; // Attackkombinationer: faktor på chansen för Plasma Beam och Plasma Burst medan Energy Shield är aktiv (1 = ingen skillnad); vilorna ändras aldrig
+  boss1AwayBoost: number; // Avståndskorrigering: 1 = bossen kan få högre toppfart bort från dig på nära håll (upp till rycktoppfarten boss1Dash; aldrig mot dig), 0 = av (tidigare beteende)
+  boss1AwayFrom: number; // Avståndskorrigering: börjar verka när bossens bild av dig ligger närmare än så här (enh)
+  boss1AwayNear: number; // Avståndskorrigering: närmare än så här (enh) verkar den även när du står stilla; längre bort bara när du närmar dig bossen
+  boss1AwayFull: number; // Avståndskorrigering: full effekt vid så här litet avstånd (enh)
+  boss1RepulsorAbsorb: number; // Repulsor Wave: 1 = skott som Energy Shield tar emot räknas som träffar för Repulsor (aldrig för att tända ny sköld), 0 = bara träffar som tar skada
+  boss1ShieldBonusMin: number; // Energy Shield: den offensiva bonusen (Beam/Burst-chansen) gäller bara när bossen ligger minst så här långt bort (enh)
+  boss1ComboMinDist: number; // Attackkombinationer: Beam- och Burst-uppföljning startar bara när bossen ligger minst så här långt bort (enh); Tractor undantagen
   boss1Shield: number; // 1 = bana 1:s boss kan tända Energy Shield (tar emot dina vanliga skott en stund vid intensiv beskjutning), 0 = av
   boss1ShieldHits: number; // Energy Shield: så många träffar på bossen inom fönstret krävs
   boss1ShieldWindow: number; // Energy Shield: träffarnas tidsfönster (s)
@@ -442,6 +449,13 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1ComboGap', group: 'Boss bana 1 (tefat)', label: 'Kombo: minst mellan stegen (s)', min: 0, max: 3, step: 0.05, value: 0.6 },
   { key: 'boss1ComboWindow', group: 'Boss bana 1 (tefat)', label: 'Kombo: utgångstid efter första steget (s)', min: 0.5, max: 10, step: 0.1, value: 3 },
   { key: 'boss1ComboShield', group: 'Boss bana 1 (tefat)', label: 'Kombo: offensiv chans under sköld (x)', min: 1, max: 3, step: 0.05, value: 1.6 },
+  { key: 'boss1AwayBoost', group: 'Boss bana 1 (tefat)', label: 'Avstånd: backa undan på nära håll på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1AwayFrom', group: 'Boss bana 1 (tefat)', label: 'Avstånd: börjar verka under (enh)', min: 8, max: 20, step: 0.5, value: 13 },
+  { key: 'boss1AwayNear', group: 'Boss bana 1 (tefat)', label: 'Avstånd: verkar även stilla närmare än (enh)', min: 0, max: 14, step: 0.5, value: 0 },
+  { key: 'boss1AwayFull', group: 'Boss bana 1 (tefat)', label: 'Avstånd: full effekt vid (enh)', min: 4, max: 12, step: 0.5, value: 7 },
+  { key: 'boss1RepulsorAbsorb', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: räkna absorberade skott (1/0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1ShieldBonusMin', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: offensiv bonus bara över (enh)', min: 0, max: 30, step: 0.5, value: 13 },
+  { key: 'boss1ComboMinDist', group: 'Boss bana 1 (tefat)', label: 'Kombo: uppföljning Beam/Burst minst avstånd (enh)', min: 0, max: 30, step: 0.5, value: 11 },
   { key: 'boss1Shield', group: 'Boss bana 1 (tefat)', label: 'Energy Shield på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1ShieldHits', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: träffar i fönstret', min: 0, max: 20, step: 1, value: 6 },
   { key: 'boss1ShieldWindow', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: fönster (s)', min: 0.5, max: 6, step: 0.1, value: 2 },
