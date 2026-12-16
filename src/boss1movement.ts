@@ -11,6 +11,7 @@
 import { BOSS_BASE_Y, bossShape, type Boss } from './boss';
 import { RADIUS, angleDiff, wrapAngle } from './world';
 import { TUNING } from './tuning';
+import { SH_OFF, SH_WARN, SH_ON, SH_FADE, SHIELD_COOL_ABORT, SHIELD_COOL_RAGE, SHIELD_HIT_RING, shieldLevel } from './boss1shield';
 import { RP_OFF, RP_CHARGE, RP_WAVE, RP_RECOVER, REPULSOR_WAVE_T, REPULSOR_RECOVER, REPULSOR_COOL_ABORT, REPULSOR_COOL_RAGE, REPULSOR_NEAR_T, REPULSOR_HIT_WINDOW, REPULSOR_CHANCE, REPULSOR_AWAY_T, repulsorCharge } from './boss1repulsor';
 import { BU_OFF, BU_WARN, BU_FIRE, BU_RECOVER, BP_SALVO, BP_FAN, BP_CURTAIN, BURST_SALVO_GAP, BURST_RECOVER, BURST_FIRST, BURST_COOL_ABORT, BURST_COOL_RAGE, BURST_V, BURST_R, BURST_PICK_MIN_D, SALVO_N, interceptShot, fanLayout, fanOffsets, curtainLines, type ShipBelief, type Aim } from './boss1burst';
 import { PL_AIM, PL_LOCK, PL_FIRE, PL_FADE, PL_RECOVER, PL_OFF, PLASMA_CHARGE, PLASMA_LOCK_AT, PLASMA_FIRE, PLASMA_FADE, PLASMA_RECOVER, PLASMA_MIN_D, PLASMA_MAX_D, PLASMA_FIRST, PLASMA_COOL_ABORT, PLASMA_COOL_RAGE, PLASMA_BRAKE_MAX, plasmaCharge, plasmaBeamLevel, predictShip, plasmaAimAt } from './boss1plasma';
@@ -113,6 +114,8 @@ export class Boss1Brain {
   /** Plasma Burst (boss1burst.ts): vila (s, riktig tid), test: tvinga fram (och mönster, -1 = fritt val), egen slumpström och mönsterhistorik. */
   /** Repulsor Wave (boss1repulsor.ts): vila (s, riktig tid), test: tvinga fram, egen slumpström, fasens tid, tidpunkter för träffar på bossen, hur länge bilden av dig legat nära och hur länge bossen håller sig borta efter vågen. */
   repCool = 6; forceRepulsor = false; private rpseed = 1; private rpT = 0; private rpHitN = 0; private rpHitSeen = 0; private readonly rpHits = new Float64Array(16); private rpNearT = 0; awayT = 0;
+  /** Energy Shield (boss1shield.ts): vila (s, riktig tid), test: tvinga fram, egen slumpström, fasens tid och tidpunkter för träffar. */
+  shCool = 10; forceShield = false; private shseed = 1; private shT = 0; private shHitN = 0; private readonly shHits = new Float64Array(SHIELD_HIT_RING);
   burstCool = BURST_FIRST; forceBurst = false; forcePattern = -1; private bseed = 1; private uT = 0; private uK = 0; private uLast1 = -1; private uLast2 = -1;
   private plseed = 1; private pT = 0; private pRelX0 = 0; private pRelY0 = 0; private pTgtTheta = 0; private pTgtY = 0; private pWait = 0;
   private tgX = 0; private tgY = 0; private tvx = 0; private tvy = 0;
@@ -125,6 +128,7 @@ export class Boss1Brain {
 
   /** Börjar om (ny boss, ny bana, omstart). Samma frö ger exakt samma beteende. */
   reset(seed: number): void {
+    this.shseed = ((seed ^ 0x2f6a1d3b) >>> 0) || 1; this.shCool = TUNING.boss1ShieldFirst; this.shT = 0; this.shHitN = 0; this.forceShield = false;
     this.rpseed = ((seed ^ 0x1b873593) >>> 0) || 1; this.repCool = TUNING.boss1RepulsorFirst; this.rpT = 0; this.rpHitN = 0; this.rpHitSeen = 0; this.rpNearT = 0; this.awayT = 0; this.forceRepulsor = false;
     this.resetAmbush(seed); this.resetTractor(seed); this.plseed = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.plasmaCool = PLASMA_FIRST; this.pT = 0; this.bseed = ((seed ^ 0x3c6ef372) >>> 0) || 1; this.burstCool = BURST_FIRST; this.uT = 0; this.uK = 0; this.uLast1 = -1; this.uLast2 = -1; this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
     this.mode = 'hover'; this.modeT = 0; this.outT = 0; this.t = 0; this.evadeRest = 0; this.dashCool = 3; this.flankCool = 9;
@@ -183,7 +187,7 @@ export class Boss1Brain {
     while (this.sa >= period) { this.sa -= period; this.sample(obs); this.profile(b, obs); this.scan(b, obs, bullets); }
     this.readBelief(); // bilden glider mjukt mellan två titt-tillfällen (ingen trappa)
     this.tractorCool = Math.max(0, this.tractorCool - rdt); this.plasmaCool = Math.max(0, this.plasmaCool - rdt); this.burstCool = Math.max(0, this.burstCool - rdt);
-    this.repCool = Math.max(0, this.repCool - rdt); this.awayT = Math.max(0, this.awayT - rdt); this.repulsorWatch(b, rdt);
+    this.shCool = Math.max(0, this.shCool - rdt); this.repCool = Math.max(0, this.repCool - rdt); this.awayT = Math.max(0, this.awayT - rdt); this.repulsorWatch(b, rdt);
     this.updateOpp(b, obs, rdt);
     this.tryPredictive(b, obs); // snabb passage under tefatet: tajmar strålen mot var du kommer att vara
     this.ambushReadyT = this.ambushCool <= 0 && TUNING.boss1Ambush > 0 ? this.ambushReadyT + rdt : 0;
@@ -197,6 +201,7 @@ export class Boss1Brain {
     b.mode = this.mode; b.tell = 0;
     this.move(b, obs, dt);
     this.burstStep(b, obs, dt);
+    this.shieldStep(b, dt);
     if (b.plasma) { b.plasmaTheta = b.theta; b.plasmaY0 = b.y + bossShape().eyeDy; } // utgångspunkten följer tefatet efter denna tick:s rörelse
   }
 
@@ -435,6 +440,7 @@ export class Boss1Brain {
     if (this.tryOpportunistic(b)) return; // du flög själv in under bossen: snabbt motanfall (före lägenas minimitider: det är en reaktion)
     if (this.tryRepulsor(b)) return; // närstrid och intensiv beskjutning: chockvågen skapar avstånd (försvar, före de andra attackerna)
     if (this.plasmaCool > 0.6 && this.tryBurst(b, obs, Math.hypot(angleDiff(b.theta, this.bTheta) * RADIUS, b.y - this.bY))) return; // Plasma Burst fyller luckorna medan Plasma Beam vilar (den byter inget läge, så lägenas minimitider gäller inte)
+    this.tryShield(b); // parallell flagga: ändrar inget läge och avbryter inget beslut
     const mm = TUNING.boss1ModeMin;
     if (this.modeT < MIN_DUR[m] * mm) return;
     if (m === 'reposition' && this.inline && this.outT > 0 && this.modeT < 4) return; // ompositioneringen in i skottlinjen avbryts inte förrän den är framme
@@ -594,12 +600,40 @@ export class Boss1Brain {
     this.integrate(b, obs, dt);
   }
 
+  // ---------- Energy Shield (boss1shield.ts) ----------
+  private shrand(): number { let x = this.shseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.shseed = x || 1; return x / 4294967296; }
+  private recentShieldHits(): number { let n = 0; const k = Math.min(this.shHitN, SHIELD_HIT_RING); for (let i = 0; i < k; i++) if (this.t - this.shHits[i] <= TUNING.boss1ShieldWindow) n++; return n; }
+  /** Tänder skölden: bara när bossen är lugn och ser dig, ingen annan attack startar just nu, efter vilan, och intensiv beskjutning (träffar som tagit skada: absorberade skott räknas aldrig). Osynlig = ingen start. */
+  private tryShield(b: Boss): void {
+    const m = this.mode, forced = this.forceShield;
+    if (TUNING.boss1Shield <= 0 || b.shield || (this.shCool > 0 && !forced) || !this.bVisible || this.locked || b.enter > 0 || b.ambush || b.tractor || b.plasma || b.burst || b.repulsor) return;
+    if (!(m === 'hover' || m === 'pursue' || m === 'reposition' || m === 'flank' || m === 'retreat')) return;
+    if (!forced && (this.recentShieldHits() < TUNING.boss1ShieldHits || this.shrand() >= TUNING.boss1ShieldChance)) return;
+    this.forceShield = false; this.shT = 0; this.shHitN = 0;
+    b.shield = true; b.shieldPhase = SH_WARN; b.shieldT = 0; b.shieldLevel = 0;
+  }
+  private shieldEnd(b: Boss, cool: number): void { b.shield = false; b.shieldPhase = SH_OFF; b.shieldT = 0; b.shieldLevel = 0; this.shCool = cool; this.shT = 0; }
+  /** En tick av Energy Shield: faserna, och släckning vid Hyperspeed Ambush och Repulsor Wave. Rör aldrig bossens rörelse eller andra attacker. */
+  private shieldStep(b: Boss, dt: number): void {
+    if (!b.shield) return;
+    const cool = TUNING.boss1ShieldCool * (b.rage ? SHIELD_COOL_RAGE : 1), warn = TUNING.boss1ShieldWarn, fade = TUNING.boss1ShieldFade;
+    this.shT += dt; b.shieldT = this.shT;
+    if ((b.ambush || b.repulsor) && b.shieldPhase !== SH_FADE) { b.shieldPhase = SH_FADE; this.shT = 0; b.shieldT = 0; } // släcks (löses upp) när bossen går till Ambush eller släpper chockvågen
+    else if (b.shieldPhase === SH_WARN) {
+      if (!this.bVisible) { this.shieldEnd(b, SHIELD_COOL_ABORT); return; } // du försvann (Phantom): förvarningen avbryts
+      if (this.shT >= warn) { b.shieldPhase = SH_ON; this.shT = 0; b.shieldT = 0; }
+    } else if (b.shieldPhase === SH_ON) {
+      if (this.shT >= TUNING.boss1ShieldTime) { b.shieldPhase = SH_FADE; this.shT = 0; b.shieldT = 0; }
+    } else if (this.shT >= fade) { this.shieldEnd(b, cool); return; }
+    b.shieldLevel = shieldLevel(b.shieldPhase, this.shT, warn, fade);
+  }
+
   // ---------- Repulsor Wave (boss1repulsor.ts) ----------
   private rprand(): number { let x = this.rpseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.rpseed = x || 1; return x / 4294967296; }
   /** Bevakar träffarna på bossen (tidpunkter) och hur länge bossens bild av dig legat närmare än närhetsavståndet. Bilden är fördröjd och fryst när du är osynlig. */
   private repulsorWatch(b: Boss, rdt: number): void {
     if (b.hitsTaken < this.rpHitSeen) this.rpHitSeen = b.hitsTaken;
-    for (; this.rpHitSeen < b.hitsTaken; this.rpHitSeen++) { this.rpHits[this.rpHitN % 16] = this.t; this.rpHitN++; }
+    for (; this.rpHitSeen < b.hitsTaken; this.rpHitSeen++) { this.rpHits[this.rpHitN % 16] = this.t; this.rpHitN++; this.shHits[this.shHitN % SHIELD_HIT_RING] = this.t; this.shHitN++; }
     const d = Math.hypot(angleDiff(b.theta, this.bTheta) * RADIUS, b.y - this.bY);
     this.rpNearT = this.bVisible && d < TUNING.boss1RepulsorNear ? this.rpNearT + rdt : 0;
   }

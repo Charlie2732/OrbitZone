@@ -176,6 +176,15 @@ export interface Tuning {
   boss1RepulsorRange: number; // Repulsor Wave: vågens räckvidd (enheter); den synliga fronten och knuffen använder samma värde
   boss1RepulsorForce: number; // Repulsor Wave: knuffens längd (enheter) nära bossen; avtar linjärt till 0 vid räckvidden
   boss1RepulsorCharge: number; // Repulsor Wave: uppladdningen/förvarningen (s)
+  boss1Shield: number; // 1 = bana 1:s boss kan tända Energy Shield (tar emot dina vanliga skott en stund vid intensiv beskjutning), 0 = av
+  boss1ShieldHits: number; // Energy Shield: så många träffar på bossen inom fönstret krävs
+  boss1ShieldWindow: number; // Energy Shield: träffarnas tidsfönster (s)
+  boss1ShieldWarn: number; // Energy Shield: förvarningen innan den tar emot skott (s)
+  boss1ShieldTime: number; // Energy Shield: hur länge den tar emot skott (s)
+  boss1ShieldFade: number; // Energy Shield: upplösningen efteråt (s), skotten går igenom igen
+  boss1ShieldCool: number; // Energy Shield: vila efter den slocknat (s; 70 % när bossen är arg)
+  boss1ShieldFirst: number; // Energy Shield: tidigast efter så här lång tid (s) från bossens start
+  boss1ShieldChance: number; // Energy Shield: chans per beslut (0..1) när villkoren uppfyllts
   boss1BurstCool: number; // Plasma Burst: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1PlasmaCool: number; // Plasma Beam: vila mellan två gånger (s; 70 % av det när bossen är arg)
   boss1TractorPull: number; // Tractor Beam: dragkraftens styrka (1 = normal; taket följer alltid skeppets egen toppfart, så det går alltid att flyga loss)
@@ -415,6 +424,15 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1RepulsorRange', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: räckvidd (enh)', min: 6, max: 30, step: 0.5, value: 15 },
   { key: 'boss1RepulsorForce', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: knuff nära bossen (enh)', min: 0, max: 20, step: 0.5, value: 8 },
   { key: 'boss1RepulsorCharge', group: 'Boss bana 1 (tefat)', label: 'Repulsor Wave: uppladdning (s)', min: 0.3, max: 2, step: 0.05, value: 0.7 },
+  { key: 'boss1Shield', group: 'Boss bana 1 (tefat)', label: 'Energy Shield på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1ShieldHits', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: träffar i fönstret', min: 0, max: 20, step: 1, value: 6 },
+  { key: 'boss1ShieldWindow', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: fönster (s)', min: 0.5, max: 6, step: 0.1, value: 2 },
+  { key: 'boss1ShieldWarn', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: förvarning (s)', min: 0.2, max: 2, step: 0.05, value: 0.5 },
+  { key: 'boss1ShieldTime', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: aktiv tid (s)', min: 0.5, max: 8, step: 0.1, value: 3 },
+  { key: 'boss1ShieldFade', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: upplösning (s)', min: 0.2, max: 2, step: 0.05, value: 0.6 },
+  { key: 'boss1ShieldCool', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: vila efter (s)', min: 2, max: 60, step: 0.5, value: 12 },
+  { key: 'boss1ShieldFirst', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: första tidigast efter (s)', min: 0, max: 60, step: 0.5, value: 10 },
+  { key: 'boss1ShieldChance', group: 'Boss bana 1 (tefat)', label: 'Energy Shield: chans per beslut', min: 0, max: 1, step: 0.05, value: 0.6 },
   { key: 'boss1Plasma', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1PlasmaCool', group: 'Boss bana 1 (tefat)', label: 'Plasma Beam: vila mellan (s)', min: 1, max: 40, step: 0.25, value: 1.5 },
   { key: 'boss1Tractor', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },

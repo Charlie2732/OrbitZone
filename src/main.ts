@@ -56,6 +56,7 @@ function goToLevel(level: number): void {
 if (new URLSearchParams(window.location.search).has('storm')) game.forceStorm = true; // ?storm: stormen (och vindbyarna) ligger på hela tiden, för test
 if (new URLSearchParams(window.location.search).has('plasma')) game.plasma = true; // ?plasma: Phantoms bomb är en plasma storm i stället för chockvågen, för test
 if (new URLSearchParams(window.location.search).has('repulsor')) { Object.assign(TUNING, { boss1Ambush: 0, boss1Tractor: 0, boss1Plasma: 0, boss1Burst: 0, boss1RepulsorFirst: 2, boss1RepulsorCool: 5, boss1RepulsorHits: 0, boss1RepulsorNear: 60 }); } // ?repulsor: bara Repulsor Wave, utan krav på närhet eller beskjutning, för test
+if (new URLSearchParams(window.location.search).has('skold')) { Object.assign(TUNING, { boss1Ambush: 0, boss1Tractor: 0, boss1Plasma: 0, boss1Burst: 0, boss1Repulsor: 0, boss1ShieldFirst: 2, boss1ShieldCool: 5, boss1ShieldHits: 0, boss1ShieldChance: 1 }); } // ?skold: bara Energy Shield, utan krav på beskjutning, för test
 if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCount = 0; // ?flotta: bara krigsskeppen, för test
 if (new URLSearchParams(window.location.search).has('jagare')) { TUNING.hunterCount = 1; game.noFleet = true; } // ?bana=2&jagare: en enda jägare, för test
 if (new URLSearchParams(window.location.search).has('robot')) { game.homingMissiles = true; if (params.level === 1) for (const e of game.enemies) e.kind = 'skold'; } // ?robot: bara sköldfiender, och de skjuter sökande robotar, för test

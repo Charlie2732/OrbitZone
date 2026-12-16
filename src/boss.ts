@@ -44,6 +44,8 @@ export class Boss {
   burstOut = new Float64Array(40); burstN = 0;
   /** Bana 1:s Repulsor Wave (boss1repulsor.ts): pågår (inga samtidiga attacker), fas (RP_*), sekunder i fasen, uppladdning 0..1. hitsTaken räknar träffar på bossen (för aktiveringen). */
   repulsor = false; repulsorPhase = 0; repulsorT = 0; repulsorCharge = 0; hitsTaken = 0;
+  /** Bana 1:s Energy Shield (boss1shield.ts): flagga (parallell med bossens läge), fas (SH_*), sekunder i fasen, synlig styrka 0..1. shieldHitN räknar absorberade skott; shieldHit = de senaste träffpunkterna (sidled, höjd) relativt bossens mitt, för träffvågorna (bara utseende). */
+  shield = false; shieldPhase = 0; shieldT = 0; shieldLevel = 0; shieldHitN = 0; shieldHit = new Float32Array(16);
   /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
   trackY = 0;
   /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */

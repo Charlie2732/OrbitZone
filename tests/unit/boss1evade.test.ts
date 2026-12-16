@@ -13,7 +13,7 @@ const spam = (g: Game): Input => {
   const toBoss = angleDiff(g.boss.theta, g.ship.theta) >= 0 ? 1 : -1;
   return { moveX: toBoss * (Math.abs(angleDiff(g.boss.theta, g.ship.theta)) * R > 14 ? 1 : 0), moveY: Math.max(-1, Math.min(1, (g.boss.y - g.ship.y) * 0.8)), fire: true, fireDir: toBoss as 1 | -1 } as Input;
 };
-const mk = (seed: number): Game => { resetTuning(); TUNING.boss1Plasma = 0; TUNING.boss1Burst = 0; const g = new Game(0, true); applyProductionConfig(g); g.bossSeed = seed; g.startBoss(h); g.boss.enter = 0; return g; };
+const mk = (seed: number): Game => { resetTuning(); TUNING.boss1Plasma = 0; TUNING.boss1Burst = 0; TUNING.boss1Shield = 0; /* testet mäter hur svår bossen är att träffa via undanmanövrerna: Energy Shield (som medvetet absorberar skott en stund) mäts i boss1shield.test.ts */ const g = new Game(0, true); applyProductionConfig(g); g.bossSeed = seed; g.startBoss(h); g.boss.enter = 0; return g; };
 
 describe('undanmanövrar: variation och rörelsekvalitet', () => {
   it('alla fyra typer används, ingen dominerar och samma typ upprepas inte många gånger i rad', () => {
