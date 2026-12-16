@@ -1,0 +1,529 @@
+// Bana 1:s boss (tefatet): hjärnan som styr hur den rör sig. Ren logik utan three.js, så den kan testas i vitest.
+//
+// Principer:
+// - Bossen ser bara det en människa ser: skeppets läge, fart och riktning (en fördröjd bild, ca 0,22 s) och skott i luften.
+//   Den läser aldrig dina knapptryckningar (typen Observation innehåller ingen Input).
+// - Allt går med fart och acceleration (aldrig direkt på positionen), så den kan inte teleportera eller vända på ett ögonblick.
+// - Beslut tas 5 gånger i sekunden (nyttopoäng + slump med fast frö), rörelsen räknas i simuleringens steg (120 Hz).
+// - Reaktionstid, observation och beslut går i riktig tid (dt / timeScale); fysiken i spelets tid, så slow motion fungerar.
+// - Ingen minnesallokering i step(): alla buffertar skapas en gång.
+// Förberett för traktorstrålen: läget 'lock' (hjärnan väntar på kommando), stationAbove() och canStartAttack().
+import { BOSS_BASE_Y, type Boss } from './boss';
+import { RADIUS, angleDiff, wrapAngle } from './world';
+import { TUNING } from './tuning';
+
+export type Boss1Mode = 'hover' | 'pursue' | 'reposition' | 'flank' | 'retreat' | 'dash' | 'evade' | 'recover' | 'search' | 'lock';
+
+/** Det bossen får veta om spelet. Inget om knapptryckningar. visible = false medan Phantom är osynlig. */
+export interface Observation {
+  theta: number; y: number; velTheta: number; velY: number; facing: 1 | -1;
+  alive: boolean; visible: boolean;
+  /** Bossens höjdgränser (mittpunktens lägsta och högsta) och träffytans halva mått. */
+  yLo: number; yHi: number; rx: number; ry: number;
+}
+export interface BulletLike { alive: boolean; theta: number; y: number; velTheta: number; velY: number; life: number }
+
+export const SAMPLE_HZ = 30; // hur ofta bossen "tittar"
+export const DECIDE_EVERY = 0.2; // beslut 5 gånger i sekunden
+const BUF = 16;
+const FIRE_RANGE = 34; // Phantoms skott når ca 36 enheter
+export const OUT_OF_LINE_MAX = 2.2; // sedan ompositionerar bossen sig in i skottlinjen (s)
+
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const smooth3 = (x: number): number => x * x * (3 - 2 * x);
+/** Mjuk rörelse: målet lågpassfiltreras (s), hastighetsmålet mättas mjukt (tanh), accelerationen filtreras (jerk-gräns). */
+export const TARGET_TAU = 0.1, VEL_GAIN = 2.2, VEL_TAU = 0.14, ACC_TAU = 0.07;
+/** Undanmanövrar: kurvor (quintic = minimum-jerk, noll hastighet och acceleration i båda ändar). Bågen är en krökt bana: sidorörelsen är försenad mot höjdrörelsen. */
+export const EVADE_TYPES = ['vertikal', 'diagonal', 'båge', 'sidosteg'] as const;
+export type EvadeType = (typeof EVADE_TYPES)[number];
+const qs = (x: number): number => x * x * x * (10 - 15 * x + 6 * x * x);
+const qsp = (x: number): number => 30 * x * x * (1 - x) * (1 - x);
+const S_V = 1.875, S_A = 5.7735;
+const ARC_LAG = 0.3;
+/** Förtecknet före ett ryck (s): lamporna pulsar, farten hålls. */
+export const DASH_TELL = 0.09;
+/** Utseendet: fjädrar (egenfrekvens rad/s, dämpning) för bank, pitch och yaw; svävning (enheter, period s); rotationsökning vid snabba manövrar. */
+export const BANK_W = 7.5, BANK_Z = 0.7, PITCH_W = 6.5, PITCH_Z = 0.7, YAW_W = 5, YAW_Z = 0.8;
+export const BOB_AMP = 0.15, BOB_PERIOD = 3.6, SPIN_BOOST = 2.0;
+const MIN_DUR: Record<Boss1Mode, number> = { hover: 1.2, pursue: 1.0, reposition: 1.2, flank: 2.8, retreat: 1.2, dash: 0, evade: 0, recover: 0, search: 0.4, lock: 0 };
+
+export class Boss1Brain {
+  mode: Boss1Mode = 'hover';
+  /** Sekunder (spelets tid) i nuvarande läge, och sekunder (riktig tid) ur skottlinjen. */
+  modeT = 0; outT = 0;
+  /** Riktig tid sedan start, vila tills nästa väjning och nästa ryck/flankering kan komma (s). */
+  t = 0; evadeRest = 0; dashCool = 3; flankCool = 9;
+  /** Bossens bild av skeppet (fördröjd, fryst när skeppet är osynligt). */
+  bTheta = 0; bY = 0; bVt = 0; bVy = 0; bFace: 1 | -1 = 1; bVisible = true;
+  /** Spelarprofil (glidande medelvärden 0..1): står still, flyr, siktar på bossen. */
+  still = 0; flee = 0; aim = 0;
+  /** Antal väjningar och ryck hittills, för test och debug. aimEvades = väjningar för att skeppet siktar på bossen (utan att skott avlossats än). */
+  evades = 0; dashes = 0; judgedCount = 0; aimEvades = 0;
+  /** Hur länge skeppet legat i skottlinje mot bossen i sträck (s), tills bossen reagerar, och om det redan bedömts. */
+  aimT = 0; /** Av = bara skott utlöser väjning (test och felsökning). */ aimAware = true; private aimGap = 0; private aimReact = 0; private aimJudged = false;
+
+  private seed = 1; private rseed = 1; // rseed: egen slumpström för reaktionstidens variation, så att den inte beror på hur rörelsen råkar utvecklas
+  private sa = 0; da = 0; primed = false;
+  private sTheta = new Float64Array(BUF); private sY = new Float64Array(BUF); private sVt = new Float64Array(BUF); private sVy = new Float64Array(BUF);
+  private sFace = new Int8Array(BUF); private sVis = new Uint8Array(BUF);
+  private head = 0;
+  private slotDist = 14; private slotFollow = 0.45; private slotYOff = 0; private inline = false;
+  private nX = 0; private nY = 0;
+  private accT = 0; private accY = 0;
+  private rv = 0; private ra = 0; // utdata från axisStep (inga allokeringar)
+  private tRelSm = 0; private tYSm = 0; private tgtInit = false;
+  private dashV0 = 0; private endV = 0; private dashInit = false; private tellT = 0; private tUp = 0.4; private tDown = 0.5;
+  private evadeDq = 0; private evadeDx = 0; private evadeLag = 0; private evadeV0 = 0; private evadeA0 = 0; private evadeT = 0; private evadeDur = 0.66;
+  private fT = 0; private accF = 0; private offX = 0; // följarens hastighet och acceleration under en väjning, och utsvängningens läge (tillsammans med rörelsekurvan blir det bossens fart)
+  private rseed3 = 1; private hist: { type: number; dir: number }[] = [];
+  /** Antal väjningar per typ och den senaste (test och debug). */
+  typeCount: Record<string, number> = {}; /** Väjningar bossen avstod från för att ingen säker manöver fanns. */ abstained = 0; lastEvade = { type: 'vertikal' as EvadeType, dy: 0, dx: 0, lag: 0, T: 0 };
+  private bankV = 0; private pitchV = 0; private yawV = 0; private spinB = 0; private bobPhase = 0;
+  private dashDir: 1 | -1 = 1; private phase = 0; private phaseT = 0; private holdFor = 0.2;
+  private recoverLeft = 0;
+  private flankSide: 1 | -1 = 1;
+  private locked = false;
+  private lastLife = new Float32Array(0); private lastTh = new Float64Array(0); private wasAlive = new Uint8Array(0);
+  private judged = new Uint8Array(0); private reactAt = new Float64Array(0);
+  private aboveTheta = 0; private aboveY = 0;
+
+  constructor(seed = 1) { this.reset(seed); }
+
+  /** Börjar om (ny boss, ny bana, omstart). Samma frö ger exakt samma beteende. */
+  reset(seed: number): void {
+    this.seed = (seed >>> 0) || 1; this.rseed = ((seed ^ 0x9e3779b9) >>> 0) || 1; this.rseed3 = ((seed ^ 0x7f4a7c15) >>> 0) || 1; this.hist = []; this.typeCount = {}; this.abstained = 0;
+    this.mode = 'hover'; this.modeT = 0; this.outT = 0; this.t = 0; this.evadeRest = 0; this.dashCool = 3; this.flankCool = 9;
+    this.still = 0; this.flee = 0; this.aim = 0; this.evades = 0; this.dashes = 0; this.judgedCount = 0; this.aimEvades = 0; this.aimT = 0; this.aimGap = 0; this.aimJudged = false;
+    this.sa = 0; this.da = 0; this.primed = false; this.head = 0; this.bVisible = true;
+    this.slotDist = 14; this.slotFollow = 0.45; this.slotYOff = 0; this.inline = false; this.nX = 0; this.nY = 0;
+    this.accT = 0; this.accY = 0; this.phase = 0; this.phaseT = 0; this.recoverLeft = 0; this.locked = false;
+    this.tgtInit = false; this.tellT = 0; this.dashInit = false; this.evadeT = 0; this.bankV = 0; this.pitchV = 0; this.yawV = 0; this.spinB = 0; this.bobPhase = 0;
+    this.judged.fill(0); this.reactAt.fill(-1); this.lastLife.fill(0); this.wasAlive.fill(0);
+  }
+
+  /** Skeppet har flyttats (död och ny start): glöm den gamla bilden. */
+  forgetShip(): void { this.primed = false; this.sa = 0; }
+
+  private rand(): number {
+    let x = this.seed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.seed = x || 1;
+    return x / 4294967296;
+  }
+  private rand2(): number {
+    let x = this.rseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.rseed = x || 1;
+    return x / 4294967296;
+  }
+  private rand3(): number { // egen ström för manövervalet: ändrar inte när eller hur ofta bossen väjer
+    let x = this.rseed3; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.rseed3 = x || 1;
+    return x / 4294967296;
+  }
+  private gauss(): number { return (this.rand() + this.rand() + this.rand() - 1.5) * 2; }
+
+  // ---------- förberedelse för framtida attacker (traktorstrålen) ----------
+  /** Fryser besluten tills release(): en framtida attack tar över rörelsen. */
+  lock(): void { this.locked = true; this.mode = 'lock'; this.modeT = 0; }
+  release(): void { this.locked = false; this.enter('recover'); }
+  /** Får en ny attack starta nu? Inte under ryck, väjning, återhämtning, osynlighet eller när skottringen laddar. */
+  canStartAttack(b: Boss): boolean {
+    return !this.locked && this.bVisible && (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition') && b.ringTimer > 1.5;
+  }
+  /** Plats ovanför skeppet för en strål: false om det inte finns höjd (då ska bossen välja en annan taktik). Resultatet i aboveTheta/aboveY. */
+  stationAbove(obs: Observation): boolean {
+    const y = this.bY + obs.ry + 3.2;
+    if (y > obs.yHi) return false;
+    this.aboveTheta = this.bTheta; this.aboveY = y;
+    return true;
+  }
+  get stationTheta(): number { return this.aboveTheta; }
+  get stationY(): number { return this.aboveY; }
+
+  // ---------- ett simuleringssteg ----------
+  /** dt = spelets tid (kan vara kortare i slow motion), rdt = riktig tid. */
+  step(dt: number, rdt: number, b: Boss, obs: Observation, bullets: readonly BulletLike[]): void {
+    this.t += rdt; this.modeT += dt;
+    this.evadeRest = Math.max(0, this.evadeRest - rdt); this.dashCool = Math.max(0, this.dashCool - rdt); this.flankCool = Math.max(0, this.flankCool - rdt);
+    if (this.lastLife.length !== bullets.length) this.allocBullets(bullets.length); // en gång (poolens storlek ändras inte)
+    if (!this.primed) this.prime(obs);
+    this.sa += rdt;
+    const period = 1 / SAMPLE_HZ;
+    while (this.sa >= period) { this.sa -= period; this.sample(obs); this.profile(b, obs); this.scan(b, obs, bullets); }
+    this.readBelief(); // bilden glider mjukt mellan två titt-tillfällen (ingen trappa)
+    this.da += rdt;
+    if (this.da >= DECIDE_EVERY) { this.da -= DECIDE_EVERY; this.decide(b, obs); }
+    // skottlinjen: bedöms på bossens bild av skeppet, aldrig på den verkliga positionen
+    const inLine = this.inFireLine(b, obs);
+    this.outT = inLine || !this.bVisible ? 0 : Math.min(10, this.outT + rdt);
+    b.mode = this.mode; b.tell = 0;
+    this.move(b, obs, dt);
+  }
+
+  private allocBullets(n: number): void { this.lastLife = new Float32Array(n); this.lastTh = new Float64Array(n); this.wasAlive = new Uint8Array(n); this.judged = new Uint8Array(n); this.reactAt = new Float64Array(n).fill(-1); }
+  private prime(obs: Observation): void {
+    for (let i = 0; i < BUF; i++) this.writeSample(i, obs, true);
+    this.head = BUF - 1; this.primed = true; this.readBelief();
+  }
+  private writeSample(i: number, obs: Observation, fresh: boolean): void {
+    if (fresh) { this.sTheta[i] = obs.theta; this.sY[i] = obs.y; this.sVt[i] = obs.velTheta; this.sVy[i] = obs.velY; this.sFace[i] = obs.facing; this.sVis[i] = obs.visible && obs.alive ? 1 : 0; }
+  }
+  private sample(obs: Observation): void {
+    const prev = this.head, next = (this.head + 1) % BUF;
+    if (obs.alive && obs.visible) this.writeSample(next, obs, true);
+    else { // osynligt eller dött: senast sedda läget ligger kvar
+      this.sTheta[next] = this.sTheta[prev]; this.sY[next] = this.sY[prev]; this.sVt[next] = this.sVt[prev]; this.sVy[next] = this.sVy[prev]; this.sFace[next] = this.sFace[prev]; this.sVis[next] = 0;
+    }
+    this.head = next;
+    this.readBelief();
+  }
+  /** Bossens bild av skeppet: exakt TUNING.boss1React sekunder gammal, interpolerad mellan två titt-tillfällen. */
+  private readBelief(): void {
+    const j = clamp((TUNING.boss1React - this.sa) * SAMPLE_HZ, 1, BUF - 2), j0 = Math.floor(j), fr = j - j0;
+    const n = (this.head - j0 + BUF * 2) % BUF, o = (this.head - j0 - 1 + BUF * 2) % BUF; // n = nyare, o = äldre
+    this.bTheta = wrapAngle(this.sTheta[n] + angleDiff(this.sTheta[o], this.sTheta[n]) * fr);
+    this.bY = this.sY[n] + (this.sY[o] - this.sY[n]) * fr; this.bVt = this.sVt[n] + (this.sVt[o] - this.sVt[n]) * fr; this.bVy = this.sVy[n] + (this.sVy[o] - this.sVy[n]) * fr;
+    const k = fr < 0.5 ? n : o;
+    this.bFace = this.sFace[k] === -1 ? -1 : 1; this.bVisible = this.sVis[k] === 1;
+  }
+
+  private profile(b: Boss, obs: Observation): void {
+    if (!this.bVisible) return;
+    const relX = angleDiff(b.theta, this.bTheta) * RADIUS, vx = this.bVt * RADIUS, s = relX >= 0 ? 1 : -1, a = 0.05;
+    this.still += ((Math.abs(vx) < 2 && Math.abs(this.bVy) < 1.5 ? 1 : 0) - this.still) * a;
+    this.flee += ((vx * s < -6 ? 1 : 0) - this.flee) * a;
+    this.aim += ((this.bFace * s > 0 && Math.abs(b.y - this.bY) < obs.ry + 1.5 ? 1 : 0) - this.aim) * a;
+    // siktmedvetenhet: bossen ser att skeppet ligger i skottlinje mot den (läge och riktning, inte knapptryckningar). Efter en stund bedöms det en gång som ett hot.
+    const aimed = this.bFace * s > 0 && Math.abs(relX) < FIRE_RANGE && Math.abs(b.y - this.bY) < obs.ry + 1.2, per = 1 / SAMPLE_HZ;
+    if (aimed) { if (this.aimT === 0) this.aimReact = 0.45 + 0.4 * this.rand(); this.aimT += per; this.aimGap = 0; }
+    else { this.aimGap += per; if (this.aimGap > 0.5) { this.aimT = 0; this.aimJudged = false; } }
+    if (this.aimJudged && this.aimT >= this.aimReact + 2.5) { this.aimJudged = false; this.aimReact = this.aimT + 0.1 * this.rand(); } // ligger siktet kvar är det ett nytt hot var 2,5:e sekund
+    if (aimed && !this.aimJudged && this.aimT >= this.aimReact) { this.aimJudged = true; this.aimEvade(b, obs); }
+  }
+
+  /** Skeppet har siktat på bossen en stund: väjchansen (en gång per sådan period). */
+  private aimEvade(b: Boss, obs: Observation): void {
+    if (!this.aimAware || !this.canEvade(b)) return;
+    if (this.rand() >= TUNING.boss1Evade) return;
+    if (this.startEvade(b, obs, b.y - this.bY >= 0 ? 1 : -1, 1.0, 1.2)) this.aimEvades++;
+  }
+
+  /** Skott i luften: nya skott upptäcks (poolen återanvänds, så life som ökar eller ett hopp betyder nytt skott) och bedöms en gång var. */
+  private scan(b: Boss, obs: Observation, bullets: readonly BulletLike[]): void {
+    for (let i = 0; i < bullets.length; i++) {
+      const bu = bullets[i];
+      if (!bu.alive) { this.wasAlive[i] = 0; continue; }
+      const isNew = !this.wasAlive[i] || bu.life > this.lastLife[i] + 1e-4 || Math.abs(angleDiff(bu.theta, this.lastTh[i])) * RADIUS > 3.5;
+      this.wasAlive[i] = 1; this.lastLife[i] = bu.life; this.lastTh[i] = bu.theta;
+      if (isNew) { this.judged[i] = 0; this.reactAt[i] = -1; }
+      if (this.judged[i]) continue;
+      const speed = Math.abs(bu.velTheta) * RADIUS;
+      if (speed < 1) continue;
+      const ahead = angleDiff(b.theta, bu.theta) * RADIUS * Math.sign(bu.velTheta); // positivt = bossen ligger framför skottet
+      if (ahead < 1.5 || ahead > FIRE_RANGE) continue;
+      const tA = ahead / speed, dyArrive = b.y - (bu.y + bu.velY * tA);
+      if (Math.abs(dyArrive) > obs.ry + 0.8) continue; // skottet skulle ändå missa: inte ett hot
+      if (this.reactAt[i] < 0) { // hotet upptäcks nu: reaktionstid, ibland sen
+        this.reactAt[i] = this.t + TUNING.boss1React * (0.85 + 0.3 * this.rand2()) + (this.rand2() < 0.2 ? 0.25 * this.rand2() : 0);
+        continue;
+      }
+      if (this.t < this.reactAt[i]) continue;
+      this.judged[i] = 1; this.judgedCount++; // bedöms här, en enda gång
+      this.tryEvade(b, obs, dyArrive, tA);
+    }
+  }
+
+  private canEvade(b: Boss): boolean {
+    if (this.evadeRest > 0 || this.locked || this.mode === 'recover' || this.mode === 'evade' || this.mode === 'dash' || this.mode === 'lock') return false;
+    return b.ringTimer >= 0.7; // inte medan skottringen laddar: förvarningen ska synas
+  }
+
+  /** Planerar en manöver (alla fyra typerna, även den vertikala): hur långt (dq, dx), hur länge (T), och om den är säker. Kurvan rullas ut numeriskt; är accelerationen (vektorn i höjd och sidled) eller farten för hög förlängs manövern tills den håller. Godtas bara om den håller fart- och accelerationsgränserna, rymmer sig i höjd, inte går in i skeppets ruta och hinner undan skottet. */
+  private plan(type: number, dir: 1 | -1, sx: number, b: Boss, obs: Observation, need: number, tA: number): { ok: boolean; dq: number; dx: number; lag: number; T: number; yAt: number } {
+    const AC = Math.max(1, TUNING.boss1EvadeAccel), ACAP = AC * 0.88, VC = (S_V * 3.0) / Math.sqrt((S_A * 3.0) / AC); // gränserna: vektoracceleration boss1EvadeAccel (med marginal) och samma högsta fart som förut
+    const room = dir > 0 ? obs.yHi - b.y : b.y - obs.yLo;
+    let dy = dir * clamp(room, 1.5, 3.0), dx = 0, lag = 0;
+    if (type === 1) dx = sx * (1.0 + 0.5 * this.rand3());
+    else if (type === 2) { dx = sx * (0.9 + 0.3 * this.rand3()); lag = ARC_LAG; }
+    else if (type === 3) { dy = dir * clamp(need + 0.7, 1.5, 2.2); if (Math.abs(dy) > room) return { ok: false, dq: 0, dx: 0, lag: 0, T: 0, yAt: 0 }; dx = sx * (1.4 + 0.5 * this.rand3()); }
+    const AXC = Math.max(4, TUNING.boss1Accel * 1.45 * (0.92 - 0.25) - Math.max(0, this.accT * Math.sign(dx))); // sidoaccelerationen ovanpå den som redan pågår håller sig inom vanliga gränser (följningen får bara 25 % av sin gräns under manövern)
+    const v0 = b.velY, a0 = this.accY, k1 = 1 - lag, af0 = this.accT;
+    const solveDq = (T: number): number => dir * clamp(dir * (dy - T * (0.5 * v0 + (a0 * T) / 7)), 1.2, 3.4); // rörelsen den redan har ger lika mycket av förflyttningen
+    let T = 0.4;
+    for (let k = 0; k < 4; k++) {
+      const dq = solveDq(T);
+      T = Math.max(0.3, Math.sqrt((S_A * Math.hypot(dq, Math.abs(dx))) / AC), (S_V * Math.hypot(dq, Math.abs(dx) / k1)) / VC, Math.sqrt((S_A * Math.abs(dx)) / AXC) / k1);
+    }
+    const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, boxX = obs.rx + 2.6 + Math.abs(this.bVt * RADIUS) * 0.3, boxY = obs.ry + 2.2;
+    const roll = (Tn: number): { dq: number; acc: number; spd: number; yAt: number; minRoom: number; box: boolean } => {
+      const dq = solveDq(Tn), N = 48;
+      let yPos = 0, offX = 0, pvy = v0, pvx = 0, acc = 0, spd = 0, yAt = 0, minRoom = 1e9, box = false;
+      for (let i = 1; i <= N; i++) {
+        const x = i / N, tm = x * Tn, h = Tn / N, xl = clamp((x - lag) / k1, 0, 1);
+        const vy = (dq * qsp(x)) / Tn + (v0 + a0 * tm) * (1 - qs(x)), vx = (dx * qsp(xl)) / (Tn * k1);
+        acc = Math.max(acc, Math.hypot((vy - pvy) / h, (vx - pvx) / h + af0 * Math.max(0, 1 - tm / 0.2))); // följningens avtagande acceleration räknas med
+        spd = Math.max(spd, Math.hypot(vy, vx));
+        pvy = vy; pvx = vx; yPos += vy * h; offX += vx * h;
+        if (Math.abs(relX + offX) < boxX - 0.5 && Math.abs(relY + yPos) < boxY - 0.5) box = true; // inte in i skeppets ruta
+        minRoom = Math.min(minRoom, dir > 0 ? obs.yHi - (b.y + yPos) : b.y + yPos - obs.yLo);
+        if (tm <= tA) yAt = yPos;
+      }
+      return { dq, acc, spd, yAt, minRoom, box };
+    };
+    let rr = roll(T);
+    for (let it = 0; it < 10; it++) { // för hög acceleration eller fart: förläng manövern tills gränserna håller
+      const f = Math.max(Math.sqrt(rr.acc / ACAP), rr.spd / (VC * 1.1));
+      if (f <= 1) break;
+      T *= Math.min(1.3, f * 1.01); rr = roll(T);
+    }
+    // om det är värt att försöka avgör grinden i tryEvade (som förut); här kontrolleras att manövern är säker. De andra typerna får inte hinna sämre undan än den vertikala (sidosteget: den höjd som behövs)
+    let ok = rr.acc <= ACAP * 1.03 && rr.spd <= VC * 1.15 && !rr.box && rr.minRoom >= 0.2;
+    if (type === 3) ok = ok && dir * rr.yAt >= need - 0.1; else if (type !== 0) ok = ok && dir * rr.yAt >= dir * this.plan0Y - 0.15;
+    if (type !== 0 && this.plan0T > 0 && T > this.plan0T + 0.2) ok = false; // inte mycket långsammare än den rena väjningen
+    return { ok, dq: rr.dq, dx, lag, T, yAt: rr.yAt };
+  }
+  private plan0T = 0; private plan0Y = 0;
+
+  /** Startar den bästa säkra manövern. Finns ingen säker manöver inom gränserna avstår bossen från att väja (false). */
+  private startEvade(b: Boss, obs: Observation, want: 1 | -1, need = 1.0, tA = 1.2): boolean {
+    let dir = want;
+    if (b.y + dir * 2 > obs.yHi) dir = -1; else if (b.y + dir * 2 < obs.yLo) dir = 1;
+    const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, dist = Math.hypot(relX, relY), away = relX >= 0 ? 1 : -1;
+    const sx = dist > 18 ? -away : away; // långt bort: mot skeppet (håller sig inom räckvidd), nära: bort från det
+    const roomDir = dir > 0 ? obs.yHi - b.y : b.y - obs.yLo;
+    const tNeed = Math.sqrt((2 * Math.max(0.3, need)) / Math.max(1, TUNING.boss1EvadeAccel)) + 0.08, slack = tA - tNeed;
+    const tight = clamp((0.35 - slack) / 0.35, 0, 1), cramped = roomDir < 2.3 ? 1 : 0, closing = this.bVt * RADIUS * -away > 4 ? 1 : 0, calm = Math.abs(this.bVt * RADIUS) < 2 ? 1 : 0;
+    const base = [0.5, 0.48, 0.44 + 0.1 * (1 - tight), 0.34];
+    base[0] += 0.35 * tight - 0.15 * cramped; base[1] += 0.1 * tight + 0.15 * cramped + (dist > 18 ? 0.2 : 0) + 0.1 * calm; base[2] += -0.4 * tight + 0.2 * cramped + 0.2 * closing; base[3] += -0.4 * tight + 0.15 * calm - (dist < 9 ? 0.3 : 0);
+    const pen = [0.45, 0.2, 0.1];
+    this.plan0T = 0;
+    const p0 = this.plan(0, dir, sx, b, obs, need, tA); this.plan0T = p0.T; this.plan0Y = p0.yAt;
+    let best = -1, bs = -1e9, bp = p0;
+    for (let k = 0; k < 4; k++) {
+      const p = k === 0 ? p0 : need > 1.3 && k === 3 ? { ok: false, dq: 0, dx: 0, lag: 0, T: 0, yAt: 0 } : this.plan(k, dir, sx, b, obs, need, tA);
+      if (!p.ok) continue;
+      let s = base[k] + 0.12 * this.rand3();
+      for (let h = 0; h < this.hist.length; h++) { if (this.hist[h].type === k) s -= pen[h]; if (h === 0 && this.hist[h].dir === dir) s -= 0.1; }
+      if (s > bs) { bs = s; best = k; bp = p; }
+    }
+    if (best < 0) { this.abstained++; return false; }
+    this.hist.unshift({ type: best, dir }); if (this.hist.length > 3) this.hist.pop();
+    this.typeCount[EVADE_TYPES[best]] = (this.typeCount[EVADE_TYPES[best]] ?? 0) + 1;
+    this.lastEvade = { type: EVADE_TYPES[best], dy: bp.dq, dx: bp.dx, lag: bp.lag, T: bp.T };
+    this.evades++;
+    this.evadeV0 = b.velY; this.evadeA0 = this.accY; this.evadeDq = bp.dq; this.evadeDx = bp.dx; this.evadeLag = bp.lag; this.evadeDur = bp.T;
+    this.fT = b.velT; this.accF = this.accT; this.offX = 0;
+    this.evadeRest = TUNING.boss1Rest;
+    this.enter('evade');
+    return true;
+  }
+
+  private tryEvade(b: Boss, obs: Observation, dyArrive: number, tA: number): void {
+    if (!this.canEvade(b)) return;
+    const need = obs.ry + 0.9 - Math.abs(dyArrive); // så långt måste den flytta sig i sidled (höjd)
+    const tNeed = Math.sqrt((2 * Math.max(0.3, need)) / Math.max(1, TUNING.boss1EvadeAccel)) + 0.08;
+    if (tA < tNeed) return; // för sent: omöjligt, så den försöker inte
+    if (this.rand() >= TUNING.boss1Evade) return; // väjchansen (35 %)
+    let dir: 1 | -1 = dyArrive >= 0 ? 1 : -1; // bort från skottet
+    if (this.rand() < 0.1) dir = dir === 1 ? -1 : 1; // ibland fel håll
+    this.startEvade(b, obs, dir, need, tA);
+  }
+
+  // ---------- beslut ----------
+  private inFireLine(b: Boss, obs: Observation): boolean {
+    const relX = angleDiff(b.theta, this.bTheta) * RADIUS, ahead = relX * this.bFace;
+    return ahead > 0 && ahead < FIRE_RANGE && Math.abs(b.y - this.bY) < obs.ry + 1.0;
+  }
+
+  private enter(m: Boss1Mode): void {
+    this.mode = m; this.modeT = 0;
+    this.inline = false; this.slotYOff = 0; this.slotFollow = 0.45; this.slotDist = 14;
+    switch (m) {
+      case 'hover': this.slotDist = 12 + 4 * this.rand(); break;
+      case 'pursue': this.slotDist = 8 + 3 * this.rand(); this.slotFollow = 0.8; break;
+      case 'reposition': this.slotDist = 11 + 9 * this.rand(); this.slotFollow = 0.2 + 0.7 * this.rand(); break;
+      case 'retreat': this.slotDist = 23 + 5 * this.rand(); break;
+      case 'flank': this.slotDist = -(11 + 3 * this.rand()); this.flankSide = this.rand() < 0.5 ? 1 : -1; this.flankCool = 12; break;
+      case 'dash': this.phase = 0; this.phaseT = 0; this.holdFor = 0.1 + 0.2 * this.rand(); this.dashCool = 4; this.dashes++; this.tellT = DASH_TELL; this.dashInit = false; break;
+      case 'evade': this.phase = 0; this.phaseT = 0; this.evadeT = 0; break;
+      case 'recover': this.recoverLeft = (1.2 + 0.4 * this.rand()) * (TUNING.boss1Recover / 1.4); break;
+      default: break;
+    }
+  }
+  private enterInline(): void { this.enter('reposition'); this.inline = true; this.slotDist = 11 + 7 * this.rand(); this.slotFollow = 1; this.slotYOff = (this.rand() - 0.5) * 0.8; }
+
+  private decide(b: Boss, obs: Observation): void {
+    const m = this.mode;
+    if (this.locked || m === 'dash' || m === 'evade' || m === 'recover' || m === 'lock') return;
+    if (!this.bVisible) { if (m !== 'search') this.enter('search'); return; }
+    if (m === 'search') { this.enterInline(); return; } // skeppet syntes igen (efter reaktionstiden): in i skottlinjen
+    if (this.modeT < MIN_DUR[m]) return;
+    if (m === 'reposition' && this.inline && this.outT > 0 && this.modeT < 4) return; // ompositioneringen in i skottlinjen avbryts inte förrän den är framme
+    if (this.outT > OUT_OF_LINE_MAX && !(m === 'reposition' && this.inline)) { this.enterInline(); return; }
+    if (m === 'flank' && this.modeT >= MIN_DUR.flank) { this.enterInline(); return; }
+    const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, d = Math.hypot(relX, relY);
+    const calm = b.ringTimer > 1.3, aggro = TUNING.boss1Aggro;
+    const noise = (): number => this.rand() * 0.3;
+    let best = 'hover' as Boss1Mode, bs = 0.45 + (this.inFireLine(b, obs) ? 0.25 : 0) + noise() - (m === 'hover' ? 0.15 : 0);
+    const consider = (mm: Boss1Mode, s: number): void => { const v = s + noise() - (m === mm ? 0.3 : 0); if (v > bs) { bs = v; best = mm; } };
+    consider('pursue', 0.2 + 0.6 * clamp((d - 14) / 10, 0, 1) + 0.3 * this.flee);
+    consider('reposition', 0.25 + 0.2 * this.still + 0.2 * this.aim);
+    consider('retreat', 0.05 + 0.9 * clamp((8 - d) / 4, 0, 1) + 0.2 * this.aim * (d < 14 ? 1 : 0));
+    if (calm && this.flankCool <= 0 && d < 20 && this.still > 0.5) consider('flank', 0.55 * aggro);
+    if (calm && this.dashCool <= 0 && !(d > 24 && this.flee > 0.3) && this.dashPathClear(b, obs)) consider('dash', (0.1 + 0.6 * clamp((d - 20) / 8, 0, 1) + 0.4 * this.flee) * aggro);
+    if (best === 'dash') {
+      const want = angleDiff(this.bTheta + (this.bFace * 12) / RADIUS, b.theta) * RADIUS;
+      this.dashDir = d < 7 ? (relX >= 0 ? 1 : -1) : want >= 0 ? 1 : -1;
+      if (!this.dashClear(b, obs, this.dashDir)) { this.enter('hover'); return; }
+    }
+    this.enter(best);
+  }
+
+  private dashPathClear(b: Boss, obs: Observation): boolean { return this.dashClear(b, obs, 1) || this.dashClear(b, obs, -1); }
+  /** Ett ryck är ca 14 enheter. Det får inte korsa skeppets ruta (utom på säkert höjdavstånd). */
+  private dashClear(b: Boss, obs: Observation, dir: 1 | -1): boolean {
+    const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = Math.abs(b.y - this.bY);
+    if (relY >= obs.ry + 3.4) return true;
+    const end = relX + dir * 14, box = obs.rx + 3;
+    return (relX > box && end > box) || (relX < -box && end < -box) || (Math.abs(relX) > box && Math.abs(end) > box && relX * end > 0);
+  }
+
+  // ---------- rörelse ----------
+  private axisStep(v: number, acc: number, err: number, vmax: number, a: number, d: number, dt: number): void {
+    // målföljning i tre mjuka steg: (1) hastighetsmål som mättas mjukt mot vmax (supraellips, vässare knä än tanh så att den hinner ikapp), (2) accelerationsbehov som mättas mjukt mot gränsen, (3) accelerationen filtreras (jerk)
+    const sx = (VEL_GAIN * err) / Math.max(0.01, vmax), vw = (vmax * sx) / Math.cbrt(1 + Math.abs(sx) ** 3); // mjuk mättnad: linjär nära målet, böjer av mot vmax
+    const lim = Math.abs(vw) > Math.abs(v) && vw * v >= 0 ? a : d;
+    const aCmd = lim * Math.tanh((vw - v) / VEL_TAU / lim);
+    const jerk = lim * 8;
+    acc += clamp((aCmd - acc) * (1 - Math.exp(-dt / ACC_TAU)), -jerk * dt, jerk * dt);
+    this.rv = v + acc * dt; this.ra = acc;
+  }
+
+  private move(b: Boss, obs: Observation, dt: number): void {
+    const cruise = TUNING.boss1Speed, a = TUNING.boss1Accel, brk = TUNING.boss1Accel * 1.45;
+    const R = RADIUS;
+    const relX = angleDiff(b.theta, this.bTheta) * R, relY = b.y - this.bY;
+    const charging = b.ringTimer < 0.7;
+    // hovrande brus: en utjämnad slumpvandring, inte en upprepad sinus
+    const sc = TUNING.boss1Chaos, k = 1 - Math.exp(-dt / 1.3), amp = this.mode === 'search' ? 2.2 : 1;
+    this.nX += (-this.nX * k + Math.sqrt(2 * k) * this.gauss() * 1.6 * sc * amp); this.nY += (-this.nY * k + Math.sqrt(2 * k) * this.gauss() * 0.7 * sc);
+    this.nX = clamp(this.nX, -5 * sc * amp, 5 * sc * amp); this.nY = clamp(this.nY, -2 * sc, 2 * sc);
+    // önskat läge relativt skeppets bild: framför dess nos (+) eller bakom (-)
+    // långt bort stannar den på sin nuvarande sida (den jagar efter, i stället för att försöka köra om skeppet)
+    const far = Math.hypot(relX, relY) > 20 && this.mode !== 'flank' && this.mode !== 'retreat', side = far ? (relX * this.bFace >= 0 ? 1 : -1) : 1;
+    let tRel = this.bFace * side * Math.abs(this.slotDist) + this.nX + clamp(this.bVt * R * 0.3, -5, 5);
+    if (this.slotDist < 0 && !far) tRel = this.bFace * this.slotDist + this.nX + clamp(this.bVt * R * 0.3, -5, 5); // flankering: bakom
+    let tY = clamp(BOSS_BASE_Y + (this.bY - BOSS_BASE_Y) * this.slotFollow + this.slotYOff + this.nY, obs.yLo, obs.yHi);
+    const boxX = obs.rx + 2.6 + Math.abs(this.bVt * R) * 0.3, boxY = obs.ry + 2.2;
+    if (this.mode === 'flank') { // 1 s förvarning: först i höjdled åt sidan (lamporna visar det), sedan runt skeppet
+      const off = this.flankSide * (boxY + 0.8);
+      tY = clamp(this.bY + off, obs.yLo, obs.yHi);
+      if (this.modeT < 1.0) tRel = relX;
+    }
+    if (this.mode === 'search') tRel = this.bFace * 12 + this.nX;
+    // korsar bossen skeppets ruta? Då först i höjdled (inte rakt igenom skeppet)
+    const crossing = relX * tRel < 0 || Math.abs(relX) < boxX;
+    if (crossing) { // hela tiden tills den är förbi (ingen fram-och-tillbaka vid rutans kant)
+      let up = relY >= 0 ? 1 : -1;
+      const cand = this.bY + up * (boxY + 0.8);
+      if (cand > obs.yHi || cand < obs.yLo) up = -up; // inget utrymme åt det hållet
+      tY = clamp(this.bY + up * (boxY + 0.8), obs.yLo, obs.yHi);
+    }
+    // mjukt mål: filtreras så att varken bildens uppdatering eller ett lägesbyte ger en trappa eller ett hopp i målet
+    if (!this.tgtInit) { this.tRelSm = tRel; this.tYSm = tY; this.tgtInit = true; }
+    const kt = 1 - Math.exp(-dt / TARGET_TAU);
+    this.tRelSm += (tRel - this.tRelSm) * kt; this.tYSm += (tY - this.tYSm) * kt;
+    tRel = this.tRelSm; tY = this.tYSm;
+    // spärr: bossen stannar vid rutans kant tills den är på säkert höjdavstånd (efter filtret, så att den alltid gäller)
+    if (Math.abs(relY) < boxY) { if (relX >= 0 && tRel < boxX) tRel = boxX; else if (relX < 0 && tRel > -boxX) tRel = -boxX; }
+    const errX = tRel - relX, errY = tY - b.y;
+    let vmaxX = cruise, vmaxY = cruise * 0.67, ax = a, dx = brk, ay = a, dy = brk;
+    // långt bort: den hinner ikapp (annars lämnar den bild när du flyger iväg fortare än kryssfarten)
+    if (this.mode === 'hover' || this.mode === 'pursue' || this.mode === 'reposition' || this.mode === 'search') vmaxX += Math.max(0, TUNING.boss1Dash - cruise) * clamp((Math.hypot(relX, relY) - 18) / 14, 0, 1); // upp till rycktoppfarten (21) på 32 enheters avstånd
+    if (charging) { vmaxX *= 0.4; vmaxY *= 0.4; }
+    switch (this.mode) {
+      case 'recover': {
+        vmaxX = cruise * 0.3; vmaxY = cruise * 0.2;
+        this.recoverLeft -= dt;
+        if (this.recoverLeft <= 0) this.enter('hover');
+        break;
+      }
+      case 'dash': {
+        if (this.tellT > 0) { // förtecken: lamporna pulsar och farten hålls en kort stund (ingen ny rörelse än)
+          this.tellT -= dt; b.tell = clamp(1 - this.tellT / DASH_TELL, 0, 1); b.tellDir = this.dashDir;
+          this.accT = 0; this.accY = 0;
+          this.integrate(b, obs, dt);
+          return;
+        }
+        const peak = TUNING.boss1Dash, da = TUNING.boss1DashAccel, db = TUNING.boss1DashBrake;
+        if (!this.dashInit) { // rycket börjar från den fart bossen har (stillastående, framåt eller åt motsatt håll)
+          this.dashInit = true; this.dashV0 = b.velT * this.dashDir; this.phase = 0; this.phaseT = 0;
+          this.tUp = Math.max(0.15, (1.5 * Math.max(0.01, peak - this.dashV0)) / da); // kubisk kurva: högsta accelerationen = boss1DashAccel
+        }
+        this.phaseT += dt;
+        let v = peak;
+        if (this.phase === 0) { const x = Math.min(1, this.phaseT / this.tUp); v = this.dashV0 + (peak - this.dashV0) * smooth3(x); if (x >= 1) { this.phase = 1; this.phaseT = 0; } }
+        // rycket bromsar mjukt ner till kryssfart, och återhämtningen tar sedan ner farten till sin gräns (ingen abrupt begränsning)
+        else if (this.phase === 1) { if (this.phaseT >= this.holdFor) { this.phase = 2; this.phaseT = 0; this.endV = cruise; this.tDown = Math.max(0.15, (1.5 * Math.max(0.01, peak - this.endV)) / db); } }
+        else { const x = Math.min(1, this.phaseT / this.tDown); v = peak + (this.endV - peak) * smooth3(x); if (x >= 1) this.enter('recover'); }
+        const nv = v * this.dashDir; this.accT = (nv - b.velT) / dt; b.velT = nv;
+        this.axisStep(b.velY, this.accY, errY, vmaxY * 0.6, ay, dy, dt); b.velY = this.rv; this.accY = this.ra;
+        this.integrate(b, obs, dt);
+        return;
+      }
+      case 'evade': { // quintic-kurvor (minimum-jerk) i höjd och i sidled ovanpå den vanliga följningen: samma hastighet och acceleration som innan, mjukt in och ut
+        this.evadeT += dt;
+        const T = this.evadeDur, x = Math.min(1, this.evadeT / T), s = qs(x), xl = clamp((x - this.evadeLag) / (1 - this.evadeLag), 0, 1);
+        const nvy = (this.evadeDq * qsp(x)) / T + (this.evadeV0 + this.evadeA0 * this.evadeT) * (1 - s);
+        const vqx = (this.evadeDx * qsp(xl)) / (T * (1 - this.evadeLag));
+        this.accY = (nvy - b.velY) / dt; b.velY = nvy;
+        const e = smooth3(clamp(x / 0.2, 0, 1)) * smooth3(clamp((1 - x) / 0.2, 0, 1)); // 0 i ändarna, 1 mitt i: följningen lugnas mjukt under manövern (inte ett hopp i hastighetsgränsen)
+        const vmaxE = vmaxX * (1 - e) + Math.max(1, Math.min(vmaxX, cruise * 0.5) - Math.abs(vqx)) * e; // och manöverns egen sidofart räknas in, så att totalfarten inte ökar
+        const fs = 1 - 0.75 * e; // följningens gränser lugnas mjukt medan manövern pågår
+        this.axisStep(this.fT, this.accF, tRel + this.offX - relX, vmaxE, ax * fs, dx * fs, dt); this.fT = this.rv; this.accF = this.ra;
+        this.offX += vqx * dt;
+        const nvt = this.fT + vqx; this.accT = (nvt - b.velT) / dt; b.velT = nvt;
+        this.integrate(b, obs, dt);
+        if (x >= 1) { b.velY = 0; this.accY = 0; b.velT = this.fT; this.accT = this.accF; this.enter('recover'); }
+        return;
+      }
+      case 'lock': vmaxX = 0.01; vmaxY = 0.01; break;
+      default: break;
+    }
+    this.axisStep(b.velT, this.accT, errX, vmaxX, ax, dx, dt); b.velT = this.rv; this.accT = this.ra;
+    this.axisStep(b.velY, this.accY, errY, vmaxY, ay, dy, dt); b.velY = this.rv; this.accY = this.ra;
+    this.integrate(b, obs, dt);
+  }
+
+  private integrate(b: Boss, obs: Observation, dt: number): void {
+    b.theta = wrapAngle(b.theta + (b.velT * dt) / RADIUS);
+    b.y += b.velY * dt;
+    if (b.y < obs.yLo) { b.y = obs.yLo; if (b.velY < 0) { b.velY = 0; this.accY = 0; } } else if (b.y > obs.yHi) { b.y = obs.yHi; if (b.velY > 0) { b.velY = 0; this.accY = 0; } }
+    // utseendet (bara visuellt): bank, pitch och yaw är fjädrar med tyngd och en liten efterdyning; rotationsfarten ökar mjukt vid snabba manövrar; en liten svävning
+    const cr = TUNING.boss1Speed, pk = TUNING.boss1Dash;
+    const bt = clamp(b.velT * 0.011 + this.accT * 0.0035, -0.26, 0.26);
+    this.bankV += (BANK_W * BANK_W * (bt - b.bank) - 2 * BANK_Z * BANK_W * this.bankV) * dt; b.bank += this.bankV * dt;
+    const pt = clamp(-b.velY * 0.014 - this.accY * 0.0025, -0.12, 0.12);
+    this.pitchV += (PITCH_W * PITCH_W * (pt - b.pitch) - 2 * PITCH_Z * PITCH_W * this.pitchV) * dt; b.pitch += this.pitchV * dt;
+    const yt = clamp(b.velT * 0.0045, -0.09, 0.09);
+    this.yawV += (YAW_W * YAW_W * (yt - b.yaw) - 2 * YAW_Z * YAW_W * this.yawV) * dt; b.yaw += this.yawV * dt;
+    const st = Math.min(1.2, clamp((Math.abs(b.velT) - cr) / Math.max(1, pk - cr), 0, 1) + (this.mode === 'evade' ? 0.8 : 0));
+    this.spinB += (st - this.spinB) * (1 - Math.exp(-dt / (st > this.spinB ? 0.25 : 0.7)));
+    b.spin = 1 + SPIN_BOOST * this.spinB;
+    this.bobPhase += (dt * Math.PI * 2) / BOB_PERIOD;
+    b.bob = BOB_AMP * Math.sin(this.bobPhase) * (1 - 0.5 * clamp(Math.abs(b.velT) / pk, 0, 1));
+  }
+}
+
+/** Lampsignaler för rörelsen (bara bana 1:s boss). Läggs ovanpå standardmönstret, och dämpas av attackförvarningen (charge 0..1) så att den alltid syns. */
+export interface SignalFx { lamps: Float32Array; core: number; setCore(level: number): void }
+export function movementSignals(fx: SignalFx, lampAngles: readonly number[], mode: string, velT: number, spin: number, screenDir: number, charge: number, time: number, tell = 0, tellDir = 0): void {
+  const quiet = 1 - clamp(charge, 0, 1);
+  const speed = clamp(Math.abs(velT) / 12, 0, 1.5), dir = Math.sign(velT) * screenDir;
+  const surge = mode === 'dash' ? 1 : mode === 'evade' ? 0.8 : mode === 'flank' ? 0.6 : mode === 'retreat' ? 0.3 : 0;
+  for (let i = 0; i < lampAngles.length; i++) {
+    const w = lampAngles[i] - spin, front = Math.max(0, Math.sin(w)), side = Math.cos(w) * dir; // lampor på rörelsens sida (skärmen) lyser mest
+    let add = 0.55 * speed * Math.max(0, side) * front;
+    if (surge > 0) add += surge * (0.35 + 0.25 * Math.sin(time * 18 + i)) * (0.4 + 0.6 * Math.max(0, side));
+    if (tell > 0) add += tell * (0.25 + 0.9 * Math.max(0, Math.cos(w) * tellDir * screenDir)) * front; // förtecknet före ett ryck: en puls på den sida bossen ska åt
+    fx.lamps[i] += add * quiet;
+  }
+  if (mode === 'recover') fx.setCore(fx.core * (0.35 + 0.65 * clamp(charge, 0, 1))); // energikällan dämpas: bossen är bar en stund
+  else if (mode === 'dash') fx.setCore(fx.core * (1 + 0.25 * quiet));
+}

@@ -2,6 +2,7 @@
 // Ingen rendering här. Händelser (skott, död) skickas ut via Hooks så main.ts kan lägga på effekter.
 import { ENEMY_SCORE, BOSS_SCORE, COMBO_MAX } from './score';
 import { TUNING } from './tuning';
+import { Boss1Brain, type Observation } from './boss1movement';
 import { gunTips, onTrack } from './guns';
 import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
@@ -337,6 +338,12 @@ export class Game {
   l1Flee = false; cityAlert = 0;
   /** Bana 1 följer manuset (runLevel1). Sätts av main.ts i riktigt spel; testerna kör bana 1 utan manus som förut. */
   script1 = false;
+  /** Bana 1:s boss rör sig med hjärnan (boss1movement.ts). Sätts av applyProductionConfig, som både main.ts och testerna använder. Av = den gamla fjäderrörelsen (moveBoss). */
+  bossBrain = false;
+  readonly brain = new Boss1Brain();
+  /** Fast frö för hjärnan (test). null = slumpas vid varje boss. */
+  bossSeed: number | null = null;
+  private readonly brainObs: Observation = { theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1, alive: true, visible: true, yLo: 0, yHi: 0, rx: 0, ry: 0 };
   bombSum = 0; bombSumT = 0; // poäng från en bomb samlas ihop till en summa
   score = 0; combo = 1; comboT = 0; bestCombo = 1; kills = 0; runTime = 0;
   /** Antal fulla mätare. */
@@ -432,6 +439,7 @@ export class Game {
     this.rail.charging = false; this.rail.charge = 0; this.rail.fireT = -1; this.pulse.active = false; this.pulse.rest = 0;
     this.hunterPause = 2;
     this.fleetPause = 8;
+    this.brain.forgetShip(); // skeppet har flyttats: bossens bild av det är inte längre giltig
     this.placeLevelEnemies();
   }
 
@@ -515,6 +523,16 @@ export class Game {
    * skjuta), slingrar lugnt upp och ner och styr mot din höjd. Allt sker med fart och tröghet (fjäder och dämpning), så
    * rörelsen blir mjuk. Ser den ett skott komma kastar den sig ur vägen med en knuff i farten och glider sedan vidare.
    */
+  /** Bana 1:s boss: hjärnan (boss1movement.ts). Den får bara se det en människa ser, inte dina knapptryckningar. */
+  private moveBoss1(dt: number): void {
+    const b = this.boss, ship = this.ship, sh = bossShape(), o = this.brainObs;
+    b.swayT += dt;
+    o.theta = ship.theta; o.y = ship.y; o.velTheta = ship.velTheta; o.velY = ship.velY; o.facing = ship.facing;
+    o.alive = ship.alive; o.visible = !(ship.cloak && ship.dodgeLeft > 0); // Phantom är osynlig medan väjningen pågår
+    o.yLo = Y_MIN + sh.ry; o.yHi = Y_MAX - sh.ry; o.rx = sh.rx; o.ry = sh.ry;
+    this.brain.step(dt, dt / this.timeScale, b, o, this.bullets);
+  }
+
   private moveBoss(dt: number): void {
     const b = this.boss, ship = this.ship, sh = bossShape();
     const rage = b.rage;
@@ -822,9 +840,10 @@ export class Game {
     const b = this.boss;
     b.active = true; b.maxHp = b.hp = Math.max(1, Math.round(TUNING.bossHealth)); b.flash = 0; b.enter = ENTER_TIME;
     b.ringTimer = 3; b.laserTimer = 6; b.beam = 'off'; // första ringen efter 3 s, första lasern efter 6 s
-    b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
+    b.swayT = 0; b.dodgeRest = 0; b.velT = 0; b.velY = 0; b.bank = 0; b.pitch = 0; b.mode = 'hover'; b.burrow = false; b.burrowT = 0; b.nextBurrow = BURROW_EVERY; this.stingLeft = 0;
     b.theta = wrapAngle(this.ship.theta + 0.35 * this.ship.facing); b.y = BOSS_BASE_Y; // dyker upp en bit framför dig
     if (this.level === 3) { b.enter = 0; b.theta = wrapAngle(this.ship.theta + TUNING.ufoDistance / RADIUS); this.ufoAnchor = b.theta; b.ringTimer = 1e9; b.spiralTimer = 3; b.spiralLeft = 0; b.pressure = 0; b.stillT = 0; } // tefatet är framme direkt och står stilla ufoDistance enheter åt höger om skeppet
+    this.brain.reset(this.bossSeed ?? (Math.random() * 4294967296) >>> 0); // hjärnan börjar om vid varje boss (ny bana, omstart, död)
     hooks?.bossSpawned?.(b);
   }
 
@@ -1242,7 +1261,7 @@ export class Game {
         bs.burrowT += dt; bs.velT = 0; bs.velY = 0;
         if (bs.burrowT >= SINK_TIME + bs.goneFor) this.surface();
       } else {
-        if (this.level === 3) this.moveUfoBoss(dt); else this.moveBoss(dt); // bana 3:s boss står stilla i sidled
+        if (this.level === 3) this.moveUfoBoss(dt); else if (this.level === 1 && this.bossBrain && TUNING.boss1Brain > 0) this.moveBoss1(dt); else this.moveBoss(dt); // bana 3:s boss står stilla i sidled; bana 1:s boss har hjärnan (när den är på)
         this.updateBossAttacks(dt, hooks); // tefatet använder samma skottring och stråle som bana 1:s boss, men från kärnan under
         if (this.level === 2) { bs.nextBurrow -= dt; if (bs.nextBurrow <= 0) { bs.burrow = true; bs.burrowT = 0; this.stingLeft = 0; bs.goneFor = 2 + Math.random() * 2.5; } }
       }
@@ -2043,4 +2062,10 @@ export class Game {
       if (!this.invincible) { this.killShip(hooks); return; }
     }
   }
+}
+
+/** Spelets riktiga inställningar (main.ts och integrationstesterna använder samma): bana 1 följer manuset och bana 1:s boss har hjärnan. */
+export function applyProductionConfig(g: Game): void {
+  g.script1 = true; // bana 1 följer manuset (se runLevel1)
+  g.bossBrain = true; // bana 1:s boss rör sig med hjärnan (boss1movement.ts)
 }

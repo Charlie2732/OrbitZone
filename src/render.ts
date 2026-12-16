@@ -14,7 +14,8 @@ import { TUNING, baseRollDeg } from './tuning';
 import { bossShape, SINK_TIME, BEAM_LENGTH, BEAM_WARN, ENTER_TIME, RING_CHARGE, type Boss } from './boss';
 import { makeRift } from './rift';
 import { makeSandPlume } from './sandplume';
-import { prepareBoss1Ufo, idlePattern, BOSS1_MODEL, type Boss1UfoFx } from './boss1ufo';
+import { prepareBoss1Ufo, idlePattern, BOSS1_MODEL, LAMP_ANGLES, type Boss1UfoFx } from './boss1ufo';
+import { movementSignals } from './boss1movement';
 import { RADIUS, HEIGHT, angleDiff, localToWorld, modelUnit, wrapAngle } from './world';
 import { type VoxelModel } from './voxels';
 import { cityBuildings, CITY_BASE_Y } from './city';
@@ -769,6 +770,12 @@ export class Renderer {
     }).catch((e) => console.warn('Bossmodellen gick inte att ladda', e));
   }
 
+  /** +1 om rörelse i +theta går åt höger på skärmen, annars -1 (för lutning och lampsignaler). */
+  private bossScreenDir(theta: number, at: THREE.Vector3): number {
+    const fx = at.x - this.camera.position.x, fz = at.z - this.camera.position.z; // kamerans blickriktning i planet
+    return Math.cos(theta) * -fz + -Math.sin(theta) * fx >= 0 ? 1 : -1; // tangent · höger, med höger = (-fz, fx)
+  }
+
   /** Placerar bossen på banan, vänd mot kameran. Storlek: TUNING.boss1Size (diameter). */
   private placeBoss(boss: Boss, level: number, dt: number): void {
     const g = this.bossMesh, fx = this.bossFx;
@@ -782,20 +789,23 @@ export class Renderer {
     const size = bossShape().size;
     const theta = boss.theta, y = boss.y;
     // samma plan som ditt skepp: framför linjerna, med dem i bakgrunden
-    g.position.set(RADIUS * Math.sin(theta), y, RADIUS * Math.cos(theta));
+    const useBrain = level === 1 && TUNING.boss1Brain > 0 && boss.enter <= 0;
+    g.position.set(RADIUS * Math.sin(theta), y + (useBrain ? boss.bob : 0), RADIUS * Math.cos(theta)); // svävningen är bara utseende (träffytan följer boss.y)
     // under entrén kommer den bakifrån längs siktlinjen, så att den hela tiden sitter mitt i revan
     const away = g.position.distanceTo(this.camera.position);
     g.position.sub(this.camera.position).multiplyScalar((away + (1 - out) * 9) / away).add(this.camera.position);
     // Tefatet vänds inte mot spelaren: det vetter mot kameran, lutar (undersidan syns) och snurrar långsamt runt sin egen axel. En liten stamp och krängning ger tyngd.
     const cam = this.camera.position, camA = Math.atan2(cam.x - g.position.x, cam.z - g.position.z), sw = boss.swayT;
-    g.rotation.set((TUNING.boss1Tilt * Math.PI) / 180 + 0.012 * Math.sin((sw * Math.PI * 2) / 9 + 1), camA, 0.018 * Math.sin((sw * Math.PI * 2) / 11));
+    const brain = level === 1 && TUNING.boss1Brain > 0 && boss.enter <= 0; // hjärnan styr lutningen: bank i sidled, pitch med höjdfarten (grundlutningen oförändrad)
+    g.rotation.set((TUNING.boss1Tilt * Math.PI) / 180 + 0.012 * Math.sin((sw * Math.PI * 2) / 9 + 1) + (brain ? boss.pitch : 0), camA + (brain ? boss.yaw * this.bossScreenDir(boss.theta, g.position) : 0), 0.018 * Math.sin((sw * Math.PI * 2) / 11) + (brain ? -boss.bank * this.bossScreenDir(boss.theta, g.position) : 0));
     g.scale.setScalar((size / BOSS1_MODEL.diameter) * (0.2 + 0.8 * out));
-    this.bossSpin += (dt * TUNING.boss1Spin * Math.PI) / 180;
+    this.bossSpin += (dt * TUNING.boss1Spin * (brain ? boss.spin : 1) * Math.PI) / 180;
     if (this.bossInner) this.bossInner.rotation.y = this.bossSpin;
     for (const mm of this.bossMats) { mm.envMapIntensity = TUNING.boss1Env; mm.roughness = TUNING.boss1Rough; mm.normalScale.setScalar(TUNING.boss1Normal); }
     // lampor och energikälla: standardmönstret (boss1ufo.ts) tills bossens AI styr dem. Före varje skottring laddar de.
     const charge = boss.enter <= 0 && boss.ringTimer < RING_CHARGE ? 1 - boss.ringTimer / RING_CHARGE : 0;
     idlePattern(fx, { time: this.time, out: boss.enter > 0 ? out : 1, rage: boss.rage, hit: boss.flash > 0 && Math.floor(this.time * 30) % 2 === 0, charge });
+    if (level === 1 && TUNING.boss1Brain > 0 && boss.enter <= 0) movementSignals(fx, LAMP_ANGLES, boss.mode, boss.velT, this.bossSpin, this.bossScreenDir(boss.theta, g.position), charge, this.time, boss.tell, boss.tellDir);
     fx.apply(TUNING.boss1Glow);
     if (this.bossCore) {
       const sm = this.bossCore.material as THREE.SpriteMaterial;

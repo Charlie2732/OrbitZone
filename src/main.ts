@@ -1,5 +1,5 @@
 // Startpunkt: kopplar ihop allt och kör spelloopen.
-import { Game, ARRIVE_TIME, STAGE2, type Hooks } from './entities';
+import { Game, ARRIVE_TIME, STAGE2, applyProductionConfig, type Hooks } from './entities';
 import { Renderer, IS_MOBILE } from './render';
 import { Particles } from './particles';
 import { Quality } from './quality';
@@ -32,7 +32,7 @@ const startShip: ShipModelId = new URLSearchParams(window.location.search).has('
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
-game.script1 = true; // bana 1 följer manuset (se runLevel1 i entities.ts)
+applyProductionConfig(game); // bana 1 följer manuset, och bana 1:s boss har hjärnan (se entities.ts)
 if (params.shipModel === 'skepp2') { game.skepp2 = true; game.rail.left = Math.max(0, Math.round(TUNING.railCount)); } // ?skepp=2: railgun på Shift/LT
 if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
 if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); } // ?boss: möt bossen direkt, för att testa
@@ -86,7 +86,9 @@ if (IS_MOBILE) quality.level = 0.7; // telefoner börjar lägre i stället för 
 const stats: Stats = { fps: 60, quality: 1, enemies: params.enemies };
 
 initInput(IS_MOBILE);
-createPanel(params.debug, stats);
+const gui = createPanel(params.debug, stats);
+const bossInfo = { läge: '-', 'ur skottlinjen (s)': 0, 'väjvila (s)': 0, väjningar: 0, ryck: 0 }; // bana 1:s bosshjärna, bara i debug-panelen
+{ const f = gui.addFolder('Boss bana 1: tillstånd'); for (const k of Object.keys(bossInfo)) f.add(bossInfo, k as keyof typeof bossInfo).listen().disable(); }
 preloadMenuMusic(); // menymusiken (3,3 MB) laddas också direkt
 preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan starta direkt när spelet börjar
 startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
@@ -283,7 +285,8 @@ function frame(now: number): void {
   if (renderer.storm > 0 !== stormOn) { stormOn = renderer.storm > 0; if (stormOn) { announce('SANDSTORM'); playWind(); } }
 
   statTimer += dt;
-  if (statTimer > 0.25) { statTimer = 0; stats.fps = quality.fps; stats.quality = quality.level; }
+  if (statTimer > 0.25) { statTimer = 0; { const br = game.brain, on = game.boss.active && game.level === 1 && game.bossBrain; bossInfo.läge = on ? br.mode + (br.bVisible ? '' : ' (osynlig)') : '-'; bossInfo['ur skottlinjen (s)'] = on ? Math.round(br.outT * 10) / 10 : 0; bossInfo['väjvila (s)'] = on ? Math.round(br.evadeRest * 10) / 10 : 0; bossInfo.väjningar = br.evades; bossInfo.ryck = br.dashes; }
+  stats.fps = quality.fps; stats.quality = quality.level; }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

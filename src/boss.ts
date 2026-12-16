@@ -23,6 +23,10 @@ export class Boss {
   velT = 0; velY = 0;
   /** Klocka för det lugna slingrandet, och vila mellan väjningar. */
   swayT = 0; dodgeRest = 0;
+  /** Bana 1:s hjärna (boss1movement.ts): lutning i sidled och höjd (radianer, bara utseendet) och nuvarande läge. */
+  bank = 0; pitch = 0; mode = 'hover';
+  /** Bara utseendet (boss1movement.ts): vridning (yaw, radianer), rotationsfart (1 = vanlig), svävning (enheter, sidoeffekt mot träffytan under 0,16) och förtecknet före ett ryck (0..1) med riktning. */
+  yaw = 0; spin = 1; bob = 0; tell = 0; tellDir = 0;
   /** Bana 3: hur mycket tefatet följt din höjd (mjukt, högst ±2). */
   trackY = 0;
   /** Bana 3: plasmaspiralen. Tid till nästa, tid kvar av pågående, snurrriktning, vinkel och tid till nästa skottomgång. */

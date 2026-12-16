@@ -124,6 +124,19 @@ export interface Tuning {
   boss1Env: number; // reflexernas styrka i skrovet (x)
   boss1Rough: number; // skrovets råhet (x på texturens): lägre = blankare
   boss1Normal: number; // normalkartans styrka (x): lägre = mjukare yta, mindre gryn
+  boss1Brain: number; // 1 = bana 1:s boss rör sig med hjärnan (boss1movement.ts), 0 = den gamla fjäderrörelsen (för jämförelse)
+  boss1Speed: number; // kryssfart (enh/s)
+  boss1Accel: number; // acceleration vid kryssning (enh/s²); inbromsning är 1,45 gånger så stark
+  boss1Dash: number; // rycket: toppfart (enh/s)
+  boss1DashAccel: number; // rycket: acceleration (enh/s²)
+  boss1DashBrake: number; // rycket: inbromsning (enh/s²)
+  boss1EvadeAccel: number; // väjningen: acceleration i höjdled (enh/s²)
+  boss1React: number; // reaktionstid (s): hur gammal bossens bild av skeppet och skotten är
+  boss1Evade: number; // väjchans per hotande skott (0..1)
+  boss1Rest: number; // vila efter en väjning (s)
+  boss1Recover: number; // återhämtning efter ryck och väjning (s, mitt i spannet)
+  boss1Chaos: number; // hur mycket den slingrar (x)
+  boss1Aggro: number; // hur ofta den ryckar och flankerar (x)
   rouletteBomb: number; // bana 1–2, full POWER-mätare: vikt för BOMB (chansen = vikten delat med summan av vikterna som går att få)
   rouletteShield: number; // vikt för SHIELD
   rouletteWeapon: number; // vikt för WEAPON UP
@@ -310,6 +323,19 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1Env', group: 'Boss bana 1 (tefat)', label: 'Reflexer i skrovet (x)', min: 0, max: 4, step: 0.05, value: 1.3 },
   { key: 'boss1Rough', group: 'Boss bana 1 (tefat)', label: 'Skrovets råhet (x, lägre = blankare)', min: 0.1, max: 1.5, step: 0.05, value: 0.45 },
   { key: 'boss1Normal', group: 'Boss bana 1 (tefat)', label: 'Normalkartans styrka (x)', min: 0, max: 2, step: 0.05, value: 0.3 },
+  { key: 'boss1Brain', group: 'Boss bana 1 (tefat)', label: 'Hjärna på (1) / gammal rörelse (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1Speed', group: 'Boss bana 1 (tefat)', label: 'Kryssfart (enh/s)', min: 3, max: 20, step: 0.5, value: 9 },
+  { key: 'boss1Accel', group: 'Boss bana 1 (tefat)', label: 'Acceleration (enh/s²)', min: 6, max: 50, step: 1, value: 18 },
+  { key: 'boss1Dash', group: 'Boss bana 1 (tefat)', label: 'Ryck: toppfart (enh/s)', min: 12, max: 32, step: 0.5, value: 21 },
+  { key: 'boss1DashAccel', group: 'Boss bana 1 (tefat)', label: 'Ryck: acceleration (enh/s²)', min: 20, max: 90, step: 1, value: 45 },
+  { key: 'boss1DashBrake', group: 'Boss bana 1 (tefat)', label: 'Ryck: inbromsning (enh/s²)', min: 15, max: 80, step: 1, value: 30 },
+  { key: 'boss1EvadeAccel', group: 'Boss bana 1 (tefat)', label: 'Väjning: acceleration (enh/s²)', min: 15, max: 80, step: 1, value: 40 },
+  { key: 'boss1React', group: 'Boss bana 1 (tefat)', label: 'Reaktionstid (s)', min: 0.05, max: 0.6, step: 0.01, value: 0.22 },
+  { key: 'boss1Evade', group: 'Boss bana 1 (tefat)', label: 'Väjchans per skott', min: 0, max: 1, step: 0.05, value: 0.35 },
+  { key: 'boss1Rest', group: 'Boss bana 1 (tefat)', label: 'Vila efter väjning (s)', min: 0, max: 8, step: 0.1, value: 2.5 },
+  { key: 'boss1Recover', group: 'Boss bana 1 (tefat)', label: 'Återhämtning (s)', min: 0.6, max: 3, step: 0.1, value: 1.4 },
+  { key: 'boss1Chaos', group: 'Boss bana 1 (tefat)', label: 'Slingrande (x)', min: 0, max: 2, step: 0.1, value: 1 },
+  { key: 'boss1Aggro', group: 'Boss bana 1 (tefat)', label: 'Ryck och flankering (x)', min: 0, max: 2, step: 0.1, value: 1 },
   { key: 'burstCooldown', group: 'Phantom', label: 'Överdrift: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
   { key: 'pierceTime', group: 'Raptor', label: 'Pierce: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
   { key: 'pierceCooldown', group: 'Raptor', label: 'Pierce: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
