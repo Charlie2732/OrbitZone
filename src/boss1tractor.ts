@@ -24,10 +24,11 @@ export const PULL_UP = 6, PULL_LAT = 7, PULL_UP_CAP = 0.5, PULL_LAT_CAP = 0.45;
 /** Den opportunistiska varianten (du flög själv in under bossen): kort förvarning, snabbare ramp, starkare men fortfarande klart under skeppets toppfart. Startar inom 3,5–7 enheter under undersidan och 70 % av konens halvbredd, efter 0,3 s i sträck. */
 export const TRACTOR_OPP_OUT = 0.15, TRACTOR_OPP_FADE = 0.12; // motanfallet: ingen tidsbaserad vila och ingen återhämtning. Det är klart när du varit utanför konen i 0,15 s, tonar ut på 0,12 s och kan genast utlösas av nästa passage.
 export const TRACTOR_PRED_V_MIN = 4, TRACTOR_PRED_X = 2, TRACTOR_PRED_ABORT = 6, TRACTOR_PRED_MARGIN = 0.05; // förutsägande motanfall: lägsta fart (u/s), tillåtet fel (u) vid tändning, avbrottsgräns (u), säkerhetsmarginal (s)
-export const TRACTOR_OPP_WARN = 0.4, TRACTOR_OPP_RAMP = 0.08, TRACTOR_OPP_H_MIN = 0.8, TRACTOR_OPP_H_MAX = 7, TRACTOR_OPP_X = 0.7, TRACTOR_OPP_SUSTAIN = 0.15;
+export const TRACTOR_OPP_WARN = 0.4, TRACTOR_OPP_RAMP = 0.25, TRACTOR_OPP_H_MIN = 1.5, TRACTOR_OPP_H_MAX = 7, TRACTOR_OPP_X = 0.7, TRACTOR_OPP_SUSTAIN = 0.15;
 export const TRACTOR_GRIP_T = 0.35, TRACTOR_GRIP_D = 14; // motanfallet bromsar skeppets rörelsemängd (fart runt och upp/ner) de första 0,35 s i strålen: fart × e^(−14·t), så du fångas även i full fart och måste bygga upp farten på nytt för att fly
-export const TRACTOR_NEAR0 = 1.2, TRACTOR_NEAR1 = 3; // uppdraget (motanfallet) är noll vid 1,2 enheter under tefatet och fullt först vid 3
-export const PULL_STRONG = 1.85, PULL_UP_CAP_STRONG = 0.85, PULL_LAT_CAP_STRONG = 0.8;
+// KÄND BEGRÄNSNING (motanfallet): 5 enh/s rakt upp motverkas bara av att styra nedåt (11,5 enh/s) tillsammans med sidled; enbart sidled räcker inte. Är skeppet redan lågt, nära taken, finns ingen plats nedåt och att styra ned vid 0 s reaktionstid ger krasch i staden (vid ca 0,25 s reaktionstid klarade det sig i mätningarna). Gäller alla fyra skepp. Medvetet godkänt: flyg högt när du går in under tefatet.
+export const PULL_UP_V_STRONG = 5, PULL_COL0 = 0.3, PULL_COL1 = 0.6, PULL_STRONG = 1.0, // motanfallet: 5 enh/s rakt upp i en smal mittkolonn (full inom 30 % av halvbredden, noll bortom 60 %), svagare sidodragning
+   PULL_UP_CAP_STRONG = 0.85, PULL_LAT_CAP_STRONG = 0.8;
 /** Begränsad förföljelse under den snabba uppladdningen: sidofart, framförhållning (enheter), avstånd där den tappat dig, och längsta extra väntan. */
 export const TRACTOR_OPP_CHASE_V = 6, TRACTOR_OPP_LEAD_MAX = 2, TRACTOR_OPP_ABORT_X = 9, TRACTOR_OPP_WAIT_MAX = 0.15;
 
@@ -53,9 +54,8 @@ export function pullVelocity(dx: number, h: number, strength: number, shipA: num
   const w = coneHalf(h), q = Math.abs(dx) / w, edge = 1 - sstep(0.7, 1, q);
   const prox = 0.4 + 0.6 * Math.pow(1 - h / TRACTOR_LEN, 1.3);
   const k = strength * (strong ? PULL_STRONG : 1);
-  const up = Math.min(PULL_UP * k, (strong ? PULL_UP_CAP_STRONG : PULL_UP_CAP) * shipV), lat = Math.min(PULL_LAT * k, (strong ? PULL_LAT_CAP_STRONG : PULL_LAT_CAP) * shipA);
-  const near = strong ? sstep(TRACTOR_NEAR0, TRACTOR_NEAR1, h) : 1; // motanfallet drar dig inte rakt in i tefatet: uppdraget tonar ut de sista enheterna, så du hålls kvar under det och kan kämpa dig loss i sidled
-  out.vy = up * prox * edge * near;
+  const up = strong ? Math.min(PULL_UP_V_STRONG * strength, PULL_UP_CAP_STRONG * shipV) : Math.min(PULL_UP * k, PULL_UP_CAP * shipV), lat = Math.min(PULL_LAT * k, (strong ? PULL_LAT_CAP_STRONG : PULL_LAT_CAP) * shipA);
+  out.vy = strong ? up * (1 - sstep(PULL_COL0, PULL_COL1, q)) : up * prox * edge; // motanfallet: full fart i mittkolonnen, ingen närhetsdämpning; verkar hela vägen upp till tefatet (ingen utfasning): kommer du inte loss krockar du med det
   out.vx = -Math.sign(dx) * lat * prox * sstep(0.05, 0.5, q) * edge;
   return out;
 }

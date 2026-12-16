@@ -210,16 +210,16 @@ describe('Tractor Beam: samspel med Hyperspeed Ambush', () => {
 
 describe('Tractor Beam: opportunistisk variant (du flyger själv in under tefatet)', () => {
   /** Håller skeppet h under tefatets undersida och dx åt sidan tills attacken startat (eller tiden är slut). */
-  function under1(seed: number, h: number, dx: number, kind: Kind, maxS: number) {
-    const s = setup(seed, 7, kind); s.g.brain.tractorCool = 0; s.b.ringTimer = 8; let t = 0;
+  function under1(seed: number, h: number, dx: number, kind: Kind, maxS: number, shipY = 7) {
+    const s = setup(seed, shipY, kind); s.g.brain.tractorCool = 0; s.b.ringTimer = 8; let t = 0;
     const place = (): void => { s.g.ship.theta = s.b.theta + dx / R; s.g.ship.y = h > 8 ? s.b.y - bossShape().ry - h : Math.max(4.3, s.b.y - bossShape().ry - h); s.g.ship.velY = 0; s.g.ship.velTheta = 0; }; // aldrig under skeppets lägsta höjd (annars krasch i staden)
     while (!s.b.tractor && t < maxS) { place(); s.g.update(DT, mv(0), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); s.b.ringTimer = Math.max(s.b.ringTimer, 8); s.b.laserTimer = Math.max(s.b.laserTimer, 8); t += DT; }
     return { s, place, started: s.b.tractor };
   }
   /** Som under1, men tar nästa frö om bossen i stället valde den vanliga varianten (30 % av gångerna väljer motanfallet bort och den vanliga logiken får chansen): testerna gäller motanfallet. */
-  function under(seed: number, h: number, dx: number, kind: Kind = 'plain', maxS = 9) {
-    let r = under1(seed, h, dx, kind, maxS);
-    for (let k = 1; k < 12 && r.started && !r.s.b.tractorStrong; k++) r = under1(seed + 100 * k, h, dx, kind, maxS);
+  function under(seed: number, h: number, dx: number, kind: Kind = 'plain', maxS = 9, shipY = 7) {
+    let r = under1(seed, h, dx, kind, maxS, shipY);
+    for (let k = 1; k < 12 && r.started && !r.s.b.tractorStrong; k++) r = under1(seed + 100 * k, h, dx, kind, maxS, shipY);
     return r;
   }
   it('flyger du in under tefatet (2–7 enheter, nära mitten) startar motanfallet utan positionering, med stark dragkraft', () => {
@@ -261,20 +261,20 @@ describe('Tractor Beam: opportunistisk variant (du flyger själv in under tefate
     while (s.b.tractor && i < 120 * 6) { s.g.update(DT, mv(1), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); maxV = Math.max(maxV, Math.abs(s.b.velT)); i++; }
     expect(s.b.tractor).toBe(false); expect(maxV).toBeLessThanOrEqual(T.TRACTOR_OPP_CHASE_V + 0.5);
   });
-  it('dragkraften är starkare än den vanliga men ligger alltid under skeppets toppfart', () => {
+  it('uppdraget (5 enh/s) är starkare än den vanliga dragningen, sidodragningen minst lika stark, och båda ligger alltid under skeppets toppfart', () => {
     const o1 = { vx: 0, vy: 0 }, o2 = { vx: 0, vy: 0 };
     T.pullVelocity(1.2, 4, 1, 16, 11.5, o1, false); T.pullVelocity(1.2, 4, 1, 16, 11.5, o2, true);
-    expect(o2.vy).toBeGreaterThan(o1.vy); expect(Math.abs(o2.vx)).toBeGreaterThan(Math.abs(o1.vx));
+    expect(o2.vy).toBeGreaterThan(o1.vy); expect(Math.abs(o2.vx)).toBeGreaterThanOrEqual(Math.abs(o1.vx) * 0.99);
     for (const [A, V] of [[16, 11.5], [8, 6], [30, 14]]) for (const k of [0.3, 1, 2]) for (let dx = -6; dx <= 6; dx += 0.5) for (let h = 0.1; h < T.TRACTOR_LEN; h += 0.4) {
       T.pullVelocity(dx, h, k, A, V, o2, true); expect(Math.abs(o2.vx)).toBeLessThanOrEqual(T.PULL_LAT_CAP_STRONG * A + 1e-9); expect(o2.vy).toBeLessThanOrEqual(T.PULL_UP_CAP_STRONG * V + 1e-9);
     }
   });
   const kinds: Kind[] = ['plain', 'phantom', 'raptor', 'skepp2'];
-  const ctls: Record<string, () => Input> = { 'ut åt höger': () => mv(1), 'ut åt vänster': () => mv(-1) }; // nedåt prövas inte: på den här höjden (ca 5) är marken nära och att dyka in i staden är vanlig krasch
+  const ctls: Record<string, () => Input> = { 'ut åt höger och ned': () => mv(1, -1), 'ut åt vänster och ned': () => mv(-1, -1) }; // 5 enh/s rakt upp motverkas bara av att du styr nedåt (11,5 enh/s) och åt sidan: enbart sidled räcker inte // nedåt prövas inte: på den här höjden (ca 5) är marken nära och att dyka in i staden är vanlig krasch
   for (const kind of kinds) for (const [name, ctl] of Object.entries(ctls)) for (const react of [0, 0.25]) {
     it(`${kind}: ${name} tar dig ur den starka strålen från närmaste tillåtna position (2,2 under, mitt under), även om du reagerar ${react} s efter att strålen tänds`, () => {
       for (const seed of [1, 2, 3]) {
-        const { s, place, started } = under(seed, 2.2, 0, kind); expect(started).toBe(true);
+        const { s, place, started } = under(seed, 2.2, 0, kind, 9, 12); expect(started).toBe(true); // högt upp: det finns plats att styra nedåt
         let i = 0; while (s.b.tractor && s.b.tractorPhase < T.TR_BEAM && i < 120 * 8) { place(); s.g.update(DT, mv(0), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); i++; }
         expect(s.b.tractorPhase).toBe(T.TR_BEAM);
         const d0 = s.h.deaths; let free = false, j = 0;
@@ -338,13 +338,36 @@ describe('Tractor Beam: förutsägande motanfall (du flyger fort förbi under te
   });
 });
 
-describe('Tractor Beam: motanfallets dragkraft nära tefatet', () => {
-  it('uppdraget tonar ut nära tefatet så skeppet inte dras in i det, och den starka dragkraften ligger under 85 % (upp) och 80 % (sidled) av skeppets toppfart', () => {
+describe('Tractor Beam: motanfallets dragkraft hela vägen upp till tefatet', () => {
+  it('uppdraget avtar inte nära tefatet (ingen utfasning) och ligger under 85 % (upp) och 80 % (sidled) av skeppets toppfart', () => {
     const o = { vx: 0, vy: 0 }, V = 11.5, A = 16;
-    T.pullVelocity(0.5, T.TRACTOR_NEAR0, 1, A, V, o, true); expect(o.vy).toBeCloseTo(0, 6);
-    T.pullVelocity(0.5, 2.2, 1, A, V, o, true); const near = o.vy;
-    T.pullVelocity(0.5, 3.2, 1, A, V, o, true); expect(near).toBeLessThan(o.vy);
-    T.pullVelocity(0.5, 2.2, 1, A, V, o, false); const reg = o.vy; T.pullVelocity(0.5, 2.2, 1, A, V, o, true); expect(o.vy).toBeLessThanOrEqual(reg * 1.0001 + 8); // den vanliga varianten är orörd av tonen
-    for (const h of [2, 3, 5]) for (const dx of [0.3, 1, 2]) { T.pullVelocity(dx, h, 1, A, V, o, true); expect(o.vy).toBeLessThanOrEqual(0.85 * V + 1e-9); expect(Math.abs(o.vx)).toBeLessThanOrEqual(0.8 * A + 1e-9); }
+    let prev = -1; for (const h of [7, 5, 3, 2, 1.5, 1, 0.5, 0.1]) { T.pullVelocity(0.5, h, 1, A, V, o, true); expect(o.vy).toBeGreaterThan(0); expect(o.vy).toBeGreaterThanOrEqual(prev - 1e-9); prev = o.vy; } // växer jämnt mot tefatet
+    for (const h of [1.5, 3, 5]) for (const dx of [0.3, 1, 2]) { T.pullVelocity(dx, h, 1, A, V, o, true); expect(o.vy).toBeLessThanOrEqual(0.85 * V + 1e-9); expect(Math.abs(o.vx)).toBeLessThanOrEqual(0.8 * A + 1e-9); }
   });
+  /** Ett motanfall som precis tänts på ett skepp 1,5 enheter under tefatet (närmaste tillåtna läge), rakt under. */
+  function nearBeam(kind: Kind) {
+    for (let k = 0; k < 12; k++) {
+      const s = setup(1 + 100 * k, 7, kind); s.b.laserTimer = 8; let t = 0, placeN = 0;
+      const place = (): void => { s.g.ship.theta = s.b.theta; s.g.ship.y = Math.max(4.3, s.b.y - bossShape().ry - 1.5); s.g.ship.velY = 0; s.g.ship.velTheta = 0; placeN++; };
+      while (!s.b.tractor && t < 9) { place(); s.g.update(DT, mv(0), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); s.b.laserTimer = 8; t += DT; }
+      if (!s.b.tractorStrong) continue;
+      let i = 0; while (s.b.tractor && s.b.tractorPhase < T.TR_BEAM && i < 120 * 8) { place(); s.g.update(DT, mv(0), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); i++; }
+      if (s.b.tractorPhase === T.TR_BEAM && s.h.deaths === 0) return s;
+    }
+    throw new Error('fick inget motanfall');
+  }
+  for (const kind of ['plain', 'phantom', 'raptor', 'skepp2'] as const) {
+    for (const react of [0, 0.25]) {
+      it(`${kind}: fångad nära tefatet kommer du loss med aktiv styrning (${react} s reaktionstid)`, () => {
+        const s = nearBeam(kind), d0 = s.h.deaths; let free = false, j = 0;
+        while (s.b.tractorPhase === T.TR_BEAM && j < 120 * 5 && s.h.deaths === d0) { s.g.update(DT, j * DT < react ? mv(0) : mv(1, -1), s.h); if (!T.inCone(dxOf(s), hOf(s))) { free = true; break; } j++; }
+        expect(s.h.deaths).toBe(d0); expect(free).toBe(true);
+      });
+    }
+    it(`${kind}: styr du inte dras du hela vägen in i tefatet och dör genom vanliga krockregeln`, () => {
+      const s = nearBeam(kind), d0 = s.h.deaths; let j = 0;
+      while (s.h.deaths === d0 && j < 120 * 5) { s.g.update(DT, mv(0), s.h); s.g.enemyBullets.forEach((e) => { e.alive = false; }); j++; }
+      expect(s.h.deaths).toBe(d0 + 1);
+    });
+  }
 });
