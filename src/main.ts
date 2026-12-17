@@ -22,7 +22,7 @@ import type { ShipModelId } from './shipmodel';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
-import { getShip, nose, NOSE_DROP, PHANTOM3_NOSE_DROP } from './ships';
+import { getShip, nose, NOSE_DROP, PHANTOM4_NOSE_DROP } from './ships';
 import { RADIUS, angleDiff, modelUnit } from './world';
 import { TUNING } from './tuning';
 
@@ -83,7 +83,7 @@ function applyShip(id: ShipModelId): void {
   TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * k;
   game.raptor = id === 'jakt'; // Raptor: robotar i stället för bomben
   game.burst = id === 'klinga'; // Phantom: överdrift på V/X (bomben är kvar)
-  game.noseDrop = id === 'klinga' ? PHANTOM3_NOSE_DROP : NOSE_DROP; // Phantoms nya modell har nosen lite högre än de andra
+  game.noseDrop = id === 'klinga' ? PHANTOM4_NOSE_DROP : NOSE_DROP; // Phantoms nya modell har nosen lite högre än de andra
   game.pierce = id === 'jakt'; // Raptor: pierce på V/X (missilerna är kvar)
 }
 applyShip(startShip);

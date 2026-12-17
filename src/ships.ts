@@ -109,10 +109,10 @@ export interface ShipDef {
   centre: number;
 }
 
-// Nosspetsen på skeppsmodellen (klinga.glb) ligger så här långt under mitten, som andel av längden (uppmätt på modellen).
+// Nosspetsen på skeppsmodellen ligger så här långt under mitten, som andel av längden (uppmätt på modellen).
 export const NOSE_DROP = 0.133;
-/** Phantoms nya modell (phantom3.glb): nosspetsen ligger så här långt under mitten, som andel av längden (uppmätt på modellens nosände). */
-export const PHANTOM3_NOSE_DROP = 0.11;
+/** Phantom 4 (phantom4.glb): nosspetsen y = −0,109 av längden 0,96 (uppmätt på hörnen). */
+export const PHANTOM4_NOSE_DROP = 0.113;
 
 /** Nosspetsen i kuber från skeppets läge: där skott och mynningsflamma kommer ut. `scale` = skeppets extra storlek. */
 export function nose(def: ShipDef, scale: number, drop = NOSE_DROP): { dx: number; dy: number } {

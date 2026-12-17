@@ -779,7 +779,7 @@ export class Renderer {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
       if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
-      else if (def.magenta) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowMagenta(m); });
+      else if (def.magenta) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowMagenta(m); }); // phantom4: borstat metallskrov (grå plåtar i texturen) och lila energikanaler som lyser
       else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
       hideLines(g); // före motorlågorna, som är genomskinliga
       this.wingTips = measureWingTips(g);
@@ -1999,7 +1999,7 @@ export class Renderer {
     const ship = game.ship, t = this.time % 2.2;
     if (!ship.alive || n + 2 > MAX_PARTICLES || t > 0.4) return n;
     const glow = Math.sin((Math.PI * t) / 0.4); // tänds och släcks mjukt
-    // bukens undersida på skeppsmodellen, som andel av längden (uppmätt på klinga.glb)
+    // bukens undersida på skeppsmodellen, som andel av längden (uppmätt på modellen)
     const unit = modelUnit(), len = this.shipDef.length * TUNING.shipScale;
     const along = ship.facing * (this.shipDef.centre + 0.04 * len) * unit, up = -0.128 * len * unit;
     const s = Math.sin(ship.theta), c = Math.cos(ship.theta);

@@ -1,4 +1,4 @@
-// Ditt plan på startsidan: en stillbild tagen ur 3D-modellen (klinga.glb eller x09.glb), som svävar mjukt.
+// Ditt plan på startsidan: en stillbild tagen ur 3D-modellen (phantom4.glb eller x09.glb), som svävar mjukt.
 // Två bilder ovanpå varandra per skepp, utan och med motorlåga: lågan fladdrar genom att den övre tonas.
 // Byter man skepp i menyn tonas det gamla ut medan det nya tonas in (och glider in från sidan). Skeppets namn står under det.
 
@@ -8,7 +8,7 @@
  * Raptors bild är hög (planet sett uppifrån), Phantoms är bred, därför olika faktorer.
  */
 const PLANES: Record<string, { still: string; flame?: string; glow: string; scale: number; dy: number; y0: number; y1: number }> = {
-  klinga: { still: 'plan-start.webp', flame: 'plan-start-eld.webp', glow: '#c05cff', scale: 0.84, dy: 0, y0: 0.156, y1: 0.878 },
+  klinga: { still: 'plan-start-p4.webp', flame: 'plan-start-eld-p4.webp', glow: '#c05cff', scale: 0.94, dy: 12.2, y0: 0.0617, y1: 0.8667 }, // phantom4-bilden är hög och smal: större skala så att den fyller samma höjd (övre kanten oförändrad, så skeppsvalets layout och Raptor påverkas inte)
   jakt: { still: 'plan-start-jakt.png', flame: 'plan-start-jakt-eld.png', glow: '#4aa8ff', scale: 1.02, dy: 6, y0: 0.314, y1: 0.908 }, // Raptor (x09): bilden uppifrån och en blå eld bakom utblåsen
 };
 const SWITCH_MS = 420;

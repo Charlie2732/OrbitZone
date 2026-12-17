@@ -1,4 +1,4 @@
-// Planets två kanoner: spetsarna på de långa sidospjuten i klinga.glb. Bara geometri, så att den går att testa.
+// Planets två kanoner: spetsarna på de långa sidospjuten i skeppsmodellen. Bara geometri, så att den går att testa.
 import { modelUnit, RADIUS } from './world';
 import type { ShipDef } from './ships';
 import { TUNING, baseRollDeg } from './tuning';

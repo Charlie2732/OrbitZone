@@ -75,7 +75,7 @@ export class JetFlames {
   private speed = 0;
   private tail = new THREE.Color();
 
-  /** `length` = planets längd i modellens egna mått. `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på klinga.glb). */
+  /** `length` = planets längd i modellens egna mått. `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på en tidigare skeppsmodell). */
   /** Motorlågans färger: orange som standard (svansen styrs av reglaget i ?debug), blå för jakt. */
   private fixedHue: number | null = null;
   private root = new THREE.Color(1.0, 0.86, 0.45);
@@ -83,7 +83,7 @@ export class JetFlames {
   private glowCol = new THREE.Color(1.0, 0.62, 0.28);
 
   /**
-   * `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på klinga.glb). `opts.y` = utblåsens höjd över mitten som andel av
+   * `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på en tidigare skeppsmodell). `opts.y` = utblåsens höjd över mitten som andel av
    * längden (0 = i mitten), `opts.blue` = blå låga i stället för orange/rosa, `opts.size` = lågans tjocklek i förhållande till standard (1).
    */
   constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number; afterburner?: boolean; energy?: boolean; tilt?: number } = {}) {

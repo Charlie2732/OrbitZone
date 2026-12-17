@@ -1,6 +1,5 @@
 # Credits
 
-- Skeppsmodell: Meshy AI, CC BY 4.0 (`public/models/klinga.glb`)
 - Fiendemodell UFO: Meshy AI, CC BY 4.0 (`public/models/ufo.glb`)
 - Fiendemodell triangel: Meshy AI, CC BY 4.0 (`public/models/triangel.glb`)
 - Bossmodell: Meshy AI, CC BY 4.0 (`public/models/boss.glb`)
@@ -26,7 +25,7 @@
 - Fiendemodell bana 4 (tung alien-drönare med ring): Meshy AI (`public/models/dronare.glb`)
 - Musik startsida och skeppsval: "The Mountain" (retrowave), Pixabay (`public/musik/meny.mp3`)
 - Skeppsmodell Raptor (?skepp=3, modellen x09): genererad av användaren i Meshy (Meshy Pro), optimerad av Claude (`public/models/x09.glb`)
-- Skeppsmodell Phantom (?skepp=1, modellen phantom3): genererad av användaren i Meshy (Meshy Pro), optimerad av Claude (`public/models/phantom3.glb`; `klinga.glb` ligger kvar som reserv)
+- Skeppsmodell Phantom (?skepp=1, modellen phantom4): skapad med Meshy AI från vår egen referensbild (`referens/phantom4_reference.png.png`), optimerad av Claude (`public/models/phantom4.glb`; menybilderna `public/plan-start-p4.webp` och `plan-start-eld-p4.webp` är gjorda av samma referensbild)
 - Elektriska slingor (Phantoms osynlighet): ritade av Claude med kod (`makeBoltAtlas` i `src/render.ts`), ingen extern bild
 - Skottbild Phantom och ångstrimma Raptor: genererade av användaren i Meshy (Meshy Pro), beskurna och justerade av Claude (`public/vfx/phantom_skott.png`, `public/vfx/raptor_angstrimma.png`)
 - Skottbild Raptor: ritad av Claude med kod, ingen extern källa (`public/vfx/raptor_skott.png`)
