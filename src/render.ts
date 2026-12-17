@@ -367,6 +367,7 @@ export class Renderer {
 
   /** Bossmodellen. Läget kommer från spelet (game.boss). */
   private bossMesh: THREE.Group | null = null;
+  private ground!: ReturnType<typeof makeCityGround>; // bana 1:s mark (med vägnätet)
   private bossMats: THREE.MeshStandardMaterial[] = [];
   private bossFx: Boss1UfoFx | null = null;
   private bossInner: THREE.Object3D | null = null;
@@ -407,7 +408,8 @@ export class Renderer {
     canvas.insertAdjacentElement('afterend', this.focusFlashEl);
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
-    this.space = [makeStars(), makeFloorGlow(), this.backdrop, makeCityGround(RADIUS), this.citySky.mesh];
+    this.ground = makeCityGround(RADIUS);
+    this.space = [makeStars(), makeFloorGlow(), this.backdrop, this.ground, this.citySky.mesh];
     this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.carry, this.shock.mesh, this.plasmaStorm.mesh, this.rift.mesh, this.sand.group);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.
@@ -1620,6 +1622,7 @@ export class Renderer {
     const tier = pickMetroTier(location.search, IS_MOBILE, this.gpuName());
     import('./citymetrorender').then((m) => m.loadCityMetro(this.renderer, RADIUS, tier, location.search)).then((t) => {
       this.metro = t; t.group.visible = this.city.visible; this.scene.add(t.group);
+      this.ground.material.uniforms.uDetail.value = t.tier === 'lag' ? 0 : t.tier === 'hog' ? 2 : 1; // vägnätets detaljnivå följer stadens
       if (new URLSearchParams(location.search).has('debug')) (window as unknown as { __cityStats?: () => unknown }).__cityStats = () => t.stats(this.camera);
       console.info(`[stad] metropol, nivå ${t.tier}, ${t.count} byggnader`);
     }).catch((e) => {

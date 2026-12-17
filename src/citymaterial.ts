@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CITY_BASE_Y, type Building } from './city';
+import { makeRoadMask, MASK_EXT } from './cityroadmask';
 
 /** Avfasning i världsenheter: lika stor på alla hus, hur stora de än är. */
 const BEVEL = 0.05;
@@ -114,15 +115,20 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
  */
 export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uRadius: { value: radius } },
+    uniforms: { uRadius: { value: radius }, uRoads: { value: (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q && q.has('vagar') ? Number(q.get('vagar')) : 1; })() }, uDetail: { value: 1 }, uRoadMap: { value: makeRoadMask() } }, // uRoads: ?vagar= styrka (0 = av), uDetail: 0 låg, 1 medel, 2 hög
     vertexShader: 'varying vec3 vWorld; void main() { vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
-    fragmentShader: `varying vec3 vWorld; uniform float uRadius;
+    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail; uniform sampler2D uRoadMap;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
         vec2 p = vWorld.xz;
         float dCam = length(vWorld - cameraPosition);
         float r = length(p);
         vec3 col = vec3(0.009, 0.005, 0.02); // mörk, svagt lila mark
+        // vägnätet (stadens mitt): EN texturläsning ur den förberäknade masken (cityroadmask.ts): R vägbana, G cyan kant, B magenta kant, A streckad mittlinje
+        vec4 rm = texture2D(uRoadMap, p / ${(MASK_EXT * 2).toFixed(1)} + 0.5);
+        float vis = 1.0 - 0.5 * smoothstep(70.0, 140.0, dCam);
+        col = mix(col, vec3(0.034, 0.025, 0.07), rm.r * 0.95 * min(uRoads, 1.0)); // mörk vägbana (ytan, kantstenen och slitaget ligger i masken)
+        col += ((vec3(0.10, 0.75, 1.0) * rm.g + vec3(1.0, 0.18, 0.75) * rm.b) * 0.62 * vis + vec3(0.9, 0.85, 0.7) * rm.a * 0.1 * step(0.5, uDetail)) * uRoads;
         // gatljus: en ljuspunkt i ungefär var fjärde ruta (9 enheter), varmvit, cyan eller rosa
         vec2 cell = floor(p / 9.0), f = fract(p / 9.0);
         float rnd = h21(cell);
