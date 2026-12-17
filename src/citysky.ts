@@ -41,7 +41,7 @@ export function makeCitySky(): { mesh: THREE.Mesh<THREE.SphereGeometry, THREE.Sh
         float hw = mix(0.6, 1.6, smoothstep(0.05, 0.8, h)); // något fler i övre halvan
         vec3 st = stars(d, 70.0, 0.075 * hw, 0.17) + 0.7 * stars(d, 130.0, 0.085 * hw, 0.18);
         col += st * up * 1.35; // ljusare än förut
-        col = mix(col, vec3(0.004, 0.004, 0.012), smoothstep(0.0, -0.06, h)); // under horisonten: samma mörka färg som marken tonar mot
+        col = mix(col, vec3(0.004, 0.004, 0.012), smoothstep(0.025, -0.11, h)); // mjuk övergång ner mot horisonten: tonar till samma mörka färg som marken
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
