@@ -139,6 +139,7 @@ export interface Tuning {
   boss1Entrance: number; // 1 = bana 1:s boss kommer in med den filmiska entrén (≈4 s), 0 = gamla entrén
   boss1WaveQ: number; // energivågens nivå: 0 = följer grafikkvaliteten, 1 = låg, 2 = mellan, 3 = hög (för test)
   boss1Ambush: number; // 1 = bana 1:s boss kan göra Hyperspeed Ambush (ett varv runt cylindern och en hård inbromsning), 0 = av
+  boss1Intercept: number; // 1 = bana 1:s boss kan göra Predictive Interception (en Ambush som möter dig framifrån när du flytt länge åt ett håll), 0 = av (som förut)
   boss1AmbushV: number; // Hyperspeed Ambush: toppfart (enh/s)
   boss1AmbushFirst: number; // Hyperspeed Ambush: tidigast efter så här lång tid (s) från bossens start
   boss1AmbushCool: number; // Hyperspeed Ambush: vila mellan två gånger (s; 2/3 av det när bossen är arg)
@@ -436,6 +437,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1Entrance', group: 'Boss bana 1 (tefat)', label: 'Filmisk entré (1) / gammal (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1WaveQ', group: 'Boss bana 1 (tefat)', label: 'Vågens nivå (0 auto, 1 låg, 2 mellan, 3 hög)', min: 0, max: 3, step: 1, value: 0 },
   { key: 'boss1Ambush', group: 'Boss bana 1 (tefat)', label: 'Hyperspeed Ambush på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'boss1Intercept', group: 'Boss bana 1 (tefat)', label: 'Predictive Interception på (1) / av (0)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'boss1AmbushV', group: 'Boss bana 1 (tefat)', label: 'Ambush: toppfart (enh/s)', min: 80, max: 260, step: 5, value: 170 },
   { key: 'boss1AmbushFirst', group: 'Boss bana 1 (tefat)', label: 'Ambush: första tidigast efter (s)', min: 0, max: 60, step: 0.5, value: 14 },
   { key: 'boss1AmbushCool', group: 'Boss bana 1 (tefat)', label: 'Ambush: vila mellan (s)', min: 8, max: 60, step: 0.5, value: 18 },

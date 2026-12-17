@@ -17,7 +17,7 @@ import { RP_OFF, RP_CHARGE, RP_WAVE, RP_RECOVER, REPULSOR_WAVE_T, REPULSOR_RECOV
 import { BU_OFF, BU_WARN, BU_FIRE, BU_RECOVER, BP_SALVO, BP_FAN, BP_CURTAIN, BURST_SALVO_GAP, BURST_RECOVER, BURST_FIRST, BURST_COOL_ABORT, BURST_V, BURST_R, BURST_PICK_MIN_D, SALVO_N, interceptShot, fanLayout, fanOffsets, curtainLines, type ShipBelief, type Aim } from './boss1burst';
 import { PL_AIM, PL_LOCK, PL_FIRE, PL_FADE, PL_RECOVER, PL_OFF, PLASMA_CHARGE, PLASMA_LOCK_AT, PLASMA_FIRE, PLASMA_FADE, PLASMA_RECOVER, PLASMA_MIN_D, PLASMA_MAX_D, PLASMA_FIRST, PLASMA_COOL_ABORT, PLASMA_BRAKE_MAX, plasmaCharge, plasmaBeamLevel, predictShip, plasmaAimAt } from './boss1plasma';
 import { TRACTOR_OPP_OUT, TRACTOR_OPP_FADE, TRACTOR_PRED_V_MIN, TRACTOR_PRED_X, TRACTOR_PRED_ABORT, TRACTOR_PRED_MARGIN, TRACTOR_OPP_WARN, TRACTOR_OPP_RAMP, TRACTOR_OPP_H_MIN, TRACTOR_OPP_H_MAX, TRACTOR_OPP_X, TRACTOR_OPP_SUSTAIN, TRACTOR_OPP_CHASE_V, TRACTOR_OPP_LEAD_MAX, TRACTOR_OPP_ABORT_X, TRACTOR_OPP_WAIT_MAX, TR_OFF, TR_POS, TR_CHARGE, TR_BEAM, TR_FADE, TR_RECOVER, TRACTOR_H0, TRACTOR_WARN, TRACTOR_BEAM, TRACTOR_RAMP_IN, TRACTOR_FADE, TRACTOR_RECOVER, TRACTOR_POS_MAX, TRACTOR_LEAD_T, TRACTOR_LEAD_MAX, TRACTOR_ABORT_X, TRACTOR_LOST_T, TRACTOR_REACH, TRACTOR_WAIT_MAX, TRACTOR_BRAKE_MAX, TRACTOR_FIRST, TRACTOR_YIELD, TRACTOR_LEN, coneHalf, tractorMaxShipY, tractorCharge } from './boss1tractor';
-import { AmbushSlot, AMBUSH_CHARGE, AMBUSH_SURGE, AMBUSH_RECOVER, AMBUSH_BRAKE, AMBUSH_SLOT, AMBUSH_CLOSING_GAIN, AMBUSH_EXTRA_MAX, AMBUSH_FIRST, CLOAK_COAST, PH_OFF, PH_CHARGE, PH_SURGE, PH_CRUISE, PH_BRAKE, PH_RECOVER, distAlong, brakePos } from './boss1ambush';
+import { LAP_LENGTH, AmbushSlot, AMBUSH_CHARGE, AMBUSH_SURGE, AMBUSH_RECOVER, AMBUSH_BRAKE, AMBUSH_SLOT, AMBUSH_CLOSING_GAIN, AMBUSH_EXTRA_MAX, AMBUSH_FIRST, CLOAK_COAST, PH_OFF, PH_CHARGE, PH_SURGE, PH_CRUISE, PH_BRAKE, PH_RECOVER, distAlong, brakePos } from './boss1ambush';
 
 export type Boss1Mode = 'hover' | 'pursue' | 'reposition' | 'flank' | 'retreat' | 'dash' | 'evade' | 'recover' | 'search' | 'lock' | 'ambush' | 'tractor' | 'plasma' | 'repulsor';
 
@@ -30,6 +30,8 @@ export interface Observation {
 }
 export interface BulletLike { alive: boolean; theta: number; y: number; velTheta: number; velY: number; life: number }
 
+/** Predictive Interception: flykt åt samma håll i så här lång tid (s) före första försöket, minsta fart (enh/s), avstånd (enh) då den får starta, vila (s) efter, och högsta förutsägelse (enh) framåt. */
+export const IC_FLEE_T = 2.5, IC_MIN_V = 8, IC_D_MIN = 8, IC_D_MAX = 55, IC_COOL = 8, IC_FIRST = 8, IC_LEAD_MAX = 40, IC_EXTRA = 6, MAN_LOCK = 10; // MAN_LOCK: gemensam spärr (s) mellan avslutad Ambush/Interception och nästa // IC_EXTRA: extra landningsavstånd (enh) vid interception: du ska hinna se och reagera
 export const SAMPLE_HZ = 30; // hur ofta bossen "tittar"
 export const DECIDE_EVERY = 0.2; // beslut 5 gånger i sekunden
 const BUF = 16;
@@ -102,6 +104,8 @@ export class Boss1Brain {
   private flankSide: 1 | -1 = 1;
   /** Hyperspeed Ambush (boss1ambush.ts): vila till nästa (s, riktig tid), antal hittills, egen slumpström (påverkar inte de övriga besluten), fasens tid, riktning, bromsens mått, platsen, skeppets filtrerade fart, tid osynlig och hållning efter landningen. */
   /** Test och felsökning: startar Ambush vid nästa beslut (ignorerar vilan och slumpen, men inte kraven på ett lugnt läge). */ forceAmbush = false;
+  /** Predictive Interception: hur länge (s) du flytt åt samma håll, riktning, vila (s), pågår, din fart när den startade (enh/s, kan bli fel om du byter håll), antal. */
+  fleeT = 0; private fleeDir = 0; interceptCool = IC_FIRST; manLock = 0; private icept = false; private icTry = false; private icV = 0; intercepts = 0;
   ambushCool = AMBUSH_FIRST; ambushes = 0; private aseed = 1; private aT = 0; private aDir: 1 | -1 = 1; private aV0 = 0; private aD0 = 0; private aTd = AMBUSH_BRAKE;
   private readonly aSlot = new AmbushSlot(); private aVF = 0; private invisT = 0; private ambushHold = false; private holdRel = 0;
   /** Tractor Beam (boss1tractor.ts): vila till nästa (s, riktig tid), antal hittills, egen slumpström, fasens tid, höjden när förvarningen började, tid utanför strålen, och rörelsens mål (sätts av tractorTargets). */
@@ -200,7 +204,7 @@ export class Boss1Brain {
     this.updateOpp(b, obs, rdt);
     this.tryPredictive(b, obs); // snabb passage under tefatet: tajmar strålen mot var du kommer att vara
     this.ambushReadyT = this.ambushCool <= 0 && TUNING.boss1Ambush > 0 ? this.ambushReadyT + rdt : 0;
-    this.ambushCool = Math.max(0, this.ambushCool - rdt); this.invisT = this.bVisible ? 0 : this.invisT + rdt;
+    this.ambushCool = Math.max(0, this.ambushCool - rdt); this.interceptCool = Math.max(0, this.interceptCool - rdt); this.manLock = Math.max(0, this.manLock - rdt); this.invisT = this.bVisible ? 0 : this.invisT + rdt;
     this.da += rdt;
     if (this.da >= DECIDE_EVERY) { this.da -= DECIDE_EVERY; this.decide(b, obs); }
     // skottlinjen: bedöms på bossens bild av skeppet, aldrig på den verkliga positionen
@@ -242,8 +246,10 @@ export class Boss1Brain {
   }
 
   private profile(b: Boss, obs: Observation): void {
-    if (!this.bVisible) return;
+    if (!this.bVisible) { this.fleeT = 0; return; }
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, vx = this.bVt * RADIUS, s = relX >= 0 ? 1 : -1, a = 0.05;
+    const fd = Math.abs(vx) >= IC_MIN_V && vx * s < 0 ? (vx >= 0 ? 1 : -1) : 0; // flykt: du åker bort från bossen med minst IC_MIN_V, åt samma håll
+    if (fd !== 0 && fd === this.fleeDir) this.fleeT += 1 / SAMPLE_HZ; else { this.fleeT = 0; this.fleeDir = fd; }
     this.still += ((Math.abs(vx) < 2 && Math.abs(this.bVy) < 1.5 ? 1 : 0) - this.still) * a;
     this.flee += ((vx * s < -6 ? 1 : 0) - this.flee) * a;
     this.aim += ((this.bFace * s > 0 && Math.abs(b.y - this.bY) < obs.ry + 1.5 ? 1 : 0) - this.aim) * a;
@@ -458,6 +464,7 @@ export class Boss1Brain {
     if (this.outT > (tac ? TUNING.boss1OutMax : OUT_OF_LINE_MAX) && !(m === 'reposition' && this.inline)) { this.enterInline(); return; } // lång tid utanför: tillbaka så att du kan skjuta (det är inte standard längre)
     if (m === 'flank' && this.modeT >= MIN_DUR.flank * mm) { if (tac) { this.pickSlot(obs, false); this.enter('reposition'); } else this.enterInline(); return; }
     const relX = angleDiff(b.theta, this.bTheta) * RADIUS, relY = b.y - this.bY, d = Math.hypot(relX, relY);
+    if (!b.burst && this.tryIntercept(b, obs, relX, d)) return; // Predictive Interception: bara efter lång flykt, återanvänder Ambush
     if (!b.burst && this.tryAmbush(b, obs, relX, d)) return; // egen slumpström: de övriga besluten är oförändrade (ingen av dem startar under en Plasma Burst)
     if (!b.burst && this.tryTractor(b, obs, d)) return; // också egen slumpström
     if (!b.burst && this.tryPlasma(b, obs, d)) return; // Plasma Beam: egen slumpström
@@ -569,7 +576,7 @@ export class Boss1Brain {
         vmaxX = cruise * 0.3; vmaxY = cruise * 0.2;
         this.recoverLeft -= dt;
         if (this.ambushHold) { this.aT += dt; b.ambushT = this.aT; }
-        if (this.recoverLeft <= 0) { if (this.ambushHold) { this.ambushEnd(b); this.cArmed = this.cFollow >= 0; this.cT = 0; } this.enter('hover'); } // Ambush klar: en planerad uppföljning börjar vänta (utgångstiden räknas härifrån)
+        if (this.recoverLeft <= 0) { if (this.ambushHold) { this.ambushEnd(b); this.manLock = MAN_LOCK; this.cArmed = this.cFollow >= 0; this.cT = 0; } this.enter('hover'); } // Ambush klar: en planerad uppföljning börjar vänta (utgångstiden räknas härifrån)
         break;
       }
       case 'dash': {
@@ -1067,7 +1074,7 @@ export class Boss1Brain {
 
   // ---------- Hyperspeed Ambush (boss1ambush.ts) ----------
   private resetAmbush(seed: number): void {
-    this.aseed = ((seed ^ 0x5bd1e995) >>> 0) || 1; this.ambushCool = TUNING.boss1AmbushFirst; this.ambushes = 0; this.aT = 0; this.aDir = 1; this.aVF = 0; this.invisT = 0; this.forceAmbush = false; this.ambushHold = false; this.holdRel = 0;
+    this.aseed = ((seed ^ 0x5bd1e995) >>> 0) || 1; this.ambushCool = TUNING.boss1AmbushFirst; this.ambushes = 0; this.fleeT = 0; this.fleeDir = 0; this.interceptCool = IC_FIRST; this.manLock = 0; this.icept = false; this.icTry = false; this.icV = 0; this.intercepts = 0; this.aT = 0; this.aDir = 1; this.aVF = 0; this.invisT = 0; this.forceAmbush = false; this.ambushHold = false; this.holdRel = 0;
   }
   private arand(): number { let x = this.aseed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.aseed = x || 1; return x / 4294967296; }
 
@@ -1075,11 +1082,13 @@ export class Boss1Brain {
   private tryAmbush(b: Boss, obs: Observation, relX: number, d: number): boolean {
     const m = this.mode;
     const forced = this.forceAmbush;
-    if (TUNING.boss1Ambush <= 0 || (this.ambushCool > 0 && !forced) || !this.bVisible || this.locked || this.transT > 0 || b.enter > 0 || b.repulsor) return false;
-    if (!(m === 'hover' || m === 'pursue' || m === 'reposition') || (!forced && (d < 6 || d > 30))) return false;
-    if (!forced && this.arand() >= clamp((0.06 + 0.5 * this.aim + 0.35 * this.still - 0.5 * this.flee) * this.pf.chance, 0, 0.6 * this.pf.chance)) return false;
+    if (TUNING.boss1Ambush <= 0 || (this.ambushCool > 0 && !forced && !this.icTry) || (this.manLock > 0 && !forced) || !this.bVisible || this.locked || this.transT > 0 || b.enter > 0 || b.repulsor) return false;
+    const ic = this.icTry;
+    if (!(m === 'hover' || m === 'pursue' || m === 'reposition') || (!forced && !ic && (d < 6 || d > 30))) return false;
+    if (!forced && !ic && this.arand() >= clamp((0.06 + 0.5 * this.aim + 0.35 * this.still - 0.5 * this.flee) * this.pf.chance, 0, 0.6 * this.pf.chance)) return false;
     let follow = -1;
-    if (forced) { follow = this.forceCombo; this.forceCombo = -1; } // test: ingen planering om inte uppföljningen tvingas
+    if (ic) { if (TUNING.boss1Combo > 0 && this.cFollow < 0 && this.comboCool <= 0) follow = this.pickFollow(obs, 5.5 + TUNING.boss1ComboWindow); } // genskjutning kan följas av en uppföljning om en är redo, annars körs den utan
+    else if (forced) { follow = this.forceCombo; this.forceCombo = -1; } // test: ingen planering om inte uppföljningen tvingas
     else if (TUNING.boss1Combo > 0) {
       if (this.crand() < this.pf.comboAmbush) { // ca 85 %: Ambush med ett planerat uppföljningsanfall (kräver ledig kombinationsvila och en uppföljning som är redo i tid)
         if (this.cFollow >= 0 || this.comboCool > 0) return false;
@@ -1088,12 +1097,21 @@ export class Boss1Brain {
       } else if (!(this.inT > 0.6 || this.aim > 0.35)) return false; // ca 15 %: taktisk ompositionering, bara när bossen står illa till (länge i din skottlinje eller du siktar på den)
     }
     if (follow >= 0 && TUNING.boss1Combo > 0) { this.cFollow = follow; this.cId = follow; this.cArmed = false; this.cT = 0; this.comboPlanned++; this.ambushFollows++; this.cHist2 = this.cHist1; this.cHist1 = follow; }
-    this.forceAmbush = false;
+    this.forceAmbush = false; this.icept = ic; if (ic) { this.icV = this.bVt * RADIUS; this.interceptCool = IC_COOL; this.intercepts++; this.fleeT = 0; }
     this.mode = 'ambush'; this.modeT = 0; this.aT = 0; this.aDir = relX >= 0 ? 1 : -1; this.ambushes++; this.ambushHold = false;
     b.ambush = true; b.ambushPhase = PH_CHARGE; b.ambushT = 0; b.ambushDir = this.aDir; b.ghost = false; b.ambushBrake = AMBUSH_BRAKE;
     return true;
   }
-  private ambushEnd(b: Boss): void { this.ambushHold = false; this.outT = 0; b.ambush = false; b.ambushPhase = PH_OFF; b.ambushT = 0; b.ghost = false; }
+  /**
+   * Predictive Interception: du har flytt åt samma håll en längre stund och bossen ligger bakom. Den startar en vanlig Ambush (bort från dig, ett varv, in framifrån)
+   * men siktar där bossens bild av dig beräknas vara när den kommer fram. Bara på sin egen bild (aldrig det verkliga läget, aldrig under cloak).
+   */
+  private tryIntercept(b: Boss, obs: Observation, relX: number, d: number): boolean {
+    if (TUNING.boss1Intercept <= 0 || TUNING.boss1Ambush <= 0 || this.interceptCool > 0 || this.manLock > 0 || this.forceAmbush) return false; // egen vila: den ordinarie Ambush-vilan blockerar inte, men den gemensamma spärren gäller
+    if (!this.bVisible || this.invisT > 0 || this.fleeT < IC_FLEE_T || d < IC_D_MIN || d > IC_D_MAX) return false;
+    this.icTry = true; const r = this.tryAmbush(b, obs, relX, d); this.icTry = false; return r;
+  }
+  private ambushEnd(b: Boss): void { this.icept = false; this.ambushHold = false; this.outT = 0; b.ambush = false; b.ambushPhase = PH_OFF; b.ambushT = 0; b.ghost = false; }
   private ambushAbort(b: Boss, cool: number): void { this.comboCancel(false); this.ambushEnd(b); this.ambushCool = cool; this.enter('hover'); }
 
   private ambushStep(b: Boss, obs: Observation, dt: number): void {
@@ -1103,8 +1121,14 @@ export class Boss1Brain {
     // skeppets filtrerade fart (som i entrén); osynligt: farten avtar, och bossen räknar med att du fortsätter en stund (Phantom: den ser aldrig det verkliga läget)
     if (this.bVisible) this.aVF += (this.bVt * R - this.aVF) * (1 - Math.exp(-dt / 0.08)); else this.aVF *= Math.exp(-dt / 0.3);
     const holdY = (): void => { this.axisStep(b.velY, this.accY, 0, 0.01, a, brk, dt); b.velY = this.rv; this.accY = this.ra; };
-    const slotDist = (): number => AMBUSH_SLOT + clamp(AMBUSH_CLOSING_GAIN * -this.aVF * this.aDir, 0, AMBUSH_EXTRA_MAX); // närmar du dig landningssidan lägger bossen till avstånd
-    const goalOf = (): number => wrapAngle(this.bTheta + this.bVt * (TUNING.boss1React + Math.min(this.invisT, CLOAK_COAST)) - (this.aDir * slotDist()) / R);
+    const slotDist = (): number => AMBUSH_SLOT + (this.icept ? IC_EXTRA : 0) + clamp(AMBUSH_CLOSING_GAIN * -this.aVF * this.aDir, 0, AMBUSH_EXTRA_MAX); // närmar du dig landningssidan lägger bossen till avstånd
+    const baseGoal = (): number => wrapAngle(this.bTheta + this.bVt * (TUNING.boss1React + Math.min(this.invisT, CLOAK_COAST)) - (this.aDir * slotDist()) / R);
+    // Interception: din fart när den startade gånger återstående tid (kan bli fel om du byter håll; platsen rättar sedan till sig). Vinkelrätt på cylindern, med korrekt 0/360-hantering via angleDiff/wrapAngle.
+    const goalOf = (): number => {
+      const g0 = baseGoal(); if (!this.icept || ph === PH_BRAKE || ph === PH_RECOVER || !this.bVisible) return g0;
+      const Dg = ph === PH_CHARGE ? LAP_LENGTH : distAlong(b.theta, g0, this.aDir), tRem = Dg / (V + Math.abs(this.icV)) + AMBUSH_BRAKE / 2 + (ph === PH_CHARGE ? AMBUSH_SURGE : 0);
+      return wrapAngle(g0 + clamp(this.icV * tRem, -IC_LEAD_MAX, IC_LEAD_MAX) / R);
+    };
     const setVel = (nv: number): void => { this.accT = (nv - b.velT) / dt; b.velT = nv; };
     if (ph === PH_CHARGE) { // laddning: bossen bromsar in och står (sårbar), kärnan och ringarna laddar
       if (!this.bVisible) { this.ambushAbort(b, 8); return; } // du försvann medan den laddade: den tappar dig
