@@ -1,3 +1,4 @@
+// (Utseende: vitblå kärna, elektriskt blått och cyan sken, mjuk gloria; siktlinjen är en tunn, streckad cyanlinje.)
 // Bana 1:s boss, Plasma Beam: utseendet (bara visuellt: träffen avgörs i entities.ts med samma geometri, boss1plasma.ts).
 //   uppladdning: orange energikärna under tefatet som växer, ringar som dras in, energipartiklar som flyger in, elektriska bågar; en tunn siktlinje som följer målet och sedan låses
 //   avfyrning:   blixt vid kärnan, en vitglödande kärnstråle i orange lager som flödar utåt med elektriska bågar och gnistor; mjuk uttoning
@@ -8,13 +9,10 @@ import * as THREE from 'three';
 import { RADIUS } from './world';
 import { PLASMA_HALF, PLASMA_LOCK_AT, PL_AIM, PL_LOCK, PL_FIRE, PL_FADE } from './boss1plasma';
 
-const MAX_P = 256;
-const P_BY_TIER = [0, 72, 160, MAX_P];
+const MAX_P = 128;
+const P_BY_TIER = [0, 36, 80, 128]; // halverat: en renare stråle
 const SEG = 64;
 
-const NOISE = /* glsl */ `
-float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h21(i), h21(i+vec2(1.0,0.0)), f.x), mix(h21(i+vec2(0.0,1.0)), h21(i+vec2(1.0,1.0)), f.x), f.y); }`;
 const PATH = /* glsl */ `
 uniform float uTheta, uY0, uSlope, uDir, uLen, uR;
 vec3 pathAt(float s, float dRad, float dY){ float th = uTheta + uDir * s / uR; return vec3((uR + dRad) * sin(th), uY0 + uSlope * s + dY, (uR + dRad) * cos(th)); }`;
@@ -31,53 +29,39 @@ void main(){
 const BEAM_FRAG = /* glsl */ `
 precision highp float; varying vec2 vUv;
 uniform float uBeam, uFlash, uTime; uniform int uTier;
-${NOISE}
 void main(){
   float t = vUv.x, sd = abs(vUv.y);
-  float core = exp(-sd * sd * 20.0), mid = exp(-sd * sd * 5.5);
-  float flow = 0.55 + 0.45 * sin(t * 62.0 - uTime * 46.0 + sd * 7.0) * (0.6 + 0.4 * vn(vec2(t * 18.0 - uTime * 26.0, sd * 4.0)));
-  float arc = 0.0;
-  if (uTier >= 2) {
-    float n = vn(vec2(t * 34.0 - uTime * 34.0, floor(uTime * 26.0) * 1.7));
-    float pos = (n - 0.5) * 1.7;
-    arc = exp(-pow((vUv.y - pos) / 0.05, 2.0)) * step(0.45, h21(vec2(floor(t * 16.0), floor(uTime * 22.0))));
-    if (uTier >= 3) { float n2 = vn(vec2(t * 52.0 + uTime * 40.0, floor(uTime * 31.0) * 2.3)); arc += exp(-pow((vUv.y - (n2 - 0.5) * 1.5) / 0.04, 2.0)) * step(0.55, h21(vec2(floor(t * 24.0), floor(uTime * 28.0) + 7.0))); }
-  }
-  float edge = smoothstep(1.0, 0.5, sd), tip = smoothstep(1.0, 0.72, t), root = 1.0 + 2.2 * exp(-t * 11.0);
-  float hot = (mid * flow * 1.0 + core * 1.9 + arc * 1.7) * edge * tip * root;
-  hot *= uBeam * (1.0 + uFlash * 1.8);
-  vec3 orange = vec3(1.0, 0.42, 0.06), white = vec3(1.0, 0.93, 0.78);
-  vec3 col = orange * hot + white * core * edge * tip * uBeam * (1.1 + uFlash) + white * arc * edge * 0.8 * uBeam;
+  // vit smal kärna, cyan innerskens, elektriskt blått sken och en bred mjuk gloria: alla toner ut mjukt mot bandets kant, så inga synliga kanter
+  float core = exp(-sd * sd * 150.0), inner = exp(-sd * sd * 26.0), halo = exp(-sd * sd * 6.0), wide = exp(-sd * sd * 2.4);
+  float pulse = 1.0 + 0.09 * sin(t * 24.0 - uTime * 20.0) + 0.05 * sin(t * 61.0 - uTime * 33.0); // subtil energi längs strålen
+  float edge = smoothstep(1.0, 0.4, sd), tip = smoothstep(1.0, 0.72, t), root = 1.0 + 1.4 * exp(-t * 14.0);
+  float amp = edge * tip * root * pulse * uBeam * (1.0 + uFlash * 1.1);
+  vec3 blue = vec3(0.04, 0.32, 1.0), cyan = vec3(0.08, 0.82, 1.0), white = vec3(0.88, 0.97, 1.0);
+  vec3 col = (blue * (wide * 0.38 + halo * 0.7) + cyan * inner * 0.95 + white * core * 1.5) * amp;
   gl_FragColor = vec4(col, 1.0);
 }`;
 const AIM_FRAG = /* glsl */ `
 precision highp float; varying vec2 vUv; uniform float uAim, uTime, uLock;
 void main(){
+  // siktlinjen: tunn, streckad, blekt cyan och utan sken, så att den inte kan förväxlas med den breda, lysande strålen
   float t = vUv.x, sd = abs(vUv.y);
-  float line = exp(-sd * sd * 4.0);
-  float dash = mix(0.55 + 0.45 * sin(t * 90.0 - uTime * 34.0), 1.0, uLock); // löper under målsökningen, hel linje när riktningen är låst
+  float line = exp(-sd * sd * 7.0);
+  float dash = mix(step(0.0, sin(t * 70.0 - uTime * 30.0)), 1.0, uLock); // streckad under målsökningen, hel och stilla när riktningen är låst
   float fade = smoothstep(1.0, 0.7, t) * (0.5 + 0.5 * smoothstep(0.0, 0.1, t));
   float k = line * dash * fade * uAim;
-  gl_FragColor = vec4(vec3(1.0, 0.55, 0.18) * k * 1.4 + vec3(1.0, 0.95, 0.85) * k * k * 0.9, 1.0);
+  gl_FragColor = vec4(vec3(0.25, 0.8, 1.0) * k * 0.85 + vec3(0.8, 0.97, 1.0) * k * k * 0.35, 1.0);
 }`;
 const CORE_VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const CORE_FRAG = /* glsl */ `
 precision highp float; varying vec2 vUv; uniform float uCharge, uBeam, uFlash, uTime; uniform int uTier;
-${NOISE}
 void main(){
-  float r = length(vUv), ang = atan(vUv.y, vUv.x);
+  float r = length(vUv);
   float lvl = max(uCharge, uBeam);
-  float pulse = 0.85 + 0.15 * sin(uTime * (10.0 + 24.0 * uCharge));
-  float glow = exp(-r * r * 4.5) * lvl * pulse;
-  float hot = exp(-r * r * 22.0) * lvl * (0.9 + 1.2 * uCharge + 1.5 * uFlash);
-  float ch = uCharge * (1.0 - uBeam);
-  float rays = pow(0.5 + 0.5 * sin(ang * 11.0 + uTime * 4.0), 7.0) * exp(-r * 2.6) * (1.0 - r) * ch;
-  float ring = exp(-pow((r - mix(0.95, 0.25, ch)) / 0.045, 2.0)) * ch * 0.9;
-  if (uTier >= 3) ring += exp(-pow((r - mix(0.7, 0.2, fract(ch * 2.0))) / 0.035, 2.0)) * ch * 0.6;
-  float arcs = 0.0;
-  if (uTier >= 2) { float n = vn(vec2(ang * 3.0 + floor(uTime * 20.0) * 5.1, r * 6.0 - uTime * 8.0)); arcs = smoothstep(0.78, 0.95, n) * exp(-r * 1.9) * (1.0 - r) * lvl * 1.8; }
-  float flash = exp(-r * r * 9.0) * uFlash * 2.2;
-  vec3 c = vec3(1.0, 0.42, 0.07) * (glow * 1.3 + rays + ring + arcs) + vec3(1.0, 0.93, 0.78) * (hot + flash);
+  float pulse = 0.88 + 0.12 * sin(uTime * (10.0 + 24.0 * uCharge));
+  float glow = exp(-r * r * 15.0) * lvl * pulse, wide = exp(-r * r * 5.0) * lvl * 0.12; // koncentrerad punkt med liten gloria
+  float hot = exp(-r * r * 60.0) * lvl * (0.8 + 1.0 * uCharge + 1.2 * uFlash), pt = exp(-r * r * 380.0) * lvl * 1.6;
+  float flash = exp(-r * r * 22.0) * uFlash * 1.8;
+  vec3 c = vec3(0.06, 0.55, 1.0) * (glow * 1.1 + wide) + vec3(0.1, 0.85, 1.0) * glow * 0.4 + vec3(0.9, 0.98, 1.0) * (hot + flash + pt);
   gl_FragColor = vec4(c * (1.0 - smoothstep(0.85, 1.0, r)), 1.0);
 }`;
 const PT_VERT = /* glsl */ `
@@ -103,7 +87,7 @@ void main(){
 }`;
 const PT_FRAG = /* glsl */ `
 precision highp float; varying float vA;
-void main(){ float d = length(gl_PointCoord - 0.5); float s = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(vec3(1.0, 0.5, 0.1) * s * s * vA * 1.9 + vec3(1.0, 0.92, 0.75) * s * s * s * vA * 0.9, 1.0); }`;
+void main(){ float d = length(gl_PointCoord - 0.5); float s = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(vec3(0.08, 0.6, 1.0) * s * s * s * vA * 1.1 + vec3(0.8, 0.97, 1.0) * s * s * s * s * s * vA * 0.75, 1.0); }`;
 const blend = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false } as const;
 
 export interface PlasmaFxInput {
@@ -140,7 +124,7 @@ export class Boss1PlasmaFx {
     const pg = new THREE.BufferGeometry(), seed = new Float32Array(MAX_P * 3);
     for (let i = 0; i < MAX_P; i++) { seed[i * 3] = Math.random(); seed[i * 3 + 1] = Math.random(); seed[i * 3 + 2] = Math.random(); }
     pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_P * 3), 3)); pg.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
-    this.ptMat = new THREE.ShaderMaterial({ vertexShader: PT_VERT, fragmentShader: PT_FRAG, uniforms: { ...path(), uO: { value: new THREE.Vector3() }, uHalf: { value: PLASMA_HALF }, uTime: { value: 0 }, uBeam: { value: 0 }, uCharge: { value: 0 }, uPx: { value: 0.3 }, uH: { value: 720 } }, depthTest: true, ...blend });
+    this.ptMat = new THREE.ShaderMaterial({ vertexShader: PT_VERT, fragmentShader: PT_FRAG, uniforms: { ...path(), uO: { value: new THREE.Vector3() }, uHalf: { value: PLASMA_HALF }, uTime: { value: 0 }, uBeam: { value: 0 }, uCharge: { value: 0 }, uPx: { value: 0.21 }, uH: { value: 720 } }, depthTest: true, ...blend });
     this.pts = new THREE.Points(pg, this.ptMat); this.pts.frustumCulled = false; this.pts.renderOrder = 9;
     this.group.add(this.beam, this.aim, this.core, this.pts);
     this.group.visible = false;
