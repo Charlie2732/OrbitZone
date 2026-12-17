@@ -20,7 +20,9 @@ describe('stadens vägnät', () => {
   });
 });
 
-import { roadSample, buildRoadMaskData, roadMaskBuilder, MASK_EXT } from '../../src/cityroadmask';
+// @ts-ignore node-typer finns inte i projektet, men testet körs i vitest (node)
+import { readFileSync } from 'node:fs';
+import { roadSample, buildRoadMaskData, roadMaskBuilder, decodeMaskPng, detailSample, roadClearance, MASK_EXT, MASK_SIZE } from '../../src/cityroadmask';
 
 describe('stadens vägmask (förberäknad)', () => {
   const S = 128, data = buildRoadMaskData(S), step = (MASK_EXT * 2) / S;
@@ -47,5 +49,18 @@ describe('stadens vägmask (förberäknad)', () => {
     const b = roadMaskBuilder(128); let slices = 0, worst = 0; for (;;) { const t0 = performance.now(); const done = b.step(1); worst = Math.max(worst, performance.now() - t0); slices++; if (done) break; }
     expect(worst).toBeLessThan(200); expect(slices).toBeGreaterThan(0);
     const all = buildRoadMaskData(128); expect(b.data.length).toBe(all.length); expect(b.data.every((v, i) => v === all[i])).toBe(true);
+  });
+});
+
+describe('förgenererad vägmask (public/city/roadmask.png)', () => {
+  it('PNG:n är bit för bit samma data som koden bygger (ingen färgrymd, gamma eller premultiplicering): kör scripts/citytex/buildroadmask.mjs om den här testen fallerar', async () => {
+    const f = readFileSync('public/city/roadmask.png'), m = await decodeMaskPng(f.buffer.slice(f.byteOffset, f.byteOffset + f.byteLength) as ArrayBuffer), want = buildRoadMaskData(MASK_SIZE);
+    expect(m.size).toBe(MASK_SIZE); expect(m.data.length).toBe(want.length);
+    let diff = 0; for (let i = 0; i < want.length; i++) if (m.data[i] !== want[i]) diff++;
+    expect(diff).toBe(0);
+  }, 30000);
+  it('detaljerna rör inte vägarna: ingen detalj närmare än DETAIL_GAP från vägytan (utom plattan i rondellen), och inget när vägen själv sätter värdet', () => {
+    let bad = 0; for (let k = 0; k < 4000; k++) { const x = (k % 80) - 39.5, z = Math.floor(k / 80) - 24.5; if (Math.hypot(x, z) < 8.5) continue; const o = [0, 0, 0, 0]; detailSample(x, z, o); if (roadClearance(x, z) < 0.3 && (o[0] > 0.01 || o[1] > 0.01 || o[2] > 0.01)) bad++; }
+    expect(bad).toBe(0);
   });
 });
