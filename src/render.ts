@@ -98,6 +98,17 @@ export const FIENDE4_MAX = 6;
 export const DRONARE_MAX = 3;
 const FIENDE4_ROT: [number, number, number] = [0, 0, 0];
 const INTERCEPTOR_ROT: [number, number, number] = [Math.PI / 2, 0, Math.PI]; // nosen mot +x, ryggen mot kameran (+z); filen ligger platt i xz-planet (nosriktningen kontrollerad i skärmbild)
+const GEMINI_ROT: [number, number, number] = [Math.PI / 2, 0, 0]; // nosen (öppningen mellan armarna) redan mot +x i filen; ryggen (kupolen) mot kameran (+z)
+const DOME_RING = 0.2; // kupolens fotradie i modellens normaliserade mått (för glöden)
+/** Lägger ett hörnattribut aDomeD: avstånd i bildplanet från kupolens mitt (kupolen = hörnen närmast kameran, +z). Hörn på undersidan får stort värde (ingen glöd). Körs en gång per modell. */
+function domeDistance(geo: THREE.BufferGeometry): void {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute, n = pos.count;
+  let top = -1e9; for (let i = 0; i < n; i++) top = Math.max(top, pos.getZ(i));
+  let cx = 0, cy = 0, c = 0; for (let i = 0; i < n; i++) if (pos.getZ(i) > top - 0.04) { cx += pos.getX(i); cy += pos.getY(i); c++; }
+  cx /= c; cy /= c;
+  const d = new Float32Array(n); for (let i = 0; i < n; i++) d[i] = pos.getZ(i) < top - 0.16 ? 9 : Math.hypot(pos.getX(i) - cx, pos.getY(i) - cy);
+  geo.setAttribute('aDomeD', new THREE.BufferAttribute(d, 1));
+}
 const ENFORCER_ROT: [number, number, number] = [Math.PI / 2, 0, Math.PI]; // nosen (klorna, −x i filen) mot +x, ryggen mot kameran (+z); filen ligger platt i xz-planet
 const UFO_TINTS: Record<string, [number, number, number]> = { skold: [1.0, 0.1, 0.06], tvilling: [0.6, 0.16, 1.0], fat: [0.12, 1.0, 0.22] };
 
@@ -302,6 +313,8 @@ export class Renderer {
   private enf: THREE.InstancedMesh | null = null;
   /** Bana 1:s spets: Alien Interceptor (enemy_interceptor_1024.glb). Ritas i stället för triangeln; saknas den ritas triangeln som förut. */
   private icp: THREE.InstancedMesh | null = null;
+  /** Bana 1:s tvilling: Alien Gemini (enemy_gemini_1024.glb). Ritas i stället för det lila tefatet; saknas den ritas tefatet som förut. */
+  private gem: THREE.InstancedMesh | null = null;
   private enfTmp = { theta: 0, y: 0, velTheta: 0, velY: 0, dir: 1 }; // återanvänds: inga allokeringar per bildruta
   /** Bana 4:s fiende (fiende4.glb): ersätter UFO:n och triangeln på bana 4. Högst FIENDE4_MAX samtidigt. */
   private f4: THREE.InstancedMesh | null = null;
@@ -462,6 +475,7 @@ export class Renderer {
     this.loadUfo();
     this.loadTriangle();
     this.loadAlien('enforcer', ENFORCER_ROT, 'r', (m) => { this.enf = m; });
+    this.loadAlien('gemini', GEMINI_ROT, 'b', (m) => { this.gem = m; }, 1.55, 2.0, { metal: 0.85, rough: 0.26, env: 2.2, contrast: 1.2 }); // Gemini: blankare metall, högre kontrast, starkare isblå kärna
     this.loadAlien('interceptor', INTERCEPTOR_ROT, 'g', (m) => { this.icp = m; }, 1.0, 2.6);
     this.loadHunter();
     this.loadMoons();
@@ -1121,14 +1135,22 @@ export class Renderer {
    * Delad geometri och textur för alla instanser. Shadern kompileras och texturen laddas upp INNAN meshen tas i bruk (compileAsync + initTexture), så första fienden inte hackar;
    * tills dess ritas den gamla modellen. ?enforcer=2048 / ?interceptor=2048 laddar originaltexturen (för jämförelse).
    */
-  private loadAlien(name: 'enforcer' | 'interceptor', rot: [number, number, number], glow: 'r' | 'g', set: (m: THREE.InstancedMesh) => void, gain = 1.5, emis = 2.0): void {
+  private loadAlien(name: 'enforcer' | 'interceptor' | 'gemini', rot: [number, number, number], glow: 'r' | 'g' | 'b', set: (m: THREE.InstancedMesh) => void, gain = 1.5, emis = 2.0, look = { metal: 0.55, rough: 0.35, env: 1.6, contrast: 1 }): void {
     const big = new URLSearchParams(location.search).get(name) === '2048';
     loadInstancedModel(import.meta.env.BASE_URL + 'models/enemy_' + name + (big ? '.glb' : '_1024.glb'), rot).then(({ geometry, material }) => {
+      if (glow === 'b') domeDistance(geometry); // Gemini: avstånd från kupolens mitt, per hörn (engångsberäkning)
       const m = (material as THREE.MeshStandardMaterial).clone();
       if (m.isMeshStandardMaterial) {
-        m.metalness = 0.55; m.roughness = 0.35; m.envMapIntensity = 1.6; m.side = THREE.FrontSide;
+        m.metalness = look.metal; m.roughness = look.rough; m.envMapIntensity = look.env; m.side = THREE.FrontSide;
         const lo = glow === 'r' ? 'min(diffuseColor.g, diffuseColor.b)' : 'min(diffuseColor.r, diffuseColor.b)', hi = glow === 'r' ? 'diffuseColor.r' : 'diffuseColor.g';
         m.onBeforeCompile = (shader) => {
+          if (glow === 'b') { // Gemini: isblå glöd kring kupolens fot och på små vita detaljer (lampor, nitar); ingen färgnyans i texturen att gå på, så glöden styrs av kupolens avstånd
+            shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aDomeD; varying float vDomeD;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDomeD = aDomeD;');
+            shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDomeD;')
+              .replace('#include <map_fragment>', ['#include <map_fragment>', 'float eGlow = smoothstep(0.82, 0.96, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) * 0.9 + exp(-pow((vDomeD - ' + DOME_RING.toFixed(3) + ') / 0.026, 2.0)) * 1.0 + (1.0 - smoothstep(0.0, ' + DOME_RING.toFixed(3) + ', vDomeD)) * 0.5;', 'diffuseColor.rgb = clamp((diffuseColor.rgb - 0.5) * ' + look.contrast.toFixed(2) + ' + 0.5, 0.0, 1.0) * ' + gain.toFixed(2) + ';'].join('\n'))
+              .replace('#include <emissivemap_fragment>', ['#include <emissivemap_fragment>', 'totalEmissiveRadiance = vec3(0.3, 0.7, 1.0) * eGlow * ' + emis.toFixed(2) + ';'].join('\n'));
+            return;
+          }
           shader.fragmentShader = shader.fragmentShader
             .replace('#include <map_fragment>', [
               '#include <map_fragment>',
@@ -1138,7 +1160,7 @@ export class Renderer {
             ].join('\n'))
             .replace('#include <emissivemap_fragment>', ['#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * eGlow * ' + emis.toFixed(2) + ';'].join('\n'));
         };
-        m.customProgramCacheKey = () => 'alien-' + glow + gain + emis;
+        m.customProgramCacheKey = () => 'alien-' + glow + gain + emis + look.metal + look.rough + look.contrast;
       }
       const mesh = new THREE.InstancedMesh(geometry, m, MAX_ENEMIES);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1735,7 +1757,7 @@ export class Renderer {
     }
     else this.setGlow(0);
     this.vapor?.frame(this.time, this.camera.position, TUNING.vaporWidth * this.shipDef.length * modelUnit() * TUNING.shipScale); // banden byggs och tonar ut varje bildruta
-    let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ne = 0, ni = 0;
+    let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ne = 0, ni = 0, ng = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
@@ -1747,9 +1769,10 @@ export class Renderer {
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
       if (en.kind === 'tefat') { if (this.tefat) this.writeTefat(tf++, en); continue; }
-      if (game.level === 1 && en.kind === 'spets') { if (this.icp) this.writeTriangle(ni++, en, e, dt, this.icp); continue; } // bana 1: bara Interceptor (ingen gammal modell); den laddas under banintrot
+      if (this.icp && game.level === 1 && en.kind === 'spets') { this.writeTriangle(ni++, en, e, dt, this.icp); continue; } // bana 1: Interceptor; laddas den inte ritas triangeln (aldrig osynlig men träffbar)
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
-      if (game.level === 1 && en.kind === 'skold') { if (!this.enf) continue; const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true); ne++; continue; }
+      if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); ng++; continue; } // bana 1: Gemini; annars det lila tefatet
+      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true); ne++; continue; }
       const saucer = this.ufos?.get(en.kind);
       if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
       const model = getEnemyModel(en.kind);
@@ -1758,6 +1781,7 @@ export class Renderer {
     for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
     if (this.icp) { this.icp.count = ni; this.icp.instanceMatrix.needsUpdate = true; }
+    if (this.gem) { this.gem.count = ng; this.gem.instanceMatrix.needsUpdate = true; }
     if (this.enf) { this.enf.count = ne; this.enf.instanceMatrix.needsUpdate = true; }
     if (this.drones) { this.drones.count = dr; this.drones.instanceMatrix.needsUpdate = true; this.droneGlow!.needsUpdate = true; }
     if (this.f4) { this.f4.count = f4; this.f4.instanceMatrix.needsUpdate = true; this.f4Glow!.needsUpdate = true; }
