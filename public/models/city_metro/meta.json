@@ -1,0 +1,415 @@
+{
+ "neonPrimaries": {
+  "P0": [
+   0.9638,
+   0,
+   1.0337
+  ],
+  "P1": [
+   0,
+   0.9976,
+   1.0023
+  ],
+  "note": "sRGB 0..1 (kan överstiga 1); neon = mask.R*P0 + mask.G*P1"
+ },
+ "windowIdEncoding": "id = wid.R + 256*wid.G (0 = inget fönster), globalt unika; klass = wid.B (0 varm, 255 cyan)",
+ "atlas": "kvadrant q: x = q&1, y = q>>1; kantmarginal R/64",
+ "thick": {
+  "neonPx": 3,
+  "windowPx": 2
+ },
+ "totalWindows": 1983,
+ "neonFitPSNR_dB": 29.147655653292563,
+ "models": [
+  {
+   "file": "city_skyscraper_01.glb",
+   "foot": [
+    0.21191400289535522,
+    0.21240200102329254
+   ],
+   "height": 0.9521479904651642,
+   "windows": 547,
+   "albedoMedianLinear": 0.0043,
+   "lods": [
+    {
+     "vertices": 1427,
+     "indices": 3105,
+     "triangles": 1035,
+     "offset": 0,
+     "bytes": 51874
+    },
+    {
+     "vertices": 1289,
+     "indices": 2481,
+     "triangles": 827,
+     "offset": 51874,
+     "bytes": 46210
+    },
+    {
+     "vertices": 1183,
+     "indices": 2172,
+     "triangles": 724,
+     "offset": 98084,
+     "bytes": 42200
+    },
+    {
+     "vertices": 220,
+     "indices": 330,
+     "triangles": 110,
+     "offset": 140284,
+     "bytes": 7700
+    }
+   ],
+   "quality": [
+    {
+     "lod": 1,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      1,
+      1,
+      1
+     ],
+     "volumeRatio": 0.997,
+     "maxBBoxErrorShare": 0,
+     "uvLongEdgesOrig": 0.097,
+     "uvLongEdgesLod": 0.116
+    },
+    {
+     "lod": 2,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      0.997,
+      0.994,
+      1
+     ],
+     "volumeRatio": 0.993,
+     "maxBBoxErrorShare": 0,
+     "uvLongEdgesOrig": 0.097,
+     "uvLongEdgesLod": 0.13
+    },
+    {
+     "lod": 3,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      0.979,
+      0.972,
+      0.746
+     ],
+     "volumeRatio": 1.712,
+     "maxBBoxErrorShare": 0,
+     "uvLongEdgesOrig": 0.097,
+     "uvLongEdgesLod": 0.667
+    }
+   ]
+  },
+  {
+   "file": "city_skyscraper_02.glb",
+   "foot": [
+    0.4995120167732239,
+    0.5039060115814209
+   ],
+   "height": 0.9511719942092896,
+   "windows": 825,
+   "albedoMedianLinear": 0.0046,
+   "lods": [
+    {
+     "vertices": 1622,
+     "indices": 3000,
+     "triangles": 1000,
+     "offset": 147984,
+     "bytes": 57904
+    },
+    {
+     "vertices": 1547,
+     "indices": 2700,
+     "triangles": 900,
+     "offset": 205888,
+     "bytes": 54904
+    },
+    {
+     "vertices": 1444,
+     "indices": 2400,
+     "triangles": 800,
+     "offset": 260792,
+     "bytes": 51008
+    },
+    {
+     "vertices": 240,
+     "indices": 360,
+     "triangles": 120,
+     "offset": 311800,
+     "bytes": 8400
+    }
+   ],
+   "quality": [
+    {
+     "lod": 1,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      0.998,
+      0.998,
+      1
+     ],
+     "volumeRatio": 0.999,
+     "maxBBoxErrorShare": 0.0157,
+     "uvLongEdgesOrig": 0.073,
+     "uvLongEdgesLod": 0.081
+    },
+    {
+     "lod": 2,
+     "meetsCriteria": false,
+     "silhouetteIoU": [
+      0.995,
+      0.994,
+      1
+     ],
+     "volumeRatio": 0.995,
+     "maxBBoxErrorShare": 0.0225,
+     "uvLongEdgesOrig": 0.073,
+     "uvLongEdgesLod": 0.09
+    },
+    {
+     "lod": 3,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      0.984,
+      0.981,
+      0.696
+     ],
+     "volumeRatio": 0.874,
+     "maxBBoxErrorShare": 0,
+     "uvLongEdgesOrig": 0.073,
+     "uvLongEdgesLod": 0
+    }
+   ]
+  },
+  {
+   "file": "city_skyscraper_03.glb",
+   "foot": [
+    0.2543940097093582,
+    0.2607420086860657
+   ],
+   "height": 0.9521479904651642,
+   "windows": 338,
+   "albedoMedianLinear": 0.0144,
+   "lods": [
+    {
+     "vertices": 1540,
+     "indices": 3012,
+     "triangles": 1004,
+     "offset": 320200,
+     "bytes": 55304
+    },
+    {
+     "vertices": 1311,
+     "indices": 2409,
+     "triangles": 803,
+     "offset": 375504,
+     "bytes": 46770
+    },
+    {
+     "vertices": 1205,
+     "indices": 2106,
+     "triangles": 702,
+     "offset": 422274,
+     "bytes": 42772
+    },
+    {
+     "vertices": 1205,
+     "indices": 2106,
+     "triangles": 702,
+     "offset": 465046,
+     "bytes": 42772
+    }
+   ],
+   "quality": [
+    {
+     "lod": 1,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      0.987,
+      0.984,
+      1
+     ],
+     "volumeRatio": 0.957,
+     "maxBBoxErrorShare": 0.0003,
+     "uvLongEdgesOrig": 0.07,
+     "uvLongEdgesLod": 0.081
+    },
+    {
+     "lod": 2,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      0.976,
+      0.979,
+      1
+     ],
+     "volumeRatio": 0.95,
+     "maxBBoxErrorShare": 0.0038,
+     "uvLongEdgesOrig": 0.07,
+     "uvLongEdgesLod": 0.085
+    },
+    {
+     "lod": 3,
+     "meetsCriteria": false,
+     "silhouetteIoU": [
+      0.976,
+      0.979,
+      1
+     ],
+     "volumeRatio": 0.95,
+     "maxBBoxErrorShare": 0.0038,
+     "uvLongEdgesOrig": 0.07,
+     "uvLongEdgesLod": 0.085
+    }
+   ]
+  },
+  {
+   "file": "city_skyscraper_04.glb",
+   "foot": [
+    0.9487299919128418,
+    0.9497070014476776
+   ],
+   "height": 0.6601569950580597,
+   "windows": 273,
+   "albedoMedianLinear": 0.0276,
+   "lods": [
+    {
+     "vertices": 1554,
+     "indices": 3687,
+     "triangles": 1229,
+     "offset": 507818,
+     "bytes": 57102
+    },
+    {
+     "vertices": 1384,
+     "indices": 2946,
+     "triangles": 982,
+     "offset": 564920,
+     "bytes": 50180
+    },
+    {
+     "vertices": 1306,
+     "indices": 2580,
+     "triangles": 860,
+     "offset": 615100,
+     "bytes": 46952
+    },
+    {
+     "vertices": 745,
+     "indices": 1104,
+     "triangles": 368,
+     "offset": 662052,
+     "bytes": 26048
+    }
+   ],
+   "quality": [
+    {
+     "lod": 1,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      0.997,
+      0.997,
+      1
+     ],
+     "volumeRatio": 1,
+     "maxBBoxErrorShare": 0.017,
+     "uvLongEdgesOrig": 0.121,
+     "uvLongEdgesLod": 0.149
+    },
+    {
+     "lod": 2,
+     "meetsCriteria": false,
+     "silhouetteIoU": [
+      0.994,
+      0.995,
+      1
+     ],
+     "volumeRatio": 1,
+     "maxBBoxErrorShare": 0.017,
+     "uvLongEdgesOrig": 0.121,
+     "uvLongEdgesLod": 0.162
+    },
+    {
+     "lod": 3,
+     "meetsCriteria": true,
+     "silhouetteIoU": [
+      0.985,
+      0.976,
+      0.987
+     ],
+     "volumeRatio": 0.986,
+     "maxBBoxErrorShare": 0.017,
+     "uvLongEdgesOrig": 0.121,
+     "uvLongEdgesLod": 0.219
+    }
+   ]
+  }
+ ],
+ "files": {
+  "albedo_r256.png": {
+   "size": [
+    512,
+    512
+   ],
+   "bytes": 405516,
+   "gpuMB": 1.3
+  },
+  "mask_r256.png": {
+   "size": [
+    512,
+    512
+   ],
+   "bytes": 66518,
+   "gpuMB": 1.3
+  },
+  "wid_r256.png": {
+   "size": [
+    512,
+    512
+   ],
+   "bytes": 14976,
+   "gpuMB": 1
+  },
+  "albedo_r512.png": {
+   "size": [
+    1024,
+    1024
+   ],
+   "bytes": 1440680,
+   "gpuMB": 5.3
+  },
+  "mask_r512.png": {
+   "size": [
+    1024,
+    1024
+   ],
+   "bytes": 177967,
+   "gpuMB": 5.3
+  },
+  "wid_r512.png": {
+   "size": [
+    1024,
+    1024
+   ],
+   "bytes": 24923,
+   "gpuMB": 4
+  },
+  "albedo_r1024.png": {
+   "size": [
+    2048,
+    2048
+   ],
+   "bytes": 5196510,
+   "gpuMB": 21.3
+  },
+  "mask_r1024.png": {
+   "size": [
+    2048,
+    2048
+   ],
+   "bytes": 474203,
+   "gpuMB": 21.3
+  }
+ }
+}

@@ -43,6 +43,10 @@ import { makeVolcano, type VolcanoWorld } from './volcano';
 import { makeRailBeam, makePulseRing } from './skepp2fx';
 import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymaterial';
+import { pickCityTier } from './citytowers';
+import type { CityTowers } from './citytowerrender';
+import { cityMode, pickMetroTier } from './citymetro';
+import type { CityMetro } from './citymetrorender';
 import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
 import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, type Game } from './entities';
@@ -1487,6 +1491,8 @@ export class Renderer {
   }
 
   private city!: THREE.Object3D;
+  private towers: CityTowers | null = null; // ?stad=gammal: reserv, Meshy-tornen ovanpå husens sockel
+  private metro: CityMetro | null = null; // bana 1: metropolen av fyra Meshy-byggnader (standard); laddas i bakgrunden
   private cylinder!: ReturnType<typeof makeCylinder>;
   private rings: ReturnType<typeof makeRing>[] = [];
   private desert: Desert | null = null;
@@ -1532,6 +1538,8 @@ export class Renderer {
     if (this.volcano) this.volcano.group.visible = lava;
     if (desert && !this.desert) { this.desert = makeDesert(RADIUS, IS_MOBILE ? 350 : 800); this.scene.add(this.desert.group); }
     this.city.visible = !desert && !ice && !lava;
+    if (this.towers) this.towers.group.visible = this.city.visible;
+    if (this.metro) this.metro.group.visible = this.city.visible;
     // cylindern följer banans ljus: lila i staden, guld och koppar i öknen
     (this.cylinder.material.uniforms.uColor.value as THREE.Color).setRGB(desert ? 1.0 : ice ? 0.4 : lava ? 0.3 : 0.5, desert ? 0.52 : ice ? 0.85 : lava ? 0.055 : 0.2, desert ? 0.16 : ice ? 1.0 : lava ? 0.012 : 1.0); // bana 4: mörk röd (mörkt, inte ljust orange)
     for (const r of this.rings) {
@@ -1558,12 +1566,14 @@ export class Renderer {
   /** Bana 1:s varning: fönstren blinkar rött (0/1, kommer från manuset). */
   game1Alert = 0;
   private updateWindows(): void {
+    this.metro?.update(this.time, TUNING.windowBlink, TUNING.windowBlinkSpeed, this.game1Alert, this.camera);
     const u = ((this.city as THREE.Mesh | undefined)?.material as THREE.Material | undefined)?.userData.windowUniforms;
     if (!u) return;
     u.uTime.value = this.time;
     u.uBlink.value = TUNING.windowBlink;
     u.uBlinkSpeed.value = TUNING.windowBlinkSpeed;
     u.uAlert.value = this.game1Alert;
+    this.towers?.update(this.time, TUNING.windowBlink, TUNING.windowBlinkSpeed, this.game1Alert);
   }
 
   /** Stormen räknar bara tid medan bana 2 spelas, så den står still på startsidan. */
@@ -1582,13 +1592,47 @@ export class Renderer {
 
   /** Staden (en instanserad mesh med fönster i shadern) och två tunna ljusringar uppe och nere. Byggs en gång. */
   private writeTrack(): void {
-    this.city = makeCityMesh(cityBuildings(RADIUS));
-    this.scene.add(this.city);
+    const mode = cityMode(location.search); // ?stad=: (standard) metropolen, gammal = blockhus + torn (reserv), ingen = bara blockhusen. Aldrig två system samtidigt.
+    if (mode === 'metro') { this.city = new THREE.Group(); this.scene.add(this.city); this.loadMetro(); } // blockhusen byggs inte alls
+    else {
+      const buildings = cityBuildings(RADIUS);
+      this.city = makeCityMesh(buildings);
+      this.scene.add(this.city);
+      if (mode === 'gammal') this.loadTowers(buildings);
+    }
     this.rings = [makeRing(RADIUS, HEIGHT, 0.11), makeRing(RADIUS, -0.55, 0.11)];
     this.rings[1].visible = false; // bana 1 (så spelet startar): den nedre ringen under husen är dold; setLevel visar den igen på bana 2–4
     this.scene.add(...this.rings);
     this.cylinder = makeCylinder(RADIUS, HEIGHT);
     this.scene.add(this.cylinder);
+  }
+
+  private gpuName(): string {
+    const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+  }
+
+  /** Bana 1: metropolen laddas i bakgrunden. Nivå: ?stad=lag|medel|hog, annars mobil = låg, kraftigt grafikkort = hög, annars medel. Misslyckas laddningen ritas blockhusen i stället. */
+  private loadMetro(): void {
+    const tier = pickMetroTier(location.search, IS_MOBILE, this.gpuName());
+    import('./citymetrorender').then((m) => m.loadCityMetro(this.renderer, RADIUS, tier, location.search)).then((t) => {
+      this.metro = t; t.group.visible = this.city.visible; this.scene.add(t.group);
+      if (new URLSearchParams(location.search).has('debug')) (window as unknown as { __cityStats?: () => unknown }).__cityStats = () => t.stats(this.camera);
+      console.info(`[stad] metropol, nivå ${t.tier}, ${t.count} byggnader`);
+    }).catch((e) => {
+      console.warn('[stad] metropolen kunde inte laddas, blockhusen ritas i stället', e);
+      const buildings = cityBuildings(RADIUS), old = makeCityMesh(buildings);
+      old.visible = this.city.visible; this.scene.remove(this.city); this.city = old; this.scene.add(old);
+    });
+  }
+
+  /** ?stad=gammal: laddar de gamla tornen (ovanpå blockhusen) i bakgrunden. Koden hämtas bara i det läget. */
+  private loadTowers(buildings: ReturnType<typeof cityBuildings>): void {
+    const tier = pickCityTier(location.search, IS_MOBILE, this.gpuName());
+    import('./citytowerrender').then((m) => m.loadCityTowers(this.renderer, this.city as THREE.InstancedMesh, buildings, tier, location.search)).then((t) => {
+      this.towers = t; t.group.visible = this.city.visible; this.scene.add(t.group);
+      console.info(`[stad] gammal nivå ${t.tier}, ${t.count} torn`);
+    }).catch((e) => console.warn('[stad] tornen kunde inte laddas, staden ritas som förut', e));
   }
 
   // --- en bildruta ------------------------------------------------------------------------

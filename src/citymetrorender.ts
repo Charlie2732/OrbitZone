@@ -1,0 +1,246 @@
+// Bana 1: ritar metropolen (planen i citymetro.ts). En instanserad mesh per (sektor × modell × rad), så det som ligger utanför bilden aldrig ritas.
+// Alla delar ETT material och ETT texturset (atlas med de fyra modellerna), och detaljnivån (LOD) styrs av rad och kvalitetsnivå. Fönster (blink, rött larm)
+// och neon räknas i shadern ur texturerna som scripts/citytex/buildmetro.mjs bygger. Ett nivåbyte byter bara texturer och geometri (redan laddade), inga nya shaders.
+import * as THREE from 'three';
+import { LIT_SHARE } from './citymaterial';
+import { METRO_BASE_Y, METRO_SECTORS, ROW_LOD, TIER_RES, planMetropolis, type Building, type MetroTier } from './citymetro';
+
+const DIR = import.meta.env.BASE_URL + 'models/city_metro/';
+const NEXT_LOWER: Record<MetroTier, MetroTier | null> = { hog: 'medel', medel: 'lag', lag: null };
+/** Skärmstorleksbaserad detaljnivå: byggnadens höjd som andel av skärmhöjden. Under 'slab' ritas den enklaste nivån (3), under 'mid' nivå 2 (om raden inte redan har grövre). Högre kvalitet byter senare, så kraftfullare datorer behåller fulla detaljer. */
+const LOD_SIZE: Record<MetroTier, { slab: number; mid: number }> = { lag: { slab: 0.10, mid: 0.22 }, medel: { slab: 0.06, mid: 0.15 }, hog: { slab: 0.035, mid: 0.09 } };
+const LOD_HYST = 0.12; // ±12 %: en mesh byter inte fram och tillbaka vid gränsen
+const ALBEDO_TARGET = 0.016; // linjär väggljushet efter justering (modellerna är olika mörka: 0,004 … 0,028)
+
+interface TexSet { alb: THREE.Texture; mask: THREE.Texture; wid: THREE.Texture; widSize: number }
+interface MetaLod { vertices: number; indices: number; offset: number; bytes: number }
+interface Meta { neonPrimaries: { P0: number[]; P1: number[] }; models: { albedoMedianLinear: number; lods: MetaLod[] }[] }
+
+export interface MetroStats { lodInstances: number[]; sectorCalls: number; drawCalls: number; triangles: number; instances: number; textureMB: number; meshes: number }
+export interface CityMetro {
+  group: THREE.Group; tier: MetroTier; count: number;
+  setTier(tier: MetroTier): boolean;
+  /** Varje bildruta. Ges kameran slås sektorer bakom cylinderns horisont ifrån (de syns aldrig). */
+  update(time: number, blink: number, blinkSpeed: number, alert: number, camera?: THREE.Camera): void;
+  /** Mätning: ritanrop, trianglar och textureminne för det kameran ser just nu (egen frustumtest, renderer.info är opålitlig med efterbehandling). */
+  stats(camera: THREE.Camera): MetroStats;
+}
+
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+async function loadSet(renderer: THREE.WebGLRenderer, tier: MetroTier, cache: Map<string, THREE.Texture>): Promise<TexSet> {
+  const aniso = Math.min(tier === 'hog' ? 8 : tier === 'medel' ? 4 : 2, renderer.capabilities.getMaxAnisotropy());
+  const get = async (name: string, kind: 'color' | 'data' | 'id'): Promise<THREE.Texture> => {
+    const hit = cache.get(name); if (hit) return hit;
+    const t = await new THREE.TextureLoader().loadAsync(DIR + name);
+    t.flipY = false; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.colorSpace = kind === 'color' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    if (kind === 'id') { t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; } // fönster-ID:n får aldrig blandas
+    else { t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; }
+    cache.set(name, t);
+    return t;
+  };
+  const R = TIER_RES[tier], Rw = Math.min(R, 512);
+  const set: TexSet = { alb: await get(`albedo_r${R}.png`, 'color'), mask: await get(`mask_r${R}.png`, 'data'), wid: await get(`wid_r${Rw}.png`, 'id'), widSize: 2 * Rw };
+  for (const t of [set.alb, set.mask, set.wid]) { renderer.initTexture(t); await nextFrame(); } // en i taget, medan spelet ännu inte visas
+  return set;
+}
+
+/** lod.bin: per modell och nivå: position, normal, uv (f32) och index (u16). Varje del kopieras till en egen buffert (förskjutningarna är inte 4-byte-justerade). */
+function lodGeometry(bin: ArrayBuffer, l: MetaLod): THREE.BufferGeometry {
+  const b = bin.slice(l.offset, l.offset + l.bytes), nv = l.vertices;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b, 0, nv * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(b, nv * 12, nv * 3), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(b, nv * 24, nv * 2), 2));
+  g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, nv * 32, l.indices), 1));
+  return g;
+}
+
+interface MetroUniforms {
+  uTime: { value: number }; uBlink: { value: number }; uBlinkSpeed: { value: number }; uAlert: { value: number };
+  uMask: { value: THREE.Texture }; uWid: { value: THREE.Texture }; uWidSize: { value: THREE.Vector2 };
+}
+
+/** Ljussättning: 'pbr' = fysikbaserad (MeshStandardMaterial, kostar ≈3 fps på Intel HD 520), 'enkel' = diffus ljussättning (MeshLambertMaterial; samma fönster, neon och kantglöd). */
+export type MetroLight = 'pbr' | 'enkel';
+function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearchParams, light: MetroLight) {
+  const num = (k: string, d: number) => { const v = Number(q.get(k)); return q.has(k) && Number.isFinite(v) ? v : d; };
+  const lin = (c: number[]) => { const col = new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace); return new THREE.Vector3(col.r, col.g, col.b); };
+  const uniforms = {
+    uTime: { value: 0 }, uBlink: { value: 0.15 }, uBlinkSpeed: { value: 1 }, uAlert: { value: 0 },
+    uMask: { value: set.mask }, uWid: { value: set.wid }, uWidSize: { value: new THREE.Vector2(set.widSize, set.widSize) },
+    uP0: { value: lin(primaries.P0) }, uP1: { value: lin(primaries.P1) },
+    uAlbedo: { value: num('stadalbedo', 1.0) }, uNeon: { value: num('stadneon', 2.4) }, uWin: { value: num('stadfonster', 1.8) }, uRim: { value: num('stadkant', 0.35) }, // testvärden: ?stadalbedo= ?stadneon= ?stadfonster= ?stadkant=
+  };
+  const mat: THREE.Material & { map: THREE.Texture | null } = light === 'pbr' ? new THREE.MeshStandardMaterial({ map: set.alb, color: 0xffffff, roughness: 0.5, metalness: 0.5 }) : new THREE.MeshLambertMaterial({ map: set.alb, color: 0xffffff });
+  mat.userData.uniforms = uniforms;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n attribute vec4 aInfo; varying vec4 vInfo;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vInfo = aInfo;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec4 vInfo;
+        uniform sampler2D uMask; uniform sampler2D uWid; uniform vec2 uWidSize; uniform vec3 uP0; uniform vec3 uP1;
+        uniform float uTime; uniform float uBlink; uniform float uBlinkSpeed; uniform float uAlert; uniform float uAlbedo; uniform float uNeon; uniform float uWin; uniform float uRim;
+        vec3 gEmis; float gCover; vec3 gRimCol; float gDim;
+        float hash31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          float seed = vInfo.x, dim = vInfo.z, gain = vInfo.w; gDim = dim;
+          vec3 m = texture2D(uMask, vMapUv).rgb; // R, G: neon (två primärfärger), B: fönstertäckning
+          gCover = m.b; gEmis = vec3(0.0);
+          float lit = 0.0;
+          bool flip = fract(seed * 0.137) < 0.5; // varje byggnad vänder cyan och magenta åt sitt håll
+          gRimCol = flip ? uP0 : uP1;
+          if (m.r + m.g > 0.004) {
+            vec2 nk = flip ? m.gr : m.rg;
+            gEmis = (nk.x * uP0 + nk.y * uP1) * uNeon * (0.6 + 0.6 * dim);
+          }
+          if (gCover > 0.004) {
+            ivec2 wt = ivec2(clamp(vMapUv * uWidSize, vec2(0.0), uWidSize - 1.0));
+            vec3 w = texelFetch(uWid, wt, 0).rgb; // fönster-ID utan filtrering
+            float id = floor(w.r * 255.0 + 0.5) + 256.0 * floor(w.g * 255.0 + 0.5);
+            lit = hash31(vec3(id, seed, 3.0)) < ${LIT_SHARE.toFixed(2)} ? 1.0 : 0.0;
+            if (hash31(vec3(id + 17.0, seed, 7.0)) < uBlink) {
+              float hp = hash31(vec3(id + 2.0, seed, 11.0)), hs = hash31(vec3(id + 23.0, seed, 41.0));
+              float ph = fract(uTime * uBlinkSpeed * (0.04 + 0.05 * hs) + hp);
+              lit = smoothstep(0.0, 0.12, ph) * (1.0 - smoothstep(0.5, 0.62, ph));
+              if (hs > 0.875) { float burst = step(0.93, fract(uTime * uBlinkSpeed * 0.11 + hp * 7.0)); lit = burst > 0.5 ? step(0.5, hash31(vec3(floor(uTime * 14.0), id, seed))) : lit; }
+            }
+            lit = max(lit, uAlert) * step(0.5, id);
+            float vr = 0.8 + 0.5 * hash31(vec3(seed, id, 5.0));
+            vec3 wc = (w.b > 0.5 ? vec3(0.2, 0.95, 1.25) : vec3(1.25, 0.9, 0.5)) * vr;
+            wc = mix(wc, vec3(1.9, 0.07, 0.05) * vr, uAlert);
+            gEmis += wc * dim * lit * gCover * uWin;
+          }
+          diffuseColor.rgb *= uAlbedo * gain * dim * (0.9 + 0.2 * hash31(vec3(seed, 1.0, 8.0))) * (1.0 - gCover * lit);
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(0.5, 0.15, gCover);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(0.45, 0.85, gCover);')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          // kantglöd i neonfärg: siluetterna lyser svagt cyan eller magenta (ger de mörka tornen närvaro utan att ändra deras form)
+          float fr = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+          gEmis += gRimCol * pow(fr, 3.0) * uRim * (0.4 + 0.8 * gDim);
+        }
+        totalEmissiveRadiance = gEmis;`);
+  };
+  return mat;
+}
+
+interface Mesh { ids: number[]; srcMat: Float32Array; srcInfo: Float32Array; vis: Uint8Array; spread: number; hMax: number; lod: number; sector: number; mesh: THREE.InstancedMesh; geos: THREE.BufferGeometry[]; row: number; model: number; tris: number[] }
+
+/** Bygger metropolen. Måste laddas före användning; bara vald nivå och nivån under laddas, så ett nivåbyte kan inte orsaka stopp. */
+export async function loadCityMetro(renderer: THREE.WebGLRenderer, radius: number, tier: MetroTier, query: string): Promise<CityMetro> {
+  const plan = planMetropolis(radius);
+  const [meta, bin] = await Promise.all([fetch(DIR + 'meta.json').then((r) => r.json() as Promise<Meta>), fetch(DIR + 'lod.bin').then((r) => r.arrayBuffer())]);
+  const cache = new Map<string, THREE.Texture>();
+  const sets = new Map<MetroTier, TexSet>();
+  sets.set(tier, await loadSet(renderer, tier, cache));
+  const lower = NEXT_LOWER[tier]; if (lower) sets.set(lower, await loadSet(renderer, lower, cache));
+  const qp = new URLSearchParams(query), lq = qp.get('stadljus');
+  const light: MetroLight = lq === 'pbr' || lq === 'enkel' ? lq : tier === 'hog' ? 'pbr' : 'enkel'; // standard: hög = fysikbaserad, låg och medel = enkel (diffus; −3 ms på Intel HD 520)
+  const material = makeMaterial(sets.get(tier)!, meta.neonPrimaries, qp, light);
+  const uniforms = material.userData.uniforms as MetroUniforms;
+
+  // delade geometribuffertar per modell och nivå; varje mesh har egna instansdata
+  const shared = meta.models.map((m) => m.lods.map((l) => lodGeometry(bin, l)));
+  const gains = meta.models.map((m) => Math.max(0.4, Math.min(3, ALBEDO_TARGET / m.albedoMedianLinear)));
+
+  const group = new THREE.Group(); group.name = 'cityMetro';
+  const qt = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), mt = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0);
+  const meshes: Mesh[] = [];
+  for (let sec = 0; sec < METRO_SECTORS; sec++) for (let row = 0; row < 3; row++) for (let model = 0; model < shared.length; model++) {
+    const list: Building[] = plan.filter((b) => b.sector === sec && b.row === row && b.model === model);
+    if (!list.length) continue;
+    const ids = list.map((b) => plan.indexOf(b)); // plats i planen (för skymningstest)
+    const info = new Float32Array(list.length * 4), attr = new THREE.InstancedBufferAttribute(info, 4);
+    const geos = shared[model].map((src) => { const g = new THREE.BufferGeometry(); for (const a of ['position', 'normal', 'uv']) g.setAttribute(a, src.getAttribute(a)); g.setIndex(src.getIndex()); g.setAttribute('aInfo', attr); return g; });
+    const mesh = new THREE.InstancedMesh(geos[0], material, list.length);
+    const c = new THREE.Vector3(); let hMax = 0, fMax = 0;
+    list.forEach((b, i) => {
+      qt.setFromAxisAngle(up, b.yaw);
+      p.set(b.radius * Math.sin(b.theta), METRO_BASE_Y, b.radius * Math.cos(b.theta));
+      s.set(b.scale, b.scale, b.scale); // likformig skala: ingen töjning
+      mesh.setMatrixAt(i, mt.compose(p, qt, s));
+      info.set([b.seed, b.neon, b.dim, gains[model]], i * 4);
+      c.add(p); hMax = Math.max(hMax, b.height); fMax = Math.max(fMax, b.foot);
+    });
+    c.divideScalar(list.length);
+    let r = 0; for (const b of list) r = Math.max(r, Math.hypot(b.radius * Math.sin(b.theta) - c.x, b.radius * Math.cos(b.theta) - c.z));
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, METRO_BASE_Y + hMax / 2, c.z), r + hMax / 2 + fMax); // verklig gräns, så culling stämmer
+    mesh.instanceMatrix.needsUpdate = true; mesh.frustumCulled = true;
+    mesh.renderOrder = -3 + row; // främre raden först (den ligger närmast kameran), sedan mitten och bak: tidig djuptest kastar bort de dolda fragmenten bakom
+    group.add(mesh);
+    meshes.push({ ids, srcMat: Float32Array.from(mesh.instanceMatrix.array as Float32Array), srcInfo: Float32Array.from(info), vis: new Uint8Array(list.length).fill(1), spread: r, hMax, lod: 0, sector: sec, mesh, geos, row, model, tris: meta.models[model].lods.map((l) => l.indices / 3) });
+  }
+
+  // skymda byggnader: sedda från kameran (som står ovanför byggnaderna) döljs en byggnad bara om närmare byggnader täcker hela dess bredd och är högre i synvinkel.
+  // Konservativt: den skymda räknas med 75 % av fotens bredd, skymmaren bara med 40 %; hysteres i höjdvinkeln så att inget blinkar.
+  const BINS = 7200, horizon = new Float32Array(BINS), hidden = new Uint8Array(plan.length), px = new Float64Array(plan.length), pz = new Float64Array(plan.length);
+  plan.forEach((b, i) => { px[i] = b.radius * Math.sin(b.theta); pz[i] = b.radius * Math.cos(b.theta); });
+  const dist = new Float64Array(plan.length), order = Array.from(plan.keys());
+  const binOf = (a: number) => Math.floor(((a + Math.PI) / (2 * Math.PI)) * BINS);
+  function computeHidden(cx: number, cy: number, cz: number): void {
+    if (cy <= METRO_BASE_Y + 0.5) { hidden.fill(0); return; } // kameran nära marknivå: antagandet om fotens höjd gäller inte, rita allt
+    horizon.fill(-9);
+    for (let i = 0; i < plan.length; i++) dist[i] = Math.hypot(px[i] - cx, pz[i] - cz);
+    order.sort((a, b) => dist[a] - dist[b]);
+    for (const i of order) {
+      const b = plan[i], d = dist[i], az = Math.atan2(px[i] - cx, pz[i] - cz), top = Math.atan2(METRO_BASE_Y + b.height - cy, d);
+      const wide = Math.atan2(b.foot * 0.75, d), lo = binOf(az - wide), hi = binOf(az + wide), need = top + (hidden[i] ? 0 : 0.004);
+      let all = true; for (let k = lo; k <= hi; k++) if (horizon[((k % BINS) + BINS) % BINS] < need) { all = false; break; }
+      hidden[i] = all ? 1 : 0;
+      const core = Math.atan2(b.foot * 0.4, d), l2 = binOf(az - core), h2 = binOf(az + core);
+      for (let k = l2; k <= h2; k++) { const q = ((k % BINS) + BINS) % BINS; if (horizon[q] < top) horizon[q] = top; }
+    }
+  }
+  function applyHidden(): void {
+    for (const m of meshes) {
+      let changed = false; for (let k = 0; k < m.ids.length; k++) { const v = hidden[m.ids[k]] ? 0 : 1; if (m.vis[k] !== v) { m.vis[k] = v; changed = true; } }
+      if (!changed) continue;
+      const mat = m.mesh.instanceMatrix.array as Float32Array, info = m.mesh.geometry.getAttribute('aInfo') as THREE.InstancedBufferAttribute; let n = 0;
+      for (let k = 0; k < m.ids.length; k++) if (m.vis[k]) { mat.set(m.srcMat.subarray(k * 16, k * 16 + 16), n * 16); (info.array as Float32Array).set(m.srcInfo.subarray(k * 4, k * 4 + 4), n * 4); n++; }
+      m.mesh.count = n; m.mesh.visible = n > 0; m.mesh.instanceMatrix.needsUpdate = true; for (const g of m.geos) (g.getAttribute('aInfo') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    }
+  }
+
+  const api: CityMetro = {
+    group, tier, count: plan.length,
+    setTier(next) {
+      const set = sets.get(next); if (!set) return false;
+      material.map = set.alb; uniforms.uMask.value = set.mask; uniforms.uWid.value = set.wid; uniforms.uWidSize.value.set(set.widSize, set.widSize);
+      const lod = ROW_LOD[next];
+      for (const m of meshes) { m.lod = lod[m.row]; m.mesh.geometry = m.geos[m.lod]; }
+      api.tier = next;
+      return true;
+    },
+    update(time, blink, blinkSpeed, alert, camera) {
+      uniforms.uTime.value = time; uniforms.uBlink.value = blink; uniforms.uBlinkSpeed.value = blinkSpeed; uniforms.uAlert.value = alert;
+      if (!camera) return;
+      computeHidden(camera.position.x, camera.position.y, camera.position.z); applyHidden();
+      // skärmstorleksbaserad detaljnivå (ingenting döljs: bortre sidan syns genom cylindern). s = högsta byggnadens höjd som andel av skärmhöjden, räknat från meshens närmaste kant.
+      const base = ROW_LOD[api.tier], th = LOD_SIZE[api.tier], tanHalf = Math.tan(THREE.MathUtils.degToRad(((camera as THREE.PerspectiveCamera).fov || 50) / 2));
+      for (const m of meshes) {
+        const dist = Math.max(1, camera.position.distanceTo(m.mesh.boundingSphere!.center) - m.spread), sz = m.hMax / (2 * dist * tanHalf);
+        const h = (limit: number, active: boolean) => (active ? limit * (1 + LOD_HYST) : limit * (1 - LOD_HYST));
+        const want = sz < h(th.slab, m.lod >= 3) ? 3 : sz < h(th.mid, m.lod >= 2) ? 2 : 0;
+        const lod = Math.max(base[m.row], want);
+        if (lod !== m.lod) { m.lod = lod; m.mesh.geometry = m.geos[lod]; }
+      }
+    },
+    stats(camera) {
+      camera.updateMatrixWorld();
+      const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      let dc = 0, tr = 0, inst = 0; const lodInstances = [0, 0, 0, 0];
+      for (const m of meshes) if (m.mesh.visible && fr.intersectsSphere(m.mesh.boundingSphere!)) { dc++; tr += m.tris[m.lod] * m.mesh.count; inst += m.mesh.count; lodInstances[m.lod] += m.mesh.count; }
+      const set = sets.get(api.tier)!; const mb = (t: THREE.Texture, bpp: number) => ((t.image as { width: number }).width ** 2 * bpp) / 1048576;
+      return { lodInstances, sectorCalls: meshes.length, drawCalls: dc, triangles: tr, instances: inst, textureMB: +(mb(set.alb, 4 * 4 / 3) + mb(set.mask, 4 * 4 / 3) + mb(set.wid, 4)).toFixed(1), meshes: meshes.length };
+    },
+  };
+  api.setTier(tier);
+  return api;
+}

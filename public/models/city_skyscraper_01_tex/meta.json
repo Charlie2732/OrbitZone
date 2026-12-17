@@ -1,0 +1,107 @@
+{
+ "neonPrimaries": {
+  "P0": [
+   0.7872,
+   0,
+   1.0432
+  ],
+  "P1": [
+   0.3286,
+   0.9189,
+   0.8319
+  ],
+  "note": "sRGB-värden 0..1 (kan överstiga 1); neon = mask.R*P0 + mask.G*P1"
+ },
+ "windowIdEncoding": "id = wid.R + 256*wid.G (0 = inget fönster); klass = wid.B (0 varm, 255 cyan)",
+ "stats": {
+  "source": "public/models/city_skyscraper_01.glb",
+  "sourceSize": [
+   2048,
+   2048
+  ],
+  "windows": 547,
+  "warmWindows": 279,
+  "cyanWindows": 268,
+  "windowPixelsShare": 0.018420696258544922,
+  "neonPixelsShare": 0.037213802337646484,
+  "neonFitPSNR_dB": 29.649451354087326,
+  "files": {
+   "albedo_2048.png": {
+    "size": [
+     2048,
+     2048
+    ],
+    "bytes": 4314189,
+    "gpuMB_rgba8_mips": 21.3
+   },
+   "mask_2048.png": {
+    "size": [
+     2048,
+     2048
+    ],
+    "bytes": 191644,
+    "gpuMB_rgba8_mips": 21.3
+   },
+   "albedo_1024.png": {
+    "size": [
+     1024,
+     1024
+    ],
+    "bytes": 1247106,
+    "gpuMB_rgba8_mips": 5.3
+   },
+   "mask_1024.png": {
+    "size": [
+     1024,
+     1024
+    ],
+    "bytes": 80015,
+    "gpuMB_rgba8_mips": 5.3
+   },
+   "albedo_512.png": {
+    "size": [
+     512,
+     512
+    ],
+    "bytes": 372283,
+    "gpuMB_rgba8_mips": 1.3
+   },
+   "mask_512.png": {
+    "size": [
+     512,
+     512
+    ],
+    "bytes": 35991,
+    "gpuMB_rgba8_mips": 1.3
+   },
+   "wid_1024.png": {
+    "size": [
+     1024,
+     1024
+    ],
+    "bytes": 10875,
+    "gpuMB_rgba8_mips": 4
+   },
+   "wid_512.png": {
+    "size": [
+     512,
+     512
+    ],
+    "bytes": 5674,
+    "gpuMB_rgba8_mips": 1
+   }
+  },
+  "geometry": {
+   "vertices": 1427,
+   "indices": 3105,
+   "triangles": 1035,
+   "signedVolume": 0.015702866300374263,
+   "bytes": 51882
+  },
+  "idMismatch": {
+   "512": 0.010729724832388496,
+   "1024": 0.003481659806890839
+  },
+  "albedoChangedOutsideMask": 0
+ }
+}
