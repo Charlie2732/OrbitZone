@@ -182,10 +182,27 @@ function simplify(g, targets, uvGuard = 0.06) { // targets: fallande lista av tr
   return snaps;
 }
 
+// ---------- färgmått för LOD: ljusstyrka, fönster- och neonandel i den textur en geometri faktiskt visar (läses ur de byggda atlasarna, 512-nivån) ----------
+let ATL = null;
+const atlasData = () => (ATL ??= { alb: decodePNG(fs.readFileSync(`${OUT}/albedo_r512.png`)), msk: decodePNG(fs.readFileSync(`${OUT}/mask_r512.png`)) });
+const toAtlas = (u, q, ax) => 0.5 * ((q >> ax) & 1) + (1 / 64 + u * 31 / 32) / 2; // lokal UV (0..1) -> atlas-UV, som uvMap längre ner
+function texStats(points, mi) { // points: lokala UV-punkter, lika vikt
+  const { alb, msk } = atlasData(), A = alb.w; let l = 0, w = 0, n = 0;
+  for (const [u, v] of points) { const x = Math.min(A - 1, Math.floor(toAtlas(u, mi, 0) * A)), y = Math.min(A - 1, Math.floor(toAtlas(v, mi, 1) * A)), q = y * A + x;
+    l += 0.2126 * lin(alb.data[q*3]) + 0.7152 * lin(alb.data[q*3+1]) + 0.0722 * lin(alb.data[q*3+2]); w += msk.data[q*3+2] > 128 ? 1 : 0; n += msk.data[q*3] + msk.data[q*3+1] > 80 ? 1 : 0; }
+  const c = points.length || 1; return { luma: l / c, win: w / c, neon: n / c };
+}
+function geoStats(g, mi) { // area-viktat över geometrins trianglar (9 provpunkter per triangel, fler i stora trianglar)
+  const pts = [];
+  for (let t = 0; t < g.idx.length; t += 3) { const [a, b, c] = [g.idx[t], g.idx[t+1], g.idx[t+2]]; const e1 = [0, 1, 2].map((k) => g.pos[b*3+k] - g.pos[a*3+k]), e2 = [0, 1, 2].map((k) => g.pos[c*3+k] - g.pos[a*3+k]); const n = [e1[1]*e2[2]-e1[2]*e2[1], e1[2]*e2[0]-e1[0]*e2[2], e1[0]*e2[1]-e1[1]*e2[0]]; const area = Math.hypot(...n) / 2; const reps = Math.max(1, Math.min(12, Math.round(area * 4000)));
+    for (let r = 0; r < reps; r++) for (const [p, q] of [[1/3, 1/3], [.6, .2], [.2, .6], [.2, .2], [.5, .25], [.25, .5], [.1, .1], [.7, .15], [.15, .7]]) { const u = g.uv[a*2]*(1-p-q) + g.uv[b*2]*p + g.uv[c*2]*q, v = g.uv[a*2+1]*(1-p-q) + g.uv[b*2+1]*p + g.uv[c*2+1]*q; pts.push([u, v]); } }
+  return texStats(pts, mi);
+}
+
 // ---------- nivå 3: staplade avsatser (för byggnader som är några pixlar stora) ----------
 // Tvärsnittet (x- och z-utsträckning) mäts i 128 höjdskikt; skikt med nästan samma utsträckning slås ihop till en låda. Siluetten från sidan följer därmed modellens avsatser.
 // UV: fasadens största plana yta (en riktig del av byggnadens egen textur) sträcks över varje lådsida, så fönster och neon finns kvar som mönster.
-function slabLod(base, tol) {
+function slabLod(base, tol, mi, target) {
   const { pos, idx, uv, nor } = base, LAY = 128; let ymin = 1e9, ymax = -1e9; for (let i = 0; i < pos.length; i += 3) { ymin = Math.min(ymin, pos[i+1]); ymax = Math.max(ymax, pos[i+1]); }
   const H = ymax - ymin, ext = Array.from({ length: LAY }, () => [1e9, -1e9, 1e9, -1e9]);
   const add = (l, x, z) => { const e = ext[l]; if (x < e[0]) e[0] = x; if (x > e[1]) e[1] = x; if (z < e[2]) e[2] = z; if (z > e[3]) e[3] = z; };
@@ -202,17 +219,22 @@ function slabLod(base, tol) {
   // UV-ruta: största plana fasadytan (normal längs x eller z), ur två största trianglarna med överlappande UV
   const tr = []; for (let t = 0; t < idx.length; t += 3) { const [a, b, c] = [idx[t], idx[t+1], idx[t+2]]; const e1 = [0, 1, 2].map((k) => pos[b*3+k] - pos[a*3+k]), e2 = [0, 1, 2].map((k) => pos[c*3+k] - pos[a*3+k]); const n = [e1[1]*e2[2]-e1[2]*e2[1], e1[2]*e2[0]-e1[0]*e2[2], e1[0]*e2[1]-e1[1]*e2[0]]; const len = Math.hypot(...n); if (Math.abs(n[1]) / len > 0.2) continue; tr.push({ area: len / 2, t }); }
   tr.sort((p, q) => q.area - p.area); const box = (t) => { const us = [0, 1, 2].map((k) => uv[idx[t+k]*2]), vs = [0, 1, 2].map((k) => uv[idx[t+k]*2+1]); return [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)]; };
-  let ub = box(tr[0].t); for (const c of tr.slice(1, 12)) { const b = box(c.t); if (b[0] <= ub[1] && b[1] >= ub[0] && b[2] <= ub[3] && b[3] >= ub[2]) { ub = [Math.min(ub[0], b[0]), Math.max(ub[1], b[1]), Math.min(ub[2], b[2]), Math.max(ub[3], b[3])]; break; } }
+  // kandidater: de största fasadytorna (ensamma och ihopslagna med en granne). Den ruta vars ljusstyrka, fönster- och neonandel ligger närmast modellens genomsnitt väljs, så att nivån inte blir mörkare eller fönsterlös.
+  const cands = []; for (let k = 0; k < Math.min(60, tr.length); k++) { const b0 = box(tr[k].t); cands.push(b0); for (const c of tr.slice(0, 12)) { if (c === tr[k]) continue; const b1 = box(c.t); if (b1[0] <= b0[1] && b1[1] >= b0[0] && b1[2] <= b0[3] && b1[3] >= b0[2]) { cands.push([Math.min(b0[0], b1[0]), Math.max(b0[1], b1[1]), Math.min(b0[2], b1[2]), Math.max(b0[3], b1[3])]); break; } } }
+  for (const w of [0.1, 0.15, 0.2, 0.25, 0.3, 0.4]) for (let u0 = 0; u0 + w <= 1.001; u0 += w / 4) for (let v0 = 0; v0 + w <= 1.001; v0 += w / 4) cands.push([u0, u0 + w, v0, v0 + w]); // glidande rutor över modellens egen textur
+  let ub = cands[0], bestErr = Infinity;
+  for (const c of cands) { if (c[1] - c[0] < 0.01 || c[3] - c[2] < 0.01) continue; const pts = []; for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) pts.push([c[0] + (c[1] - c[0]) * (i + 0.5) / 12, c[2] + (c[3] - c[2]) * (j + 0.5) / 12]);
+    const st = texStats(pts, mi), err = 4 * Math.abs(Math.log((st.luma + 1e-5) / (target.luma + 1e-5))) + 20 * Math.abs(st.win - target.win) + 40 * Math.abs(st.neon - target.neon); if (err < bestErr) { bestErr = err; ub = c; } }
   const sh = 0.04; const pu = (u) => ub[0] + (ub[1] - ub[0]) * (sh + u * (1 - 2 * sh)), pv = (v) => ub[2] + (ub[3] - ub[2]) * (sh + v * (1 - 2 * sh));
   const P = [], N = [], U = [], I = [];
   const quad = (p0, p1, p2, p3, n, uvs) => { const b = P.length / 3; for (const [p, q] of [[p0, uvs[0]], [p1, uvs[1]], [p2, uvs[2]], [p3, uvs[3]]]) { P.push(...p); N.push(...n); U.push(pu(q[0]), pv(q[1])); } I.push(b, b + 1, b + 2, b, b + 2, b + 3); };
   for (const sl of slabs) { const [x0, x1, z0, z1] = sl.e, y0 = ymin + (sl.from / LAY) * H, y1 = ymin + ((sl.last + 1) / LAY) * H, hv = (y1 - y0) / H; // v-sträckning proportionell mot höjden
     const u = (a, b) => [a, b];
-    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], [[0, 0], [1, 0], [1, hv], [0, hv]]);   // +z
-    quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], [[0, 0], [1, 0], [1, hv], [0, hv]]);  // -z
-    quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], [[0, 0], [1, 0], [1, hv], [0, hv]]);   // +x
-    quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], [[0, 0], [1, 0], [1, hv], [0, hv]]);  // -x
-    quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], [[0.1, 0.1], [0.9, 0.1], [0.9, 0.3], [0.1, 0.3]]); // tak (en mörk bit av fasaden)
+    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], [[0, 0], [1, 0], [1, 1], [0, 1]]);   // +z
+    quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], [[0, 0], [1, 0], [1, 1], [0, 1]]);  // -z
+    quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);   // +x
+    quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);  // -x
+    quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]); // tak (samma ruta)
   }
   return { pos: Float32Array.from(P), nor: Float32Array.from(N), uv: Float32Array.from(U), idx: Uint32Array.from(I), slabs: slabs.length };
 }
@@ -282,7 +304,8 @@ loaded.forEach((l, mi) => {
   const base = { pos: Float32Array.from(l.pos), nor: l.nor, uv: l.uv, idx: l.idx };
   { const nt0 = base.idx.length / 3; SNAPS = simplify(base, [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3].map((f) => Math.round(nt0 * f))); }
   const p1 = pickLod(base, CRIT[1], base.idx.length / 3); const p2 = pickLod(base, CRIT[2], p1 ? p1.g.idx.length / 3 : base.idx.length / 3);
-  let p3 = null, bestTry = null; for (const tol of [0.08, 0.05, 0.035, 0.025, 0.015, 0.008, 0.005, 0.003]) { const g = slabLod(base, tol), q = lodQuality(base, g), m = Math.min(q.silhouetteIoU[0], q.silhouetteIoU[1]); if (!bestTry || m > bestTry.m) bestTry = { m, tol, tris: g.idx.length / 3 }; if (m >= 0.95) { p3 = { g, q, ok: true, tol }; break; } }
+  const target0 = geoStats(base, mi);
+  let p3 = null, bestTry = null; for (const tol of [0.08, 0.05, 0.035, 0.025, 0.015, 0.008, 0.005, 0.003]) { const g = slabLod(base, tol, mi, target0), q = lodQuality(base, g), m = Math.min(q.silhouetteIoU[0], q.silhouetteIoU[1]); if (!bestTry || m > bestTry.m) bestTry = { m, tol, tris: g.idx.length / 3 }; if (m >= 0.95) { p3 = { g, q, ok: true, tol }; break; } }
   if (!p3) { // reserv: aggressiv kantkollapsning (UV-vakten av) om den klarar siluetten
     const nt0 = base.idx.length / 3; SNAPS = simplify(base, [0.5, 0.4, 0.3, 0.22, 0.16].map((f) => Math.round(nt0 * f)), Infinity);
     for (const g of [...SNAPS].reverse()) { const q = lodQuality(base, g); if (Math.min(q.silhouetteIoU[0], q.silhouetteIoU[1]) >= 0.96 && Math.abs(q.volumeRatio - 1) <= 0.06 && q.maxBBoxErrorShare <= 0.02) { p3 = { g, q, ok: true, tol: 'qem' }; break; } }
@@ -299,6 +322,7 @@ loaded.forEach((l, mi) => {
     entry.lods.push({ vertices: nv, indices: ni, triangles: ni / 3, offset: blobs.reduce((a, b) => a + b.length, 0), bytes: buf.length }); blobs.push(buf);
     if (li > 0) entry.quality.push({ lod: li, meetsCriteria: li === 3 ? !!(p3 && p3.ok) : !!([null, p1, p2][li] && [null, p1, p2][li].ok), ...lodQuality(base, g) });
   });
+  entry.lodStats = lods.map((g) => { const st = geoStats(g, mi); const t0 = geoStats(base, mi); return { luma: +st.luma.toExponential(3), lumaRatio: +(st.luma / t0.luma).toFixed(3), windowShare: +st.win.toFixed(4), neonShare: +st.neon.toFixed(4) }; });
   models.push(entry);
 });
 fs.writeFileSync(`${OUT}/lod.bin`, Buffer.concat(blobs));

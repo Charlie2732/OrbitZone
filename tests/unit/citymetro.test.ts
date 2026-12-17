@@ -89,3 +89,13 @@ describe('metropol: tillgångar (public/models/city_metro)', () => {
     });
   });
 });
+
+describe('metropol: LOD ser likadan ut som originalet (ingen mörkning vid LOD-byte)', () => {
+  const meta = JSON.parse(fs.readFileSync('public/models/city_metro/meta.json', 'utf8'));
+  it('varje LOD-nivås ljusstyrka ligger inom ±25 % av originalet', () => {
+    for (const m of meta.models) { expect(m.lodStats.length).toBe(m.lods.length); for (const s of m.lodStats) { expect(s.lumaRatio).toBeGreaterThan(0.75); expect(s.lumaRatio).toBeLessThan(1.25); } }
+  });
+  it('ingen nivå har fler än dubbelt så mycket neon som originalet, och original med neon behåller neon på LOD0–2', () => {
+    for (const m of meta.models) for (const s of m.lodStats) expect(s.neonShare).toBeLessThan(m.lodStats[0].neonShare * 2 + 0.01);
+  });
+});

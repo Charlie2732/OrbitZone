@@ -46,6 +46,7 @@ import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymate
 import { pickCityTier } from './citytowers';
 import type { CityTowers } from './citytowerrender';
 import { cityMode, pickMetroTier } from './citymetro';
+import { CityLife, newMood } from './citylife';
 import type { CityMetro } from './citymetrorender';
 import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
@@ -1492,6 +1493,7 @@ export class Renderer {
 
   private city!: THREE.Object3D;
   private towers: CityTowers | null = null; // ?stad=gammal: reserv, Meshy-tornen ovanpå husens sockel
+  private life = new CityLife(); private mood = newMood(); // Living City: stadens stämning (se citylife.ts)
   private metro: CityMetro | null = null; // bana 1: metropolen av fyra Meshy-byggnader (standard); laddas i bakgrunden
   private cylinder!: ReturnType<typeof makeCylinder>;
   private rings: ReturnType<typeof makeRing>[] = [];
@@ -1549,8 +1551,9 @@ export class Renderer {
     this.rings[1].visible = desert || ice || lava; // nedre ringen är dold bara på bana 1; övriga banor oförändrade
     // bana 3: ringarna är lite tunnare (isblå och självlysande, så de tar bloom)
     this.rings.forEach((r, i) => {
-      if (ice) { if (!this.ringFull[i]) this.ringFull[i] = r.geometry; r.geometry = new THREE.TorusGeometry(RADIUS, 0.07, 6, 256).rotateX(Math.PI / 2); }
-      else if (this.ringFull[i]) { r.geometry.dispose(); r.geometry = this.ringFull[i]; }
+      const slim = ice ? 0.07 : i === 0 && this.city.visible ? 0.055 : 0; // bana 3: lite tunnare; bana 1: övre ringen tunn och elegant
+      if (slim) { if (!this.ringFull[i]) this.ringFull[i] = r.geometry; else r.geometry.dispose(); r.geometry = new THREE.TorusGeometry(RADIUS, slim, 6, 256).rotateX(Math.PI / 2); }
+      else if (this.ringFull[i]) { r.geometry.dispose(); r.geometry = this.ringFull[i]; this.ringFull[i] = undefined as unknown as THREE.TorusGeometry; }
     });
     for (const o of this.space) o.visible = !desert && !ice && !lava;
     if (this.desert) this.desert.group.visible = desert;
@@ -1566,7 +1569,7 @@ export class Renderer {
   /** Bana 1:s varning: fönstren blinkar rött (0/1, kommer från manuset). */
   game1Alert = 0;
   private updateWindows(): void {
-    this.metro?.update(this.time, TUNING.windowBlink, TUNING.windowBlinkSpeed, this.game1Alert, this.camera);
+    this.metro?.update(this.time, TUNING.windowBlink, TUNING.windowBlinkSpeed, this.game1Alert, this.camera, this.mood);
     const u = ((this.city as THREE.Mesh | undefined)?.material as THREE.Material | undefined)?.userData.windowUniforms;
     if (!u) return;
     u.uTime.value = this.time;
@@ -1746,6 +1749,7 @@ export class Renderer {
     }
     this.updateStorm(dt, game);
     this.game1Alert = game.cityAlert;
+    if (game.level === 1) this.life.update(dt, { level: game.level, bossActive: game.boss.active, entranceOn: game.entranceOn, entrT: game.entr.t, bossDone: game.bossDone, bossTheta: game.boss.theta }, this.mood); // stadens stämning ur spelets befintliga tillstånd (läser bara)
     this.updateWindows();
     if (game.level === 1) this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow);
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
@@ -1766,7 +1770,7 @@ export class Renderer {
     this.bloomFade += (bloomTarget - this.bloomFade) * (1 - Math.exp(-1.5 * dt));
     this.bloomAllowed = this.bloomFade > 0.02;
     this.updateLook();
-    this.cylinder.material.uniforms.uLines.value = this.test.lines ? 0 : game.level >= 2 ? TUNING.desertLines : 1;
+    this.cylinder.material.uniforms.uLines.value = this.test.lines ? 0 : game.level >= 2 ? TUNING.desertLines : 0.4; // bana 1: lodräta strecken ca 60 % svagare
     this.cylinder.material.uniforms.uMajor.value = game.level === 1 ? TUNING.cityMajorLines : 1; // bana 1: de starka strecken tonas ner
     this.cylinder.material.uniforms.uFade.value = game.level === 1 ? 1 : 0; // och ut mot botten (bara bana 1)
     if (this.test.ring) for (const r of this.rings) r.visible = false;
@@ -2497,7 +2501,7 @@ function makeFloorGlow(): THREE.Mesh {
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
   const grad = g.createRadialGradient(64, 64, 8, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(40,200,210,0.07)'); grad.addColorStop(0.55, 'rgba(30,120,160,0.025)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+  grad.addColorStop(0, 'rgba(22,70,150,0.06)'); grad.addColorStop(0.3, 'rgba(18,52,120,0.045)'); grad.addColorStop(0.65, 'rgba(34,24,86,0.02)'); grad.addColorStop(1, 'rgba(0,0,0,0)'); // djupblå, mörk gradient: ljusast i mitten, mot violett ut mot kanten
   g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
