@@ -182,6 +182,8 @@ const TURN_FIRE_HOLD = 0.32; // elden väntar medan planet svänger runt
 export const ARRIVE_TIME = 1.2;
 export const SWERVE_TIME = 0.7;
 export const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
+/** Det en AI tror sig veta om spelaren: samma form som det den läser ur Ship (bara läge, fart, håll och om du lever). */
+export interface Perceived { alive: boolean; theta: number; y: number; velTheta: number; velY: number; facing: 1 | -1 }
 export const CLOAK_TIME = 5; // Phantom: så här länge är skeppet osynligt (och går inte att träffa); vilan till nästa räknas från att det blir synligt igen
 const SWERVE_LIFT = 2; // det lilla lyftet när du flyger rakt fram
 const SWERVE_DISTANCE = 6; // så långt ur skottlinjen planet går
@@ -540,6 +542,44 @@ export class Game {
    * rörelsen blir mjuk. Ser den ett skott komma kastar den sig ur vägen med en knuff i farten och glider sedan vidare.
    */
   /** Bana 1:s boss: hjärnan (boss1movement.ts). Den får bara se det en människa ser, inte dina knapptryckningar. */
+  // --- Cloak och fienders mållåsning: medan Phantom är osynlig får ingen AI läsa det verkliga läget. Varje AI (seed = e.phase) söker individuellt kring det SENAST SEDDA läget (frysta håll, ingen fart efter ca 0,35 s) och återupptäcker dig efter en egen reaktionstid.
+  private aiSeen = { theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 as 1 | -1 };
+  private aiCloaked = false; private aiCloakT = 0; private aiReveal = Infinity; private aiHad = false;
+  private aiOut: Perceived = { alive: true, theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 };
+  /** Körs en gång per tick, före all AI. Phantom osynlig = ship.cloak && dodgeLeft > 0 (Raptor har aldrig cloak, så för Raptor ändras ingenting). */
+  private aiTick(dt: number): void {
+    const s = this.ship, on = s.alive && s.cloak && s.dodgeLeft > 0;
+    if (on) {
+      if (!this.aiCloaked) { this.aiCloakT = 0; this.aiReveal = Infinity; } // osynligheten börjar: det senast sedda läget ligger kvar i aiSeen
+      this.aiCloakT += dt; this.aiHad = true;
+    } else {
+      if (this.aiCloaked) this.aiReveal = 0; else if (this.aiReveal < 99) this.aiReveal += dt;
+      if (this.aiReveal > 90) { const q = this.aiSeen; q.theta = s.theta; q.y = s.y; q.velTheta = s.velTheta; q.velY = s.velY; q.facing = s.facing; } // synlig och återupptäckt: den vanliga bilden uppdateras (under väntan på reaktionen ligger den kvar)
+    }
+    this.aiCloaked = on;
+  }
+  private static hash(n: number, k: number): number { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }
+  /** Målet så som AI:n med seed 'seed' uppfattar det. Synlig (och alltid för Raptor): exakt det verkliga skeppet. */
+  perceive(seed: number): Perceived {
+    const s = this.ship, o = this.aiOut;
+    o.alive = s.alive;
+    if (!this.aiHad || (!this.aiCloaked && this.aiReveal > 90)) { o.theta = s.theta; o.y = s.y; o.velTheta = s.velTheta; o.velY = s.velY; o.facing = s.facing; return o; }
+    const h = Game.hash;
+    const react = 0.4 + 0.8 * h(seed, 1); // egen reaktionstid, 0,4–1,2 s efter att du syns igen
+    const aw = this.aiCloaked ? 0 : Math.min(1, Math.max(0, (this.aiReveal - react) / 0.6));
+    if (aw >= 1) { o.theta = s.theta; o.y = s.y; o.velTheta = s.velTheta; o.velY = s.velY; o.facing = s.facing; return o; }
+    const q = this.aiSeen, t = this.aiCloakT + (this.aiCloaked ? 0 : Math.min(this.aiReveal, 99));
+    const ramp = Math.min(1, t / 0.8), w = 0.5 + 0.6 * h(seed, 2), ph = h(seed, 3) * 6.283, ph2 = h(seed, 4) * 6.283;
+    const ax = (5 + 5 * h(seed, 5)) / RADIUS, ay = 1 + 1.5 * h(seed, 6);
+    const tc = Math.min(t, 6), ext = 0.35 * (1 - Math.exp(-tc / 0.35)); // senast sedda farten klingar av
+    const st = q.theta + q.velTheta * ext + ax * ramp * Math.sin(t * w + ph);
+    const sy = Math.min(Y_MAX, Math.max(Y_MIN, q.y + q.velY * ext + ay * ramp * Math.sin(t * w * 1.3 + ph2)));
+    if (aw <= 0) { o.theta = wrapAngle(st); o.y = sy; o.velTheta = 0; o.velY = 0; o.facing = q.facing; return o; }
+    const k = aw * aw * (3 - 2 * aw); // mjuk övergång till verkligheten, först efter att osynligheten tagit slut
+    o.theta = wrapAngle(st + angleDiff(s.theta, st) * k); o.y = sy + (s.y - sy) * k; o.velTheta = s.velTheta * k; o.velY = s.velY * k; o.facing = aw > 0.5 ? s.facing : q.facing;
+    return o;
+  }
+
   private fillEntrObs(ry: number): EntranceObs {
     const s = this.ship, o = this.entrObs;
     o.theta = s.theta; o.y = s.y; o.facing = s.facing; o.vel = s.velTheta * RADIUS; o.visible = s.alive && !(s.cloak && s.dodgeLeft > 0); o.yLo = Y_MIN + ry; o.yHi = Y_MAX - ry;
@@ -602,7 +642,7 @@ export class Game {
   }
 
   private moveBoss(dt: number): void {
-    const b = this.boss, ship = this.ship, sh = bossShape();
+    const b = this.boss, ship = this.perceive(7), sh = bossShape();
     const rage = b.rage;
     b.swayT += dt * (rage ? 1.6 : 1);
     // Önskat läge: en bit framför skeppet (det håll det tittar åt, så du kan skjuta på bossen), och en höjd mellan mitten och din.
@@ -625,7 +665,7 @@ export class Game {
    * Sällan samma håll två gånger i rad, och varje gång olika lång tid till nästa nedgrävning.
    */
   private surface(): void {
-    const bs = this.boss, sh = bossShape(), ship = this.ship;
+    const bs = this.boss, sh = bossShape(), ship = this.perceive(7);
     let side: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
     if (side === bs.lastSide && Math.random() < 0.7) side = side === 1 ? -1 : 1;
     bs.lastSide = side;
@@ -663,7 +703,7 @@ export class Game {
   private updateBossAttacks(dt: number, hooks: Hooks): void {
     if (this.level === 2) { this.stingBoss(dt, hooks); return; } // bana 2:s boss har sitt eget skott
     if (this.level === 3) this.plasmaSpiral(dt, hooks); // bana 3:s boss: plasmaspiral i stället för skottring (och stråle om den är på i panelen)
-    const b = this.boss, sh = bossShape(), ship = this.ship;
+    const b = this.boss, sh = bossShape(), ship = this.perceive(7);
     const dir = angleDiff(ship.theta, b.theta) >= 0 ? 1 : -1;
     if (this.level !== 1 && !b.ambush && !b.tractor) b.ringTimer -= dt; // Hyperspeed Ambush: inga samtidiga attacker, ringen väntar tills manövern och återhämtningen är över. Bana 1:s tefat har ingen skottring längre.
     if (this.level !== 1 && b.ringTimer <= 0) {
@@ -715,7 +755,7 @@ export class Game {
    * Kärnan lyser upp en stund innan varje attack (se renderingen).
    */
   private plasmaSpiral(dt: number, hooks: Hooks): void {
-    const b = this.boss, sh = bossShape(), ship = this.ship;
+    const b = this.boss, sh = bossShape(), ship = this.perceive(7);
     const sp = TUNING.enemyBulletSpeed * 0.9, coreY = b.y + sh.eyeDy;
     const dx0 = angleDiff(ship.theta, b.theta) * RADIUS, dy0 = ship.y - coreY, dist = Math.hypot(dx0, dy0);
     // håller reda på om du står still
@@ -768,7 +808,7 @@ export class Game {
     if (this.stingLeft <= 0) return;
     this.stingT -= dt;
     if (this.stingT > 0) return;
-    const b = this.boss, ship = this.ship;
+    const b = this.boss, ship = this.perceive(7);
     const dx = angleDiff(ship.theta, b.theta) * RADIUS, dy = ship.y - b.y, len = Math.hypot(dx, dy) || 1;
     const speed = TUNING.enemyBulletSpeed * 4;
     this.spawnEnemyBullet('gift', b.theta, b.y, (dx / len) * speed, (dy / len) * speed, 3.5);
@@ -778,7 +818,7 @@ export class Game {
 
   /** Lutningen (höjd per enhet längs strålen) som gör att en rak stråle från ögat går genom skeppet. */
   private aimSlope(): number {
-    const b = this.boss, ship = this.ship;
+    const b = this.boss, ship = this.perceive(7);
     const eyeY = b.y + bossShape().eyeDy;
     const ahead = angleDiff(ship.theta, b.beamTheta) * RADIUS * b.beamDir;
     if (ahead < 0) return 0; // skeppet är bakom ögat: strålen går rakt ut
@@ -786,7 +826,7 @@ export class Game {
   }
 
   private updateCrystals(dt: number, hooks: Hooks): void {
-    const ship = this.ship;
+    const ship = this.perceive(7);
     for (const c of this.crystals) {
       if (!c.alive) continue;
       c.life -= dt;
@@ -831,7 +871,7 @@ export class Game {
     b.swayT += dt;
     b.theta = this.ufoAnchor;
     // Följer försiktigt din höjd (högst ±2 enheter, mjukt) så att kärnan inte hamnar långt ifrån dig, ovanpå den lugna gungningen.
-    const track = Math.max(-2, Math.min(2, (this.ship.y - TUNING.ufoHeight) * 0.25));
+    const track = Math.max(-2, Math.min(2, (this.perceive(7).y - TUNING.ufoHeight) * 0.25));
     b.trackY += (track - b.trackY) * (1 - Math.exp(-1.2 * dt));
     b.y = TUNING.ufoHeight + b.trackY + 1.2 * Math.sin((b.swayT * Math.PI * 2) / 9);
   }
@@ -1228,6 +1268,7 @@ export class Game {
       if (!this.boss.active && !this.bossDone && this.targetEnemies > 0 && this.stageTime >= TUNING.l2BossAt) { this.startBoss(hooks); } // manuset är slut: bossen kommer (som bana 1)
       this.sendHunter(dt); this.sendFleet(dt); this.sendShooter(dt); this.applyWind(dt);
     }
+    this.aiTick(dt);
     if (this.level === 1 && this.script1) this.runLevel1(dt, hooks); // bana 1: fas för fas, se runLevel1
     if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
@@ -1238,6 +1279,7 @@ export class Game {
       if (e.kind === 'halvmane') { this.updateMoon(e, dt); continue; }
       if (e.kind === 'tefat') { this.updateTefat(e, dt); continue; }
       if (e.kind === 'krigsskepp') { this.updateWarship(e, dt); continue; }
+      const ship = this.perceive(e.phase); // Cloak: den här fienden ser bara det den själv uppfattar (se aiTick/perceive)
       let wantTheta: number;
       let wantY: number;
       // Fiender som kommer bakifrån (bakom skeppet, sett från dit det tittar) rör sig snabbare än de som kommer framifrån.
@@ -1524,7 +1566,7 @@ export class Game {
    * Jagar du den vänder den efter en stund och gör om det.
    */
   private updateHunter(e: Enemy, dt: number, hooks: Hooks): void {
-    const ship = this.ship;
+    const ship = this.perceive(e.phase);
     if (e.waiting) { // väntar på andra sidan banan, där den varken syns eller träffas
       e.theta = wrapAngle(ship.theta + Math.PI + e.orbit * 0.5);
       e.velTheta = 0; e.velY = 0; e.charge = 0;
@@ -1611,7 +1653,7 @@ export class Game {
   private spawnTefat(): void {
     const pool = this.enemies.slice(MOON_MAX, MOON_MAX + TEFAT_MAX);
     if (pool.some((e) => e.alive)) return;
-    const ship = this.ship, n = 4 + Math.floor(Math.random() * 3);
+    const ship = this.perceive(0), n = 4 + Math.floor(Math.random() * 3);
     pool.slice(0, n).forEach((e, i) => {
       e.kind = 'tefat'; e.alive = true; e.waiting = false; e.guard = null; e.dodgeTime = 0; e.charge = 0; e.hitFlash = 0;
       e.dir = ship.facing === 1 ? -1 : 1; // mot dig
@@ -1625,7 +1667,7 @@ export class Game {
 
   /** Flyger i sicksack mot spelaren för att ramma (skjuter inte), och snurrar. De som flugit förbi försvinner långt bakom. */
   private updateTefat(e: Enemy, dt: number): void {
-    const ship = this.ship;
+    const ship = this.perceive(e.phase);
     e.travel += TEFAT_SPIN * dt;
     e.phase += 3 * dt;
     const ahead = angleDiff(ship.theta, e.theta) * e.dir * RADIUS; // hur långt kvar till dig (negativt = förbi)
@@ -1645,7 +1687,7 @@ export class Game {
     const pool = this.enemies.slice(0, MOON_MAX);
     const dead = pool.filter((e) => !e.alive);
     if (dead.length < MOON_MAX) return; // de stannar tills du eller de är döda: nya kommer först när båda är borta
-    const ship = this.ship, spin = this.moonSpin = this.moonSpin === 1 ? -1 : 1;
+    const ship = this.perceive(0), spin = this.moonSpin = this.moonSpin === 1 ? -1 : 1;
     dead.slice(0, MOON_MAX).forEach((e, i) => {
       e.kind = 'halvmane'; e.alive = true; e.waiting = false; e.guard = null; e.dodgeTime = 0;
       e.hp = TUNING.moonHp; e.hitFlash = 0; e.charge = 0; e.flee = 0; e.fired = false;
@@ -1662,7 +1704,7 @@ export class Game {
    * då nästan stilla) och den skjuter sedan en solfjäder med 3–5 röda skott mot dig.
    */
   private updateMoon(e: Enemy, dt: number): void {
-    const ship = this.ship;
+    const ship = this.perceive(e.phase);
     e.hitFlash = Math.max(0, e.hitFlash - dt);
     if (!ship.alive) e.charge = 0;
     e.phase += MOON_SPIN * (e.charge > 0 ? 0.15 : 1) * dt;
@@ -1726,7 +1768,7 @@ export class Game {
 
   /** Solfjädern: 3 röda skott i en vinkel mot spelaren. */
   private fireFan(e: Enemy, hooks: Hooks): void {
-    const ship = this.ship;
+    const ship = this.perceive(e.phase);
     const dx = angleDiff(ship.theta, e.theta) * RADIUS, dy = ship.y - e.y;
     const aim = Math.atan2(dy, dx), n = Math.max(1, Math.round(TUNING.moonShots)), spread = 0.55;
     const sp = TUNING.moonBulletSpeed;
@@ -1755,7 +1797,7 @@ export class Game {
     // finns det plats för en formation till kommer den snart (l2FleetGap), annars väntar vi som förut
     this.fleetPause = out.length + FLEET_SIZE < FLEET_SIZE * stage2Counts(this.stageTime).fleets ? TUNING.l2FleetGap : TUNING.fleetEvery * phase.pauseMul;
     const pattern = phase.patterns[this.fleetCount++ % phase.patterns.length];
-    const ship = this.ship;
+    const ship = this.perceive(0);
     const dir: 1 | -1 = out.length ? (out[0].dir === 1 ? -1 : 1) : ship.facing === 1 ? -1 : 1; // mot dig; en andra formation kommer från andra hållet än den som redan är ute
     const toY = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y)); // din höjd när de dyker upp: byt höjd och de går förbi
     const fromY = toY + FLEET_DROP < Y_MAX - 0.5 ? toY + FLEET_DROP : toY - FLEET_DROP;
@@ -1838,6 +1880,7 @@ export class Game {
    * Väjer du för tidigt hinner den svänga efter; väjer du sent flyger den förbi, och då tappar den målet.
    */
   private steerMissile(b: EnemyBullet, dt: number): void {
+    if (this.aiCloaked || this.aiReveal < 0.8) return; // Cloak: roboten tappar låsningen och flyger rakt, och söker först igen en stund efter att du syns
     const dx = angleDiff(this.ship.theta, b.theta) * RADIUS, dy = this.ship.y - b.y;
     const vx = b.velTheta * RADIUS, vy = b.velY;
     if (dx * vx + dy * vy <= 0) { b.turn = 0; return; } // förbi: ser dig inte mer
@@ -1860,7 +1903,7 @@ export class Game {
 
   /** Varje typ har sitt eget vapen. Står fienden utom räckhåll väntar den med timern på noll. */
   private fireEnemy(e: Enemy, hooks: Hooks): void {
-    const ship = this.ship;
+    const ship = this.perceive(e.phase);
     const dx = angleDiff(ship.theta, e.theta) * RADIUS; // sidled till spelaren, i världsenheter
     const dy = ship.y - e.y;
     if (this.level === 4 && e.kind === 'spets') { this.fireStriker(e, dx, dy, hooks); return; }
@@ -1934,7 +1977,7 @@ export class Game {
     if (this.time < e.nextShot) { e.fireTimer = 0; return; } // ögat laddar, eller väntar på nästa skott i salvan
     const speed = TUNING.enemyBulletSpeed * 1.5;
     const flight = Math.max(dist, 3) / speed;
-    const lead = dy + this.ship.velY * Math.min(1, flight);
+    const lead = dy + this.perceive(e.phase).velY * Math.min(1, flight);
     const vy = Math.max(-speed * 0.6, Math.min(speed * 0.6, lead / flight));
     const b = this.spawnEnemyBullet('plasma', e.theta, e.y, (dx >= 0 ? 1 : -1) * speed, vy, 2.6);
     if (b) b.tint = 1; // cyan, som ögat
@@ -1948,7 +1991,7 @@ export class Game {
     if (ahead < 5 || ahead > FIRE_RANGE * 1.5 || Math.abs(dy) > 3) { e.fireTimer = 0.12; e.burst = 0; return; } // väntar på ett läge
     const speed = TUNING.enemyBulletSpeed * 1.15;
     const flight = ahead / speed;
-    const lead = dy + this.ship.velY * Math.min(1, flight); // siktar på höjden du är på väg till
+    const lead = dy + this.perceive(e.phase).velY * Math.min(1, flight); // siktar på höjden du är på väg till
     const vy = Math.max(-speed * 0.5, Math.min(speed * 0.5, lead / flight));
     this.spawnEnemyBullet('lang', e.theta, e.y, e.dir * speed, vy, 2.2);
     hooks.enemyShot('lang');
