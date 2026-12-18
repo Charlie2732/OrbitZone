@@ -137,3 +137,59 @@ Manuellt testad och godkänd av användaren med 45 % hastighetsreduktion. Koden:
 - **Kristallvaktande Gemini är för närvarande obeväpnade:** en Gemini med `e.guard` behåller den gamla flockregeln men har ingen hjärna och därmed inget vapen på bana 1 (det gamla sidoskottet är borttaget). Tas upp under den gemensamma balanseringen.
 - Tester: `tests/unit/cryo.test.ts` (effekt, immunitet, stapling, skydd, båda skeppen, återställning, 21/60/120 fps, vapnets värden och begränsningar). `ship.test.ts` kräver en Cryo-projektil från Gemini; flocktesterna använder Hunter; Cloak-testet i `geminiai.test.ts` räknar nya Probe-starter (hjärnan märker Cloak vid nästa beslut, högst ca 0,2 s).
 - FPS: 11 Gemini, debug av, en körning: 25,9 fps, p95 50,7 ms (nivå med tidigare 11-fiendemätningar; de mäter inte full belastning).
+
+# Alien Interceptor fas B: Rapid Plasma Burst (bana 1, typ `spets`), manuellt godkänd
+
+Manuellt testad och godkänd av användaren. Koden: `src/interceptorai.ts` (burst-fälten `bState/bT/bN/bDone/bReady/bCool/bSpeed/bLead/bErr`, `INT_BURST_*`), `src/entities.ts` (`intWeapon`, `intBurstLast`), `src/enemies.ts` (skottsort `plasmasalva`), `src/render.ts` (gröna projektiler, förvarning), `src/audio.ts` (varnings- och skottljud), `src/main.ts` (hooks). Gäller bara Interceptor på bana 1; det gamla vapnet (`lang`) används inte längre där. Enforcer, Gemini, Hunter, bossar och andra banor är orörda. Fas A (flygbeteendet) står i avsnittet ovan.
+
+## Vapnet
+- Tre smala projektiler (`plasmasalva`, träffradie 0,22), 0,12 s emellan, fart 22–26 u/s (individuell). Förvarning 0,5 s vid nosen (ljud och visuell markering) före första projektilen.
+- Riktningen låses före den första projektilen och styrs inte efteråt. Prediktivt sikte med personlig ledfaktor 0,6–1,0 och personligt felsikte, och 15 % av salvorna bedöms fel med flit (siktar utan ledning). Perceive-baserat: ingen läsning av dolt läge.
+- Bara under Strike, en salva per anfall, personlig nedkylning 6–10 s. Första projektilen ska lämna nosen minst ca 22 enheter från dig (rimlig reaktionstid), och salvan startas bara 22–52 enheter framför.
+- Rättvisa: minst 0,8 s mellan salvor globalt, högst 6 levande projektiler (påbörjade salvor reserverar sina). Salvan avbryts om Strike avbryts eller om du blir osynlig (Cloak/Perfect Cloak); återstående projektiler avfyras inte.
+- Egna gröna visuella effekter och två ljud (varning och skott). Inga nya draw calls eller ljuskällor.
+- Tester: `tests/unit/interceptorattack.test.ts` (nya) och omskrivna vapenberoende tester (`triangles.test.ts`, `ship.test.ts`) utan sänkta krav.
+- Obs: den här sektionen skrevs i efterhand (fas B pushades i `45c22ab` utan dokumentation); värdena är lästa ur koden.
+
+# Alien Hunter fas A: "Rovdjuret" (bana 1, typ `fat`), manuellt godkänd (utseende och flygning)
+
+Koden: `src/hunterai.ts` (hjärnan), `src/entities.ts` (grenen `isHun`, attackplatser `hunAtt`), `src/enemydebug.ts` (tillståndsnamn), `src/render.ts` (rotation och material). Gäller bara Hunter på bana 1. Det gamla vapnet (`fireEnemy`, droppskott rakt nedåt) är oförändrat tills fas B, men avfyras nu bara under Hunt. Enforcer, Interceptor, Gemini, bossar och andra banor är orörda.
+
+## Personlighet och intelligens
+- Karaktär: beräknande, tålmodig, hänsynslös förföljare som väntar på ditt misstag. Personlighet ur `e.phase`: tålamod 6–12 s, aggressivitet, försiktighet, precision (prediktionsfel 0,5–2 enheter), reaktionstid 0,25–0,6 s, bågbredd och -riktning, sida och höjdband.
+- Tillstånd: Stalk (förföljer och observerar, 22–34 enheter, 8–12 u/s) → Shadow (14–22 enheter bakom din uppfattade nos, normalt 4–7 enheter över, upp till 14 u/s, tillfälligt 18 för att komma ikapp) → Commit (0,6–0,9 s, 3–5 u/s, visar anfallet och planerar passagen) → Hunt (toppfart 17–21 u/s, acceleration 0,6 s, högst 1,4 s) → Recover (sårbar 1,4–2 s, utan väjning). Disengage (0,8–1,2 s) vid dåligt läge, Search vid Cloak.
+- Observation: ringbuffert (15 samplingar, ca 3 s) över din uppfattade fart (`perceive()`), med reaktionsfördröjd bild. Gynnsamt tillfälle: du stannar, upprepar dig, vänder nosen bort eller ligger nära tak/golv, plus otålighet. Anfall startas helst efter minst 1 s i Shadow, annars först när tålamodet är slut.
+- Beslut ca 5 Hz förskjutet per individ, styrning varje bildruta (dt-baserat), inga allokeringar efter att hjärnan skapats.
+- Läser aldrig tangenter, dolt läge eller interna nedkylningar. 15 % av anfallen bedöms fel (felbedömd flyktväg).
+
+## Säkerhetsmarginaler
+- Passagen planeras redan i Commit: minst 3,5 enheter i höjd, helst ovanför dig (det gamla vapnet kräver det), annars under; saknas utrymme avbryts anfallet (Disengage). Mål klampas till banans höjdgränser.
+- En enda förutsägande avböjningssignal (0,8 s framåt, räckvidd kontaktradie × 2 + 1,6), i ett planerat anfall åt planerad sida. Hunt avbryts om din rörelse avviker mer än 6 enheter från prognosen.
+- Högst två samtidiga Commit/Hunt, minst 2 s mellan starter. Ingen avsiktlig ramming; kontaktregler och träffytor oförändrade.
+- Nosen följer färdriktningen via hjärnans vändningsspärr: minst ca 1,2 s mellan vändningar och aldrig mitt i Hunt.
+- Cloak och Perfect Cloak: bara `perceive()`. Pågående Commit/Hunt → Disengage, annars Search; observationen börjar om när du syns igen.
+- Kristallvaktande Hunter (`e.guard`) behåller den gamla flockregeln och det gamla vapnet.
+
+## Korrigerad modellrotation och material (`src/render.ts`)
+- Grundorsaken till den lodräta, nedåtvända Hunter: `loadInstancedModel` tillämpar `rotateX → rotateY → rotateZ` i tur och ordning, men kommentaren vid `ALIEN_HUNTER_ROT` räknade med Euler-ordning. `[π/2, π/2, 0]` avbildade filens (x, y, z) på (y, −z, −x): den långa axeln blev lodrät och fronten (+z i filen, verifierat mot hörnfördelningen: smal spets vid z −0,48, bred front vid +0,4) pekade nedåt.
+- Rättning: `hunterFace` beräknas på geometrin som förut (den orangea kärnan ligger i samma region) och därefter läggs matrisen `HUNTER_FRAME` på: fronten längs +x, ryggen mot kameran. Den gamla `rotateY(-0.6)` är borttagen (den blev en konstant rollning).
+- Material (befintligt shadersystem, ingen ny ljuskälla, textur eller draw call): pansarmultiplikator (0,78; 1,2; 1,1), metalness 0,7, roughness 0,34, miljöreflektion 2,1, svag fresnel-kant och liten bas i emissive. Ett första försök med ljusare pansar blev urtvättat och plastigt och drogs tillbaka.
+- Ej provat: en liten lutning mot kameran (ryggen vetter redan mot kameran). Pitch begränsas fortfarande till ±0,6 rad i `writeTriangle`; en kraftigare dykning vid Hunt är inte verifierad i närbild.
+
+## Tester och mätning
+- `tests/unit/hunterai.test.ts`: personligheter, tillstånd, fart, passagemarginal, Recover-tid, kontrollerade nosvändningar, inga kontakter (11 Hunter, 60 s), högst två samtidiga och 2 s mellan starter, 21/60/120 fps, naturligt Hunt-anfall som avfyrar vapnet, Cloak.
+- Flocktesterna ("omringar dig", "glider ur skottlinjen") körs nu på bana 2 med `skold` (samma krav). Tre vapentester tvingar Hunt (`ship.test.ts`).
+- FPS: 11 Hunter, debug av, en körning: 26,0 fps, p95 50,7 ms (nivå med övriga 11-fiendemätningar; ingen mätning av den gamla Hunter att jämföra med).
+- Osäkert: Hunts toppfart mäts med marginal (≤ 23 u/s i testet) eftersom säkerhetsavböjningen kan ge överskott; känslan av Stalk/Shadow (risk för passivitet) är bedömd av användaren, inte mätt.
+
+# Kvarstående osäkerhet: två instabila boss-tester (orsak ej verifierad)
+
+- Vid en full testkörning före push (på `45939f1`) föll `tests/unit/boss1brain.integration.test.ts` ("bot spam: inga NaN eller hopp, bossen i bild…") och `tests/unit/boss1intercept.test.ts` ("gemensam spärr: minst MAN_LOCK s mellan avslutad manöver och nästa Ambush/Interception, ingen kedjning"). Båda passerade när de kördes ensamma och i en andra full körning (65 filer, 701 tester) utan ändringar emellan.
+- **Grundorsaken är inte utredd.** Belastning (tidsgränser) är en möjlig förklaring men är inte verifierad; det kan lika gärna vara ett slumpberoende i testuppställningen, som i de tidigare fallen (se avsnittet om slumpberoende tester). Ingen seedad bekräftelse är gjord och inget test är ändrat.
+- Att göra: kör båda med seedade frön och mät körtid under full svit, innan något ändras.
+
+# Framtida utvecklingspunkt: Alien Archives (inte påbörjad)
+
+- Ett arkiv i huvudmenyn med en post per fiende och boss: bild, bakgrundshistoria, klassificering, vapen, specialförmågor, styrkor, svagheter, hotnivå och taktiska tips.
+- Oupptäckta motståndare visas som CLASSIFIED tills spelaren mött dem.
+- Implementeras senare. Arkivet får inte belasta gameplay-prestandan: ingen inläsning eller rendering under pågående bana, bara i menyn (bilder och data laddas på begäran).
