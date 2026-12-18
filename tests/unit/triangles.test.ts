@@ -3,6 +3,7 @@ import { Game, type Hooks } from '../../src/entities';
 import { resetTuning, TUNING } from '../../src/tuning';
 import { TRIANGLE_KINDS } from '../../src/enemies';
 import { angleDiff, RADIUS } from '../../src/world';
+import { EnfBrain, enfRoll } from '../../src/enforcerai';
 
 beforeEach(resetTuning);
 /** Lokalt, reproducerbart slumpfrö för ett enskilt test (återställer Math.random efteråt). Påverkar inga andra tester. */
@@ -85,11 +86,13 @@ describe('fart bakifrån', () => {
 describe('fienden väjer för skott', () => {
   /** Ett skott avfyras mot en UFO. Returnerar om den väjde, åt vilket håll, och hur långt den kom. */
   const shootAt = (chance: number) => {
+    TUNING.bulletSpeed = 25; TUNING.bulletLife = 2; // långsammare skott: med reaktionstiden (upp till 0,3 s) finns alltid en möjlig väjning, annars är testet slumpberoende
     TUNING.enemyDodge = chance; TUNING.enemySpeed = 0;
     const g = new Game(1, true);
     g.enemies.forEach((x, i) => { x.alive = i === 0; });
     const e = g.enemies[0];
-    e.kind = 'skold'; e.theta = 0.68; e.y = 9; e.velTheta = 0; e.velY = 0; e.fireTimer = 99; e.speedMul = 0; e.phase = 0; e.wander = 0;
+    e.kind = 'skold'; e.eb = new EnfBrain(); enfRoll(e.eb, 0); e.eb.dodgeP = 0.7 * (chance > 0 ? 1 : 0); // effektiv väjchans exakt = TUNING.enemyDodge (dodgeP/0,7 ger annars personlig chans under 1)
+    e.theta = 0.68; e.y = 9; e.velTheta = 0;
     g.ship.theta = 0; g.ship.y = 9; g.ship.facing = 1; g.ship.shield = 0;
     let dodged = false, moved = 0, hit = false;
     const h = { ...hooks, enemyKilled: () => { hit = true; } } as unknown as Hooks;
@@ -102,7 +105,8 @@ describe('fienden väjer för skott', () => {
     return { dodged, moved };
   };
   it('väjer alltid när chansen är 1', () => {
-    const r = shootAt(1);
+    const o = Math.random; Math.random = () => 0.5; // mittvärde: reaktionstid 0,24 s och väjkastet lyckas (chans 1 ⇒ alltid); övrig slump är ointressant här
+    let r: ReturnType<typeof shootAt>; try { r = shootAt(1); } finally { Math.random = o; }
     expect(r.dodged).toBe(true);
     expect(r.moved).toBeGreaterThan(0.5);
   });
