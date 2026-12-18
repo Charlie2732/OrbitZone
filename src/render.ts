@@ -55,7 +55,7 @@ import { ENF_CHARGE } from './enforcerai';
 import { CRYO_TIME, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { VaporTrails } from './vapor';
-import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
+import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
 /** Osynlighetens förlopp (S = fläckarnas spridning, C = andel glas). Tider i sekunder. */
@@ -557,6 +557,8 @@ export class Renderer {
     this.applyPixelRatio(true);
   }
 
+  /** Syns en punkt på banan i bild (med en liten marginal från skärmkanten)? Används för Hunters synliga förvarning. */
+  isVisibleTheta(theta: number, frac = 0.92): boolean { return Math.abs(angleDiff(theta, this.camTheta)) < this.viewHalfArc * frac; }
   /** Halva synliga bågen runt kamerans mitt, i radianer (kameran står ett cylinderradie ut). */
   get viewHalfArc(): number {
     // vinkeln θ där en punkt på banan hamnar vid skärmkanten: R·sinθ / (D − R·cosθ) = h
@@ -1783,7 +1785,7 @@ export class Renderer {
     }
     else this.setGlow(0);
     this.vapor?.frame(this.time, this.camera.position, TUNING.vaporWidth * this.shipDef.length * modelUnit() * TUNING.shipScale); // banden byggs och tonar ut varje bildruta
-    this.enfFxN = 0; this.intFxN = 0; this.gemFxN = 0;
+    this.enfFxN = 0; this.intFxN = 0; this.gemFxN = 0; this.hunFxN = 0;
     let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ne = 0, ni = 0, ng = 0, nh = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
@@ -1800,7 +1802,9 @@ export class Renderer {
         { const ib = en.ib; if (ib && (ib.bState === 1 || ib.flashT > 0) && this.intFxN < this.intFx.length) { const fx = this.intFx[this.intFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.dir; fx.warn = ib.bState === 1 ? Math.max(0, Math.min(1, 1 - ib.bT / 0.5)) : -1; fx.flash = ib.flashT > 0 ? ib.flashT / 0.1 : 0; } }
         continue; } // bana 1: Interceptor; laddas den inte ritas triangeln (aldrig osynlig men träffbar)
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
-      if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); nh++; continue; } // bana 1: Hunter; annars det gamla fatet
+      if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); nh++;
+        { const hb = en.hb; if (hb && (hb.lState === 1 || hb.flashT > 0) && this.hunFxN < this.hunFx.length) { const fx = this.hunFx[this.hunFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = hb.lState === 1 ? Math.max(0, Math.min(1, 1 - hb.lT / hb.lWarn)) : -1; fx.flash = hb.flashT > 0 ? hb.flashT / 0.1 : 0; fx.side = hb.lSide; } } // Predator Lance: uppladdning och mynningsflamma vid klornas spetsar (ritas som puffar i writeShots)
+        continue; } // bana 1: Hunter; annars det gamla fatet
       if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); ng++; { const gb = en.gb; if (gb && gb.cState === 1 && this.gemFxN < this.gemFx.length) { const fx = this.gemFx[this.gemFxN++]; fx.theta = en.theta; fx.y = en.y; fx.prog = Math.max(0, Math.min(1, 1 - gb.cT / gb.cWarn)); } } continue; } // bana 1: Gemini; annars det lila tefatet
       if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); ne++;
         const eb = en.eb; if (eb && (eb.state === ENF_CHARGE || eb.flashT > 0) && this.enfFxN < this.enfFx.length) { const fx = this.enfFx[this.enfFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = eb.state === ENF_CHARGE ? Math.max(0, Math.min(1, 1 - eb.chargeT / 0.8)) : -1; fx.flash = eb.flashT > 0 ? eb.flashT / 0.16 : 0; fx.side = eb.state === ENF_CHARGE ? 0 : eb.flashSide; } // laddning och mynningsblixt vid de två vapenpiporna (ritas som puffar i writeShots)
@@ -2125,6 +2129,8 @@ export class Renderer {
   private enfFxN = 0;
   private intFx = Array.from({ length: 6 }, () => ({ theta: 0, y: 0, dir: 1, warn: 0, flash: 0 }));
   private intFxN = 0;
+  private hunFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, dir: 1, charge: 0, flash: 0, side: 0 }));
+  private hunFxN = 0;
   private gemFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, prog: 0 }));
   private gemFxN = 0;
   private cryoShip = { on: false, theta: 0, y: 0, age: 0, left: 0 };
@@ -2146,6 +2152,23 @@ export class Renderer {
           n = this.puff(n, m, col, e, x, my, z, (0.4 + 1.9 * f) * MS, 1.2 * f + 0.4, 0.1, 0.05);
           n = this.puff(n, m, col, e, x, my, z, (0.2 + 0.8 * f) * MS, 3, 2.2 * f, 1.6 * f);
           const th2 = mth + (fx.dir * 0.9 * f) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th2), my, RADIUS * Math.cos(th2), 0.5 * f * MS, 2.4 * f, 0.35 * f, 0.15 * f);
+        }
+      }
+    }
+    for (let q = 0; q < this.hunFxN; q++) { // Hunters Predator Lance: bärnstensorange uppladdning vid de två pipspetsarna (växande glöd, het gulvit kärna, gnistor) och en kort, intensiv mynningsflamma
+      const fx = this.hunFx[q], HU = hunterUnit();
+      if (n + 8 > MAX_PARTICLES) break;
+      for (const sd of [1, -1]) {
+        const mth = fx.theta + (fx.dir * HUN_MUZZLE_FWD * HU) / RADIUS, my = fx.y + sd * HUN_MUZZLE_UP * HU, x = RADIUS * Math.sin(mth), z = RADIUS * Math.cos(mth);
+        if (fx.charge >= 0) {
+          const c = fx.charge, fl = 1 + 0.3 * Math.sin(this.time * 58 + sd * 2.3 + q);
+          n = this.puff(n, m, col, e, x, my, z, (0.14 + 0.5 * c * c) * fl * MS, 1.1 + 1.5 * c, 0.4 + 0.5 * c, 0.03);
+          if (c > 0.3) n = this.puff(n, m, col, e, x, my, z, (0.07 + 0.22 * c) * MS, 2.6, 1.9 + c, 0.6 + c);
+        } else if (fx.side === sd) {
+          const f = fx.flash;
+          n = this.puff(n, m, col, e, x, my, z, (0.3 + 1.2 * f) * MS, 1.8 * f + 0.4, 0.8 * f + 0.1, 0.03);
+          n = this.puff(n, m, col, e, x, my, z, (0.14 + 0.5 * f) * MS, 3, 2.6 * f, 1.0 * f);
+          const th2 = mth + (fx.dir * 0.8 * f) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th2), my, RADIUS * Math.cos(th2), 0.3 * f * MS, 2.6 * f, 1.3 * f, 0.1 * f);
         }
       }
     }
@@ -2235,6 +2258,20 @@ export class Renderer {
         tail(0, 0.32, 1.7, 2.8, 3.2);
         const nx = -b.velY / speed, ny = vt / speed;
         for (let k = 0; k < 4; k++) { const a = this.time * 5.5 + k * (Math.PI / 2), off = 0.42 + 0.1 * Math.sin(a * 2), th = b.theta + (nx * Math.cos(a) * off) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), b.y + (ny * Math.cos(a) + Math.sin(a)) * off * 0.7, RADIUS * Math.cos(th), 0.09 * MS, 1.3, 2.5, 3); }
+      } else if (b.kind === 'lans') { // Hunters Predator Lance: långsmal, spetsig lans: het vitgul kärna, bärnstensorange sken, kort avsmalnande svans och diskreta små elektriska gnistor
+        // sammanhängande spjut: täta, överlappande puffar (avståndet mindre än puffens storlek), smal och avsmalnande bakåt, ingen stor rund boll
+        const length = Math.min(1.7, b.age * speed + 0.3);
+        for (let i = 9; i >= 1; i--) { const f = i / 10, k = 1 - f; tail(f * length, 0.19 + 0.12 * k, 1.5 * k + 0.12, 0.62 * k + 0.05, 0.03 * k); } // bärnstensorange, avtar mot svansens spets
+        tail(-0.34, 0.13, 3, 2.2, 0.8); // vass spets framåt
+        tail(0, 0.24, 3, 2.7, 1.3); // het gulvit kärna
+        const nx = -b.velY / speed, ny = vt / speed;
+        for (let i = 0; i < 1; i++) {
+          const ph = this.time * 47 + i * 2.9 + b.age * 11;
+          if (Math.sin(ph * 1.6) > 0.2) continue; // blixtrar till och från
+          const off = Math.sin(ph) * 0.3, back = 0.15 + 0.5 * ((i * 0.41 + this.time * 3.7) % 1);
+          const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
+          n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.1 * MS, 3, 2.1, 0.7);
+        }
       } else if (b.kind === 'plasmasalva') { // Interceptors Rapid Plasma Burst: smal vitgrön kärna, elektriskt grönt sken och en kort, avsmalnande svans (inga bågar; skiljer sig från Enforcers röda bult)
         const length = Math.min(1.2, b.age * speed + 0.2);
         for (let i = 4; i >= 1; i--) { const f = i / 5, k = 1 - f; tail(f * length, 0.1 + 0.34 * k, 0.04 * k, 1.5 * k + 0.1, 0.3 * k); }

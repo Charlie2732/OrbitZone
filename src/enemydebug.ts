@@ -29,7 +29,7 @@ export function makeEnemyDebug(project: (theta: number, y: number, out: { x: num
         el.style.cssText = 'position:absolute;font:11px/1.2 monospace;color:#ffe9a8;background:rgba(0,0,0,0.55);padding:1px 4px;border-radius:2px;white-space:nowrap;transform:translate(-50%,-170%)';
         root.appendChild(el); labels.push(el); last.push('');
       }
-      const st = e.kind === 'skold' && e.eb ? ENF_NAMES[e.eb.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'spets' && e.ib ? INT_NAMES[e.ib.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'fat' && e.hb ? HUN_NAMES[e.hb.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'tvilling' && e.gb ? GEM_NAMES[e.gb.state] + (e.gb.cState === 1 ? ' +cryo' : '') + (e.dodgeTime > 0 ? ' +dodge' : '') : (e.dodgeTime > 0 ? 'dodge' : 'standard AI');
+      const st = e.kind === 'skold' && e.eb ? ENF_NAMES[e.eb.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'spets' && e.ib ? INT_NAMES[e.ib.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'fat' && e.hb ? HUN_NAMES[e.hb.state] + (e.hb.lState === 1 ? ' +lans' : '') + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'tvilling' && e.gb ? GEM_NAMES[e.gb.state] + (e.gb.cState === 1 ? ' +cryo' : '') + (e.dodgeTime > 0 ? ' +dodge' : '') : (e.dodgeTime > 0 ? 'dodge' : 'standard AI');
       const txt = (KIND_NAME[e.kind] ?? e.kind) + ': ' + st;
       if (last[n] !== txt) { el.textContent = txt; last[n] = txt; }
       el.style.left = p.x.toFixed(0) + 'px'; el.style.top = p.y.toFixed(0) + 'px'; el.style.display = 'block';

@@ -265,3 +265,33 @@ export function playExplosion(big = false): void {
   o.connect(og).connect(master);
   o.start(t); o.stop(t + len);
 }
+
+/** Hunters Predator Lance, laddning: en spänd, stigande vinande ton med darrande knaster (0,8 s). Annorlunda än Enforcers såg med sub och Geminis kristallklang. */
+export function playHunterCharge(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime, len = 0.8;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.075, t + len * 0.92); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.05);
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 7; f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(3600, t + len);
+  f.connect(g).connect(master);
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(230, t); o.frequency.exponentialRampToValueAtTime(1500, t + len);
+  const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 17; lg.gain.value = 40; lfo.connect(lg).connect(o.frequency); // darrning
+  o.connect(f); o.start(t); o.stop(t + len + 0.06); lfo.start(t); lfo.stop(t + len + 0.06);
+  for (let i = 0; i < 6; i++) { // oregelbundna elektriska knaster som tätnar
+    const tt = t + 0.12 + i * 0.1 - i * i * 0.006, c = ctx.createOscillator(), cg = ctx.createGain();
+    c.type = 'square'; c.frequency.setValueAtTime(2600 + ((i * 937) % 1900), tt); cg.gain.setValueAtTime(0.022, tt); cg.gain.exponentialRampToValueAtTime(0.0005, tt + 0.022);
+    c.connect(cg).connect(master); c.start(tt); c.stop(tt + 0.03);
+  }
+}
+
+/** Hunters Predator Lance, avfyring: ett skarpt, torrt knäpp med ett kort fallande piskslag (inget dovt dunk som Enforcers, inget isigt som Geminis). */
+export function playHunterFire(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const mk = (type: OscillatorType, f0: number, f1: number, len: number, vol: number): void => {
+    const o = ctx!.createOscillator(), g = ctx!.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
+  };
+  mk('square', 3400, 420, 0.07, 0.05); mk('sawtooth', 1500, 160, 0.2, 0.05); mk('sine', 2300, 700, 0.3, 0.04);
+}

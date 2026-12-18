@@ -10,6 +10,8 @@
 
 export const HUN_STALK = 0, HUN_SHADOW = 1, HUN_COMMIT = 2, HUN_HUNT = 3, HUN_DISENGAGE = 4, HUN_RECOVER = 5, HUN_SEARCH = 6;
 export const HUN_NAMES = ['Stalk', 'Shadow', 'Commit', 'Hunt', 'Disengage', 'Recover', 'Search'];
+/** Predator Lance: minsta avfyrningsavstånd (från mynningen) och högsta avstånd där förvarningen ännu syns i bild (halva skärmbredden är ca 28 enheter). */
+export const HUN_LANCE_MIN = 22, HUN_LANCE_MAX = 24;
 export const HUN_THINK = 0.2, HUN_WIN = 15, HUN_MIN_PASS = 3.5, HUN_TURN_GAP = 1.2;
 
 function hash(n: number, k: number): number { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }
@@ -27,6 +29,10 @@ export class HunBrain {
   vx = new Float32Array(HUN_WIN); vy = new Float32Array(HUN_WIN); n = 0; head = 0; mx = 0; my = 0; vol = 0; flips = 0; sx = 0; sy = 0; facing: 1 | -1 = 1;
   /** Hunt: låst riktning och mål (relativt skeppet vid start), förflyttat avstånd, passage och tid. */
   hdx = 1; hdy = 0; lockX = 0; lockY = 0; dispX = 0; dispY = 0; elapsed = 0; passSide: 1 | -1 = 1; passMargin = 4; err = false; errX = 0; errY = 0;
+  /** Taktiskt anfallsläge (designmål ca 60 % bakifrån, 25 % mötande framifrån, 15 % sneda ovan/under): väljs per cykel ur personlighet och observerad rörelse. obl = +1 ovanifrån, −1 underifrån. */
+  mode = 0; obl: 1 | -1 = 1; lastMode = -1; sameMode = 0;
+  /** Predator Lance: 0 = vilar, 1 = laddar (förvarning). Siktet låses lLock s före avfyring (lTt/lTy = låst mål). */
+  lState = 0; lT = 0; lWarn = 0.8; lReady = 4; lCool = 10; lSpeed = 30; lLead = 0.8; lLocked = false; lTt = 0; lTy = 0; lSide: 1 | -1 = 1; flashT = 0; lErr = false;
   /** Utdata varje bildruta och nosens riktning (med spärr). */
   wantVx = 0; wantVy = 0; gain = 2.5; dir: 1 | -1 = 1; dirT = 0;
 }
@@ -49,8 +55,20 @@ export function hunRoll(b: HunBrain, seed: number): void {
   b.recT = 1.4 + 0.6 * hash(seed, 32);             // Recover 1,4–2 s
   b.dodgeP = 0.3 + 0.3 * hash(seed, 33); b.predErr = 0.5 + 1.5 * (1 - b.prec); // prediktionsfel 0,5–2
   b.side = hash(seed, 34) < 0.5 ? -1 : 1; b.yBand = 3 + 3 * hash(seed, 35);
+  b.lWarn = 0.7 + 0.2 * hash(seed, 36); b.lCool = 5 + 3 * hash(seed, 37); b.lSpeed = 28 + 4 * hash(seed, 38); b.lLead = 0.6 + 0.4 * b.prec; // förvarning 0,7–0,9 s, nedkylning 5–8 s, fart 28–32 u/s
+  b.lState = 0; b.lT = 0; b.lReady = 2 + 4 * hash(seed, 39); b.lLocked = false; b.flashT = 0; b.lSide = hash(seed, 40) < 0.5 ? -1 : 1; b.lErr = false;
+  hunPickMode(b);
   b.n = 0; b.head = 0; b.mx = 0; b.my = 0; b.vol = 0; b.flips = 0; b.sx = 0; b.sy = 0; b.err = false; b.dir = 1; b.dirT = 0;
   b.stateT = b.stalkT; b.wantVx = 0; b.wantVy = 0; b.gain = 2.5;
+}
+
+/** Väljer anfallsläge: bakifrån (0) föredras, framifrån (1) och snett (2) varierar med personlighet och din observerade rörelse; samma läge högst två gånger i rad. */
+export function hunPickMode(b: HunBrain): void {
+  const still = Math.hypot(b.mx, b.my) < 2.5, fast = Math.abs(b.mx) > 8;
+  let w0 = 0.6 + 0.1 * b.caution - 0.1 * b.aggr, w1 = 0.25 + 0.1 * b.aggr + (fast ? 0.05 : 0), w2 = 0.15 + 0.05 * (1 - b.caution) + (still ? 0.05 : 0);
+  if (b.sameMode >= 2) { if (b.lastMode === 0) w0 = 0; else if (b.lastMode === 1) w1 = 0; else w2 = 0; }
+  let r = rand(b) * (w0 + w1 + w2); const m = r < w0 ? 0 : (r -= w0) < w1 ? 1 : 2;
+  b.sameMode = m === b.lastMode ? b.sameMode + 1 : 1; b.lastMode = b.mode = m;
 }
 
 function rand(b: HunBrain): number { b.rnd = (b.rnd * 1664525 + 1013904223) >>> 0; return b.rnd / 4294967296; }
@@ -77,7 +95,7 @@ export function hunThink(b: HunBrain, shipVx: number, shipVy: number, facing: 1 
     else if (b.state !== HUN_DISENGAGE && b.state !== HUN_RECOVER) { b.state = HUN_SEARCH; b.stateT = 0; }
     return;
   }
-  if (b.state === HUN_SEARCH) { b.state = HUN_STALK; b.stateT = b.stalkT; b.n = 0; b.head = 0; b.wait = 0; b.side = rand(b) < 0.5 ? -1 : 1; } // börjar om med observationen
+  if (b.state === HUN_SEARCH) { hunPickMode(b); b.state = HUN_STALK; b.stateT = b.stalkT; b.n = 0; b.head = 0; b.wait = 0; b.side = rand(b) < 0.5 ? -1 : 1; } // börjar om med observationen
 }
 
 /** Planerar anfallet: förutsagd plats (med personligt fel och 15 % felbedömd flyktväg), passage helst ovanför dig (vapnet) med minst HUN_MIN_PASS, annars under. false = inget utrymme. */
@@ -101,7 +119,7 @@ function planHunt(b: HunBrain, px: number, py: number, shipY: number, contact: n
  */
 export function hunSteer(
   b: HunBrain, dt: number, time: number, rx: number, ry: number, shipVx: number, shipVy: number, ex: number, eVy: number,
-  shipY: number, eY: number, contact: number, slotOk: boolean, ymin: number, ymax: number,
+  shipY: number, eY: number, contact: number, slotOk: boolean, ymin: number, ymax: number, lanceMin = 0, lanceVis = true,
 ): void {
   const px = -rx, py = -ry, dist = Math.hypot(px, py);
   b.stateT -= dt; b.dirT -= dt;
@@ -109,19 +127,25 @@ export function hunSteer(
   let tx = 0, ty = 0, sp = b.stalkSpeed, ff = 0.85, arcK = 0.6, abs = false, direct = false;
   const behind = px * b.facing < 0; // Hunter ligger bakom din uppfattade nos
   const nearLimit = shipY < ymin + 3 || shipY > ymax - 3;
-  const opp = (b.state === HUN_STALK || b.state === HUN_SHADOW) && slotOk && dist > 14 && dist < 45;
+  // Predator Lance (lanceMin > 0): anfallet startar bara från en position där lansen får avfyras (avstånd och framåtriktad vinkel ±35°), annars först när tålamodet är långt över (anfall utan skott)
+  const lanceOk = lanceMin === 0 || b.wait > b.patience * 1.6 || (lanceVis && dist >= lanceMin && dist <= lanceMin + 3.5 && Math.abs(py) <= 0.7 * Math.abs(px));
+  const opp = (b.state === HUN_STALK || b.state === HUN_SHADOW) && slotOk && dist > 14 && dist < 45 && lanceOk;
   switch (b.state) {
     case HUN_STALK: {
       b.wait += dt;
       tx = b.side * b.stalkD * (1 + 0.1 * Math.sin(time * 0.3 + b.seed * 3)); ty = b.yBand + 2 * Math.sin(time * 0.5 + b.seed * 2); sp = b.stalkSpeed; ff = 0.9;
-      if (b.stateT <= 0) { b.state = HUN_SHADOW; b.stateT = b.shadowT; }
+      if (b.stateT <= 0 || (lanceMin > 0 && b.wait > 1.5)) { b.state = HUN_SHADOW; b.stateT = b.shadowT; const up = ymax - 0.8 - shipY, dn = shipY - ymin - 0.8; b.obl = up >= 6 && dn >= 6 ? (rand(b) < 0.5 ? 1 : -1) : up >= dn ? 1 : -1; } // med en redo lans söker den aktivt en skottposition (Shadow) i stället för att vänta ut hela Stalk
       break;
     }
     case HUN_SHADOW: {
       b.wait += dt;
-      tx = -b.facing * b.behindD; ty = b.aboveY; const far = Math.hypot(tx - px, ty - py);
+      { const d = lanceMin > 0 ? Math.max(b.behindD, lanceMin + 0.2 + 1.3 * (b.behindD - 14) / 8) : b.behindD;
+        if (b.mode === 1) { tx = b.facing * d; ty = b.aboveY * 0.7; } // mötande: framför din nos (den vänder mjukt och möter dig)
+        else if (b.mode === 2) { ty = clamp(b.obl * d * 0.55, ymin + 0.8 - shipY, ymax - 0.8 - shipY); tx = b.side * Math.sqrt(Math.max(d * d - ty * ty, 0)); } // snett: ovanifrån eller underifrån, från sidan
+        else { tx = -b.facing * d; ty = b.aboveY; } } // bakifrån
+      const far = Math.hypot(tx - px, ty - py); // med en redo lans: något längre bak (siktavstånd)
       sp = b.shadowSpeed + (b.catchSpeed - b.shadowSpeed) * smooth(18, 40, far); ff = 0.9; arcK = 0.5;
-      if (b.stateT <= 0) { b.state = HUN_STALK; b.stateT = b.stalkT; b.side = rand(b) < 0.5 ? -1 : 1; b.yBand = 3 + 3 * rand(b); }
+      if (b.stateT <= 0) { hunPickMode(b); b.state = HUN_STALK; b.stateT = b.stalkT; b.side = rand(b) < 0.5 ? -1 : 1; b.yBand = 3 + 3 * rand(b); }
       break;
     }
     case HUN_COMMIT: {
@@ -147,7 +171,7 @@ export function hunSteer(
     }
     case HUN_RECOVER: {
       tx = b.side * b.stalkD; ty = b.yBand; sp = b.stalkSpeed * 0.5; ff = 0.2; arcK = 0.5;
-      if (b.stateT <= 0) { b.state = HUN_STALK; b.stateT = b.stalkT; b.wait = 0; b.side = rand(b) < 0.5 ? -1 : 1; }
+      if (b.stateT <= 0) { hunPickMode(b); b.state = HUN_STALK; b.stateT = b.stalkT; b.wait = 0; b.side = rand(b) < 0.5 ? -1 : 1; }
       break;
     }
     default: { // Search: långsamma slingor kring senast uppfattade läge
@@ -157,7 +181,7 @@ export function hunSteer(
   // Gynnsamt tillfälle: du stannar, upprepar dig, vänder nosen bort, eller ligger nära golv/tak; plus otålighet. Anfallet kräver att nosen redan pekar åt anfallsriktningen eller att vändningen är tillåten.
   if (opp && b.wait > 2 && ((st0 === HUN_SHADOW && shadowFor > 1) || b.wait > b.patience)) { // anfaller helst efter att ha tagit sig bakom dig (Shadow), annars först när tålamodet tar slut
     const idle = Math.hypot(b.mx, b.my) < 2.5 ? 1 : 0, pattern = b.flips >= 2 && b.vol < 6 ? 1 : 0;
-    const score = 1.2 * idle + 0.8 * (behind ? 1 : 0) + 0.6 * pattern + 0.6 * (nearLimit ? 1 : 0) + 0.9 * clamp(b.wait / b.patience, 0, 1.3) + 0.4 * b.aggr - 0.5 * b.caution;
+    const score = 1.2 * idle + 0.8 * ((b.mode === 0 ? behind : b.mode === 1 ? !behind : Math.abs(py) > 5) ? 1 : 0) + 0.6 * pattern + 0.6 * (nearLimit ? 1 : 0) + 0.9 * clamp(b.wait / b.patience, 0, 1.3) + 0.4 * b.aggr - 0.5 * b.caution + (lanceMin > 0 ? 0.55 : 0); // en gynnsam skottposition (synlig, rätt avstånd och vinkel) väger tungt
     if (score > 1.35 && b.n >= 6) {
       const dirWant: 1 | -1 = px > 0 ? -1 : 1; // anfallet går mot dig
       if (b.dirT <= 0 || dirWant === b.dir) {
@@ -174,7 +198,8 @@ export function hunSteer(
     const ang = b.arcSide * b.arc * arcK * smooth(2, 22, d), ca = Math.cos(ang), sa = Math.sin(ang);
     const dx = exx / d, dy = eyy / d, vdx = ca * dx - sa * dy, vdy = sa * dx + ca * dy, speed = direct ? sp : Math.min(sp, 1.6 * d + 1.5);
     vx = (abs ? 0 : shipVx * ff) + (direct ? 0 : vdx * speed); vy = (abs ? 0 : shipVy * ff) + (direct ? 0 : vdy * speed);
-    if (b.state === HUN_COMMIT) { vx = b.hdx * b.commitSpeed; vy = b.hdy * b.commitSpeed * 0.6; }
+    if (b.state === HUN_COMMIT) { const cs = b.lState === 1 ? 0.1 : 1; // under lansens laddning kryper den bara ca 0,3–0,5 u/s: avståndet ska hålla till avfyringen
+      vx = b.hdx * b.commitSpeed * cs; vy = b.hdy * b.commitSpeed * 0.6 * cs; }
   }
   // Säkerhetsavstånd: förutsäger närmaste passage (0,8 s) och böjer av mjukt; i ett planerat anfall går avböjningen åt planerad sida (en enda styrsignal).
   {

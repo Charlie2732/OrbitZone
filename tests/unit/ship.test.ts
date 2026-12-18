@@ -156,10 +156,13 @@ describe('skeppet rullar när man flyger upp och ner', () => {
 });
 
 describe('fiendeskott (spec 002)', () => {
-  /** Hunter på bana 1 skjuter sitt gamla vapen bara under Hunt: anfallet tvingas och fienden hålls på plats (som för Interceptor), så att testet gäller vapnets regler. */
-  const runHunt = (g: Game, h: Hooks, secs: number, dx: number, dy: number, stopOnShot = false) => {
+  /** Hunter på bana 1 skjuter bara Predator Lance via hjärnan (laddning i Commit, avfyring efter förvarningen). Fienden hålls på plats bakom spelaren (enemySpeed = 0) och anfallet tvingas fram: Shadow med fullt tålamod, så att hjärnan väljer Commit. */
+  const forceLance = (g: Game, h: Hooks, secs: number, stopOnShot = true) => {
     const e = g.enemies[0];
-    for (let i = 0; i < secs * 120 && !(stopOnShot && (h as unknown as { enemyShots: number }).enemyShots > 0); i++) { e.theta = dx / RADIUS; e.y = g.ship.y + dy; e.velTheta = 0; e.velY = 0; if (e.hb) { e.hb.state = 3; e.hb.stateT = 5; e.hb.elapsed = 0; e.hb.dispX = 0; e.hb.dispY = 0; } g.update(1 / 120, none, h); }
+    for (let i = 0; i < secs * 120 && !(stopOnShot && (h as unknown as { enemyShots: number }).enemyShots > 0); i++) {
+      const hb = e.hb; if (hb && hb.state !== 2 && hb.state !== 3 && hb.lState === 0) { hb.state = 1; hb.stateT = hb.shadowT - 2; hb.wait = 20; hb.n = 15; hb.lReady = 0; }
+      g.update(1 / 120, none, h);
+    }
   };
   const place = (g: Game, kind: 'skold' | 'spets' | 'tvilling' | 'fat', dx: number, dy: number) => {
     TUNING.enemySpeed = 0; // fienden står kvar där vi la den
@@ -176,7 +179,7 @@ describe('fiendeskott (spec 002)', () => {
     const counts = { skold: 3, spets: 1, tvilling: 1, fat: 1 }; // spets är en triangel: ett riktat skott rakt fram
     for (const kind of ['skold', 'spets', 'tvilling', 'fat'] as const) {
       const g = new Game(1, true), h = hooks();
-      place(g, kind, kind === 'fat' ? 2 : kind === 'tvilling' ? 25 : 10, kind === 'fat' ? 4 : 0);
+      place(g, kind, kind === 'fat' ? -26 : kind === 'tvilling' ? 25 : 10, kind === 'fat' ? 4 : 0);
       if (kind === 'tvilling') { // Gemini på bana 1 skjuter bara Cryo Pulse (från Hold, efter en förvarning); hållet tvingas och personligheten är fast
         const e = g.enemies[0]; TUNING.enemyDodge = 0; e.phase = 2.3; g.update(1 / 120, none, h);
         for (let i = 0; i < 6 * 120 && h.enemyShots === 0; i++) { const b = e.gb!; if (b.cState === 0) { b.state = 2; b.stateT = 0; b.cReady = 0; } g.update(1 / 120, none, h); }
@@ -185,9 +188,10 @@ describe('fiendeskott (spec 002)', () => {
         const e = g.enemies[0]; TUNING.enemyDodge = 0; e.phase = 2.3; g.update(1 / 120, none, h); e.theta = 37 / RADIUS; e.dir = -1;
         for (let i = 0; i < 4 * 120 && h.enemyShots === 0; i++) { e.ib!.state = 2; e.ib!.stateT = 5; e.ib!.sx = -1; g.update(1 / 120, none, h); }
       } else if (kind === 'skold') { for (let i = 0; i < 40 * 120 && h.enemyShots === 0; i++) g.update(1 / 120, none, h); } // Enforcer (bana 1) laddar sin Heavy Plasma Bolt först (0,7–0,9 s) och skjuter när hjärnan är i anfallsläge
-      else { if (kind === 'fat') { TUNING.enemyDodge = 0; g.enemies[0].phase = 2.3; g.update(1 / 120, none, h); runHunt(g, h, 4, 2, 4, true); } else run(g, h, 0.05); }
+      else { TUNING.enemyDodge = 0; g.enemies[0].phase = 2.3; g.update(1 / 120, none, h); forceLance(g, h, 8); expect(g.enemyBullets.some((x) => x.alive && x.kind === 'lans'), 'Predator Lance').toBe(true); } // Hunter (bana 1): bara Predator Lance
       expect(h.enemyShots, kind).toBeGreaterThan(0);
       expect(g.enemyBullets.filter((b) => b.alive).length, kind).toBeGreaterThanOrEqual(counts[kind] === 3 ? 1 : counts[kind]);
+      if (kind === 'fat') expect(g.enemyBullets.some((b) => b.alive && b.kind === 'drop'), 'inget gammalt droppskott').toBe(false);
     }
   });
   it('skjuter inte när spelaren är utom räckhåll', () => {
@@ -196,12 +200,11 @@ describe('fiendeskott (spec 002)', () => {
     run(g, h, 2);
     expect(h.enemyShots).toBe(0);
   });
-  it('fatet släpper bara skott när spelaren är under', () => {
+  it('Hunter på bana 1 släpper aldrig det gamla droppskottet (en kristallvaktande Hunter behåller det: ej automatiskt testat, spelet nollställer en påhittad vakt)', () => {
     const g = new Game(1, true), h = hooks();
-    place(g, 'fat', 2, -4); // fatet är under spelaren
-    g.enemies[0].phase = 2.3; g.update(1 / 120, none, h);
-    runHunt(g, h, 1, 2, -4); // även mitt i ett anfall (Hunt) släpper det inget när spelaren är över det
-    expect(h.enemyShots).toBe(0);
+    place(g, 'fat', -26, 4); g.enemies[0].phase = 2.3; TUNING.enemyDodge = 0; g.update(1 / 120, none, h);
+    forceLance(g, h, 6, false);
+    expect(g.enemyBullets.some((b) => b.kind === 'drop' && b.alive)).toBe(false);
   });
   it('ett skott som träffar förstör skeppet, men inte en oförstörbar spelare', () => {
     for (const invincible of [false, true]) {
@@ -237,11 +240,11 @@ describe('fiendeskott (spec 002)', () => {
   });
   it('takten följer reglaget', () => {
     TUNING.enemyFireInterval = 0.4;
-    const fast = new Game(1, true), hf = hooks();
-    place(fast, 'fat', 2, 4); fast.enemies[0].phase = 2.3; fast.update(1 / 120, none, hf); runHunt(fast, hf, 4, 2, 4);
+    const fast = new Game(1, true), hf = hooks(); fast.startLevel(2);
+    place(fast, 'skold', 10, 0); run(fast, hf, 4); // bana 2: sköldskytten använder det gamla vapnet och reglaget
     TUNING.enemyFireInterval = 8;
-    const slow = new Game(1, true), hs = hooks();
-    place(slow, 'fat', 2, 4); slow.enemies[0].phase = 2.3; slow.update(1 / 120, none, hs); runHunt(slow, hs, 4, 2, 4);
+    const slow = new Game(1, true), hs = hooks(); slow.startLevel(2);
+    place(slow, 'skold', 10, 0); run(slow, hs, 4);
     expect(hf.enemyShots).toBeGreaterThan(hs.enemyShots + 3);
   });
 });

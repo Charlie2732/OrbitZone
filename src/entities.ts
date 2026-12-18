@@ -11,9 +11,9 @@ import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
-import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
+import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, type EnemyKind, type BulletKind } from './enemies';
 import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE } from './enforcerai';
-import { HunBrain, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT } from './hunterai';
+import { HUN_LANCE_MIN, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT } from './hunterai';
 import { GemBrain, gemRoll, gemThink, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE } from './geminiai';
 
 /** Cryo Pulse (Geminis vapen): ingen skada. Farten på dina rörelsemål sänks 45 % i 1,5 s (mjuk in- och utgång), därefter 5 s immunitet. Ingen stapling eller förlängning. */
@@ -278,6 +278,7 @@ export interface Hooks {
   enemyShot(kind: BulletKind): void;
   /** Enforcer laddar sin Heavy Plasma Bolt (laddljud). */
   enforcerCharge?(): void;
+  hunterCharge?(): void; // Hunters förvarning före Predator Lance
   geminiCharge?(): void; // Geminis förvarning före Cryo Pulse
   cryoHit?(ship: Ship): void; cryoResist?(): void; // Cryo Pulse träffade dig / träffade under immunitet
   interceptorWarn?(): void; // Interceptors förvarning före Rapid Plasma Burst
@@ -574,7 +575,7 @@ export class Game {
   /** Heavy Plasma Bolt: hur många Enforcers som laddar just nu / lever (föregående bildruta), samt senaste avfyrningen. */
   enfAtt = 0; enfAttNext = 0; enfAlive = 0; enfAliveNext = 0; private enfLastRelease = -9;
   /** Interceptor: antal anfall (Setup eller Strike) förra bildrutan, och när det senaste anfallet började (max 2, minst 1,2 s emellan). */
-  hunAtt = 0; hunAttNext = 0; private hunLastStart = -9; cryoChg = 0; cryoChgNext = 0; cryoLive = 0; private cryoLastFire = -9; gemAtt = 0; gemAttNext = 0; private gemLastStart = -9; intAtt = 0; intAttNext = 0; private intLastStart = -9; private intBurstLast = -9;
+  hunAtt = 0; hunAttNext = 0; private hunLastStart = -9; /** Sätts av renderaren: syns en punkt på banan i bild (för Hunters synliga förvarning)? Null i tester och utan renderare. */ onScreen: ((theta: number) => boolean) | null = null; hunChg = 0; hunChgNext = 0; hunLive = 0; private hunLastFire = -9; cryoChg = 0; cryoChgNext = 0; cryoLive = 0; private cryoLastFire = -9; gemAtt = 0; gemAttNext = 0; private gemLastStart = -9; intAtt = 0; intAttNext = 0; private intLastStart = -9; private intBurstLast = -9;
   private aiSeen = { theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 as 1 | -1 };
   private aiCloaked = false; private aiCloakT = 0; private aiReveal = Infinity; private aiHad = false;
   private aiOut: Perceived = { alive: true, theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 };
@@ -1303,6 +1304,7 @@ export class Game {
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
     this.hunAtt = this.hunAttNext; this.hunAttNext = 0;
+    this.hunChg = this.hunChgNext; this.hunChgNext = 0; { let l = 0; for (const x of this.enemyBullets) if (x.alive && x.kind === 'lans') l++; this.hunLive = l; } // Predator Lance: aktiva projektiler och reserverade laddningar
     this.cryoChg = this.cryoChgNext; this.cryoChgNext = 0; { let l = 0; for (const x of this.enemyBullets) if (x.alive && x.kind === 'cryo') l++; this.cryoLive = l; } // Cryo Pulse: aktiva projektiler och laddningar (reserverad kapacitet)
     this.gemAtt = this.gemAttNext; this.gemAttNext = 0; this.intAtt = this.intAttNext; this.intAttNext = 0; this.enfAtt = this.enfAttNext; this.enfAlive = this.enfAliveNext; this.enfAttNext = 0; this.enfAliveNext = 0; // Enforcers attackplatser (en bildruta i släp)
     for (const e of this.enemies) {
@@ -1390,8 +1392,10 @@ export class Game {
         if (b.think <= 0) { b.think = HUN_THINK * (0.9 + 0.2 * b.react); hunThink(b, ship.velTheta * RADIUS, ship.velY, ship.facing, this.aiCloaked); }
         const contact = (ENEMY_DEFS.fat.radius * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
         const prev = b.state;
-        hunSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.hunAtt < 2 && this.time - this.hunLastStart > 2 && !this.aiCloaked, Y_MIN, Y_MAX);
+        const U = hunterUnit(), lanceOk = b.lState === 0 && this.time >= b.lReady && this.hunLive + this.hunChg < 2 && this.time + b.lWarn - this.hunLastFire >= 2 && !this.aiCloaked && this.ship.cryoT <= 0; // Predator Lance: redo, kapacitet, 2 s globalt, inte under Cryo (rättvisespärr, ingen AI-information)
+        hunSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.hunAtt < 2 && this.time - this.hunLastStart > 2 && !this.aiCloaked, Y_MIN, Y_MAX, lanceOk ? HUN_LANCE_MIN + HUN_MUZZLE_FWD * U + 0.5 : 0, !this.onScreen || this.onScreen(e.theta));
         if (prev !== HUN_COMMIT && b.state === HUN_COMMIT) { this.hunAtt++; this.hunLastStart = this.time; } // en attackplats tas (högst två, minst 2 s mellan starter)
+        this.hunLance(e, b, ship, prev, lanceOk, dt, hooks);
         if (hunAttacking(b)) this.hunAttNext++;
         wantTheta = b.wantVx / RADIUS; wantY = b.wantVy; accT = accY = b.gain; e.dir = b.dir;
       } else if (TRIANGLE_KINDS.includes(e.kind)) {
@@ -1454,7 +1458,7 @@ export class Game {
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
           if (isEnf) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara via hjärnan (Heavy Plasma Bolt, se releaseBolt)
-          else if (isHun && e.hb && e.hb.state !== HUN_HUNT) e.fireTimer = 0.05; // Hunter: det gamla vapnet kan bara avfyras under Hunt
+          else if (isHun && e.hb) e.fireTimer = 0.5; // Hunter på bana 1 skjuter bara Predator Lance via hjärnan (hunLance); det gamla droppskottet gäller bara kristallvakter
           else if (this.level === 1 && (e.kind === 'spets' || e.kind === 'tvilling')) e.fireTimer = 0.5; // Gemini på bana 1 skjuter bara Cryo Pulse via hjärnan (fireCryo)
           else this.fireEnemy(e, hooks);
         }
@@ -2060,6 +2064,43 @@ export class Game {
     this.spawnEnemyBullet('cryo', e.theta, e.y, (ax / len) * v, (ay / len) * v, 3.4);
     hooks.enemyShot('cryo');
     this.cryoLastFire = this.time; b.cReady = this.time + b.cCoolLen;
+  }
+
+  /**
+   * Predator Lance: laddning i Commit (förvarning 0,7–0,9 s, Commit förlängs vid behov), siktet låses 0,25 s före avfyring (prediktivt med individuellt fel, 15 % felbedömning), ett skott från den ena pipan (de alternerar),
+   * ingen styrning efteråt. Avfyras bara från minst 22 enheter (och inom synligt avstånd) (mätt från mynningen) och inom ±35° från nosens riktning. Avbryts vid Cloak, Cryo-effekt, avbrutet anfall eller dålig position. Läser bara perceive().
+   */
+  private hunLance(e: Enemy, b: HunBrain, s: { theta: number; y: number }, prev: number, canStart: boolean, dt: number, hooks: Hooks): void {
+    if (b.flashT > 0) b.flashT -= dt;
+    const U = hunterUnit(), nextSide = (-b.lSide) as 1 | -1;
+    const mz = (side: number): { th: number; y: number } => ({ th: wrapAngle(e.theta + (b.dir * HUN_MUZZLE_FWD * U) / RADIUS), y: e.y + side * HUN_MUZZLE_UP * U });
+    const vis = (): boolean => !this.onScreen || this.onScreen(e.theta); // förvarningen ska faktiskt synas i bild
+    const ok = (tt: number, ty: number, side: number, cap = true): boolean => { const m = mz(side), dx = angleDiff(tt, m.th) * RADIUS * b.dir, dy = ty - m.y; return dx > 0 && Math.abs(dy) <= 0.7 * dx && Math.hypot(dx, dy) >= HUN_LANCE_MIN && (!cap || Math.hypot(dx, dy) <= HUN_LANCE_MAX + 2); }; // minst 20 enheter från mynningen, och inom synlig förvarning (högst ca 26)
+    if (b.lState === 0) {
+      if (prev !== HUN_COMMIT && b.state === HUN_COMMIT && canStart && ok(s.theta, s.y, nextSide) && vis()) {
+        b.lState = 1; b.lT = b.lWarn; b.lLocked = false; b.lSide = nextSide; b.stateT = Math.max(b.stateT, b.lWarn); // Commit förlängs högst 0,3 s för förvarningen
+        this.hunChg++; this.hunChgNext++; this.hunLastFire = this.time + b.lWarn; hooks.hunterCharge?.();
+      }
+      return;
+    }
+    const inAttack = b.state === HUN_COMMIT || (b.state === HUN_HUNT && b.elapsed < 0.1);
+    if (!inAttack || this.aiCloaked) { b.lState = 0; b.lReady = this.time + b.lCool * 0.5; return; } // avbruten (Disengage, Cloak): ingen avfyring, halv nedkylning
+    if (this.ship.cryoT > 0) { b.lState = 0; return; } // Cryo aktiverades före avfyring: laddningen avbryts och kapaciteten frigörs, ingen straffnedkylning
+    b.lT -= dt; this.hunChgNext++;
+    if (!b.lLocked && b.lT <= 0.25) { // sikte: låst mål (förutsagd plats när skottet når fram), personligt fel, 15 % utan ledning
+      const m = mz(b.lSide), dx = angleDiff(s.theta, m.th) * RADIUS, dy = s.y - m.y, v = b.lSpeed, fl = Math.min(1.6, Math.hypot(dx, dy) / v) + Math.max(0, b.lT);
+      b.lErr = hunRand(b) < 0.15; const lead = b.lErr ? 0 : b.lLead;
+      b.lTt = wrapAngle(s.theta + (b.mx * fl * lead + (hunRand(b) - 0.5) * 2 * b.predErr) / RADIUS);
+      b.lTy = s.y + Math.max(-9, Math.min(9, b.my)) * fl * lead + (hunRand(b) - 0.5) * 2 * b.predErr;
+      b.lLocked = true;
+    }
+    if (b.lT > 0) return;
+    if (!ok(b.lTt, b.lTy, b.lSide, false) || !ok(s.theta, s.y, b.lSide, false) || !vis()) { // vid avfyring gäller minimiavståndet och vinkeln (det synliga fönstret gäller vid start: spelaren fick förvarningen)
+         b.lState = 0; b.lReady = this.time + b.lCool * 0.5; return; } // dålig position vid avfyring (för nära eller fel vinkel)
+    const m = mz(b.lSide), dx = angleDiff(b.lTt, m.th) * RADIUS, dy = b.lTy - m.y, len = Math.hypot(dx, dy) || 1;
+    this.spawnEnemyBullet('lans', m.th, m.y, (dx / len) * b.lSpeed, (dy / len) * b.lSpeed, 2.8);
+    hooks.enemyShot('lans');
+    b.lState = 0; b.lReady = this.time + b.lCool; b.flashT = 0.1; this.hunLastFire = this.time;
   }
 
   private spawnEnemyBullet(kind: BulletKind, theta: number, y: number, vx: number, vy: number, life: number): EnemyBullet | null {

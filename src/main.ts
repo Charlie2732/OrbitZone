@@ -7,7 +7,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
-import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playCryoFire, playCryoHit, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu } from './hud';
 import { COMBO_MAX } from './score';
@@ -41,6 +41,7 @@ if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs
 if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); }
 { const bf = Number(new URLSearchParams(window.location.search).get('bfas')); if (params.boss && params.level === 1 && bf >= 2) game.boss.hp = Math.round(game.boss.maxHp * (bf >= 3 ? 0.3 : 0.6)); } // ?bfas=2 / ?bfas=3: bossen startar med HP i fas 2 (60 %) eller fas 3 (30 %) och fasbytet visas direkt; bara nuvarande HP ändras, aldrig max-HP // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, startShip);
+game.onScreen = (theta) => renderer.isVisibleTheta(theta); // Hunters Predator Lance laddar och avfyras bara när förvarningen syns i bild
 
 if (params.level === 1) renderer.preloadDrone(); // bana 1:s topp har en tung drönare
 const particles = new Particles();
@@ -127,10 +128,11 @@ const hooks: Hooks = {
     const sep = renderer.gunSepDir(s.y, (tips[0]?.up ?? 0) - (tips[1]?.up ?? 0), (tips[0]?.out ?? 0) - (tips[1]?.out ?? 0));
     particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep, game.burst);
   },
-  enemyShot(kind) { if (kind === 'tung') playEnforcerFire(); else if (kind === 'plasmasalva') playInterceptorShot(); else if (kind === 'cryo') playCryoFire(); else if (kind !== 'burst') playEnemyShot(kind); },
+  enemyShot(kind) { if (kind === 'tung') playEnforcerFire(); else if (kind === 'plasmasalva') playInterceptorShot(); else if (kind === 'cryo') playCryoFire(); else if (kind === 'lans') playHunterFire(); else if (kind !== 'burst') playEnemyShot(kind); },
   enforcerCharge() { playEnforcerCharge(); },
   interceptorWarn() { playInterceptorWarn(); },
   geminiCharge() { playGeminiCharge(); },
+  hunterCharge() { playHunterCharge(); },
   cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },
   burst(s) {

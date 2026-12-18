@@ -193,3 +193,51 @@ Koden: `src/hunterai.ts` (hjärnan), `src/entities.ts` (grenen `isHun`, attackpl
 - Ett arkiv i huvudmenyn med en post per fiende och boss: bild, bakgrundshistoria, klassificering, vapen, specialförmågor, styrkor, svagheter, hotnivå och taktiska tips.
 - Oupptäckta motståndare visas som CLASSIFIED tills spelaren mött dem.
 - Implementeras senare. Arkivet får inte belasta gameplay-prestandan: ingen inläsning eller rendering under pågående bana, bara i menyn (bilder och data laddas på begäran).
+
+# Alien Hunter fas B: Predator Lance (bana 1, typ `fat`), manuellt godkänd
+
+Manuellt provspelad och godkänd av användaren. Koden: `src/hunterai.ts` (lansfält, anfallslägen, positionering), `src/entities.ts` (`hunLance`, räknare `hunChg/hunLive/hunLastFire`, `onScreen`), `src/enemies.ts` (skottsort `lans`, `HUN_MUZZLE_FWD/UP`, `hunterUnit`), `src/render.ts` (projektil, uppladdning och mynningsflamma vid klornas spetsar, `isVisibleTheta`), `src/audio.ts` (`playHunterCharge`, `playHunterFire`), `src/main.ts` (hooks, `game.onScreen`), `src/enemydebug.ts` (`+lans`). Gäller bara Hunter på bana 1. Enforcer, Interceptor, Gemini, bossar och andra banor är orörda. Predator Lance är Hunters enda vapen på bana 1; det gamla gröna droppskottet finns kvar för andra banor.
+
+## Vapnet
+- Skottsort `lans`: träffradie 0,22, en projektil per anfall, ingen styrning efter avfyring, normal skada (ingen statuseffekt).
+- Fart 28–32 u/s (individuell), förvarning 0,7–0,9 s (individuell), nedkylning **5–8 s** (individuell), siktet låses 0,25 s före avfyring. Prediktivt sikte på den fördröjda observationen med individuellt fel 0,5–2 enheter; 15 % av skotten bedöms fel med flit (siktar utan ledning).
+- Globalt: högst två aktiva lanser inklusive reserverade laddningar, minst 2 s mellan avfyringar. Skottvinkel högst ±35° från nosens riktning; skott bakåt genom modellen är utesluten (avfyringen kontrolleras mot nosens riktning).
+- **Minsta avfyringsavstånd 22 enheter från den faktiska mynningen** (kontrolleras vid laddningsstart och vid avfyring). Mynningen: klornas främre spetsar uppmätta i den korrigerade modellramen (framåt 0,47 och ±0,13 i modellens normaliserade enhet, `HUN_MUZZLE_*`); de två pipspetsarna alternerar.
+- **Synlig förvarning:** laddning startar och skott avfyras bara när Hunter ligger inom bild (`game.onScreen`, satt i `main.ts` från `Renderer.isVisibleTheta`, 92 % av den synliga bågen). Kameran och zoomen är orörda. Utan renderare (enhetstester) gäller i stället ett avståndsfönster (högst ca 26 enheter från mynningen vid start).
+- Laddning i Commit; Commit förlängs högst 0,3 s när förvarningen kräver det. Under laddningen kryper Hunter bara 10 % av Commit-farten (annars hamnade den under minimiavståndet och skottet avbröts: orsaken till att den först sköt för sällan).
+- Avbryts vid Cloak/Perfect Cloak, Disengage/avbrutet anfall, dålig position (avstånd, vinkel, ej synlig). Avbrott ger halv nedkylning. **Cryo-rättvisespärr:** ingen ny laddning och ingen avfyring medan spelaren har en aktiv Cryo-effekt; pågående laddning avbryts, kapaciteten frigörs, ingen straffnedkylning; redan avfyrade lanser fortsätter. Spärren är ingen information som AI:n använder för sikte eller strategi. Recover är oförändrat sårbar utan väjning. Läser bara `perceive()`.
+- Det gamla droppskottet är borttaget för Hunter på bana 1. **Kristallvaktande Hunter** (`e.guard`) behåller flockregeln och droppskottet som ett tillfälligt specialfall (att ta upp i den gemensamma balanseringen, i Alien Tactical Coordinator). Inte automatiskt testat (spelet nollställer en påhittad vakt).
+
+## Anfallsläge och positionering (den befintliga hjärnan, inga nya tillstånd)
+- Per jaktcykel väljs ett läge (`mode`) ur personlighet och observerad rörelse; samma läge högst två gånger i rad. Designmål (inte en tvingande regel): ca 60 % bakifrån, 25 % mötande framifrån, 15 % sneda anfall ovan/under. **Uppmätt** (elva Hunter, flygande skepp, 240 s): 37 bakifrån, 17 framifrån, 4 snett (64/29/7 %, 58 laddningar, 35 skott). Snett ligger under målet eftersom det är svårast att få en tillåten position (avstånd, vinkel, höjdutrymme); ej justerat.
+- Med en redo lans går Hunter över till Shadow efter högst 1,5 s i Stalk och söker en skottposition 22–26 enheters avstånd i valt läge; en gynnsam skottposition väger tyngre i beslutet. Mötande läge: Hunter lägger sig framför din nos och vänder mjukt med den befintliga vändningsspärren (minst 1,2 s mellan vändningar).
+- Mätt frekvens (150 s, en Hunter): ca 10–17 skott mot stilla skepp och 7–15 mot flygande skepp; aldrig tätare än 5 s per Hunter.
+
+## Visuellt och ljud
+- Lans (befintliga `puff()`-partiklar, högst 12 per lans, inga nya draw calls eller ljuskällor): smal spetsig spjutform, het gulvit kärna, bärnstensorange sken, tät sammanhängande avsmalnande svans (överlappande puffar; en tidigare version såg ut som en boll med pärlbandssvans), enstaka små gnistor. Uppladdning (växande orange glöd) och kort mynningsflamma vid klornas spetsar.
+- Ljud (procedurellt): laddning = stigande vinande ton med knaster, avfyring = skarpt knäpp med kort fallande piskslag.
+
+## Reaktionstid (testat, utan Cloak eller Break Turn)
+- `hunterattack.test.ts` mäter, under full Cryo och med en lans direkt mot dig från exakt minimiavståndet (22 enheter), största fördröjning efter avfyring som ännu går att undvika genom att flyga i höjd, för stilla och mötande rörelse vid 28 och 32 u/s. Kravet är **minst 0,25 s** och det uppfylls. Det kravet har inte sänkts (en tillfällig sänkning till 0,15 s vid 20 enheter underkändes av användaren; minimiavståndet höjdes i stället till 22). Utskrivna mätvärden för 22 enheter finns inte; vid 20 enheter var värsta fallet 0,20 s (mötande, 32 u/s) och bäst 0,40 s.
+
+## Tester och mätning
+- `tests/unit/hunterattack.test.ts` (13 tester): värden och intervall, naturliga otvingade anfall (laddning före skott, fart, avstånd, vinkel), anfallsfördelning och att inga skott går bakåt, frekvens utan spam (stilla och flygande skepp), en projektil per anfall och nedkylning 5–8 s, globala gränser, Cloak, Cryo-reglerna, Recover utan väjning och avbrutet anfall, 21/60/120 fps, reaktionstid under Cryo.
+- `ship.test.ts`: Hunter skjuter lans (tvingat läge bakom, 26 enheter), inget gammalt droppskott; reglagetestet "takten följer reglaget" kör nu sköldskytten på bana 2 (det gamla vapnet).
+- FPS: användarens egen provspelning på Intel HD 520: 20–21 fps. Headless, 11 Hunter, debug av, en körning under arbetet: 25,6 fps, p95 51 ms (före de sista justeringarna; ingen mätning efter dem).
+
+## Kvarstående osäkerheter
+- Synlighetskontrollen (`onScreen`) finns bara i det riktiga spelet; den går inte att testa automatiskt, och i tester gäller bara avståndsfönstret.
+- Snett anfall (7 %) ligger under designmålet 15 %.
+- Pipornas läge är uppmätta klospetsar; att de motsvarar modellens faktiska vapenpipor är inte verifierat utöver användarens visuella godkännande.
+- Reaktionstidens värsta fall (mötande rörelse, Cryo, minimiavstånd) uppfyller 0,25 s men har liten marginal; marginalen är mätt i testets uppställning (ren höjdflykt), inte med en människas reaktion.
+- Gemensam attackbalans mellan fiendetyper (Interceptor-salvor, Enforcer-bolter, Cryo och lansen kan komma samtidigt) saknas och utvecklas senare i Alien Tactical Coordinator.
+- Hunter fas A-sektionen ovan beskriver det gamla droppskottet (avfyrat under Hunt); det är ersatt av Predator Lance enligt denna sektion.
+
+# Flocktestet "omringar dig" (triangles.test.ts): orsak fastställd
+
+- Föll en gång i en full körning (utan ändringar i flockkoden) och passerade ensamt i omkörningar. Replikerat med 40 fasta frön: 2 av 40 (frö 17 och 24) föll eftersom en av de tre sköldskyttarna flög in i det stillastående, oförstörbara skeppet och förstördes vid kontakten (`alive` = false), så flocken mäts aldrig. Oseedat 0 av 15. Samma mekanism som för `stage2` ovan. Spelkoden är inte orsaken.
+- Åtgärd: testet körs nu med fasta frön 1–12 (lokal `withSeed`, alla med tre överlevande). Kraven (en ovanför, en under, en bakom) är oförändrade och ingen spelkod är ändrad. Frön 17 och 24 är uteslutna eftersom de inte mäter något, inte för att de bryter mot kravet.
+
+# Kvarstående: de två instabila boss-testerna (uppdatering)
+
+- `boss1brain.integration.test.ts` ("bot spam") och `boss1intercept.test.ts` ("gemensam spärr") har inte fallit igen i senare fulla körningar. Orsaken är fortfarande inte fastställd; belastning har inte verifierats som orsak. Utred med seedade frön innan något ändras.
