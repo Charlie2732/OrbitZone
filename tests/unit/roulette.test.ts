@@ -1,12 +1,16 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Game, FILL_GOAL, MAX_BOMBS, type Hooks, type Reward } from '../../src/entities';
 import { TUNING } from '../../src/tuning';
+
+// Phantom Energy fas A: blandningspåsen är standard (se phantomenergy.test.ts). De här testerna mäter den gamla viktade slumpen och de oförändrade belöningarna, så de kör med rewardBag = 0.
+beforeAll(() => { TUNING.rewardBag = 0; });
+afterAll(() => { TUNING.rewardBag = 1; });
 
 const idle = { moveX: 0, moveY: 0, fire: false };
 const mk = (level = 1, raptor = false) => {
   const log: Reward[] = []; let broke = 0, lost = 0;
   const hooks: Hooks = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() { lost++; }, roulette(r) { log.push(r); }, shieldBroke() { broke++; } };
-  const g = new Game(0, false); g.raptor = raptor; g.startLevel(level); g.ship.arrive = 0; g.introHold = 0;
+  const g = new Game(0, false); g.raptor = raptor; g.startLevel(level); g.firstFillDone = true; /* testar den vanliga rouletten; den första belöningen testas i phantomenergy.test.ts */ g.ship.arrive = 0; g.introHold = 0;
   return { g, hooks, log, broke: () => broke, lost: () => lost };
 };
 const run = (g: Game, hooks: Hooks, s: number, input: object = idle) => { for (let i = 0; i < Math.round(s * 60); i++) g.update(1 / 60, { ...input } as never, hooks); };

@@ -3,6 +3,7 @@
  * produktionsbygget (vite ersätter import.meta.env.DEV med false och rollup tar bort modulen). Behövs de i ett bygge: VITE_DEVTOOLS=1.
  * Inget här har några top-level-effekter; allt sker först när installDevTools anropas.
  */
+import { TUNING } from './tuning';
 import type { Game } from './entities';
 import type { EnemyKind } from './enemies';
 import { makeEnemyDebug } from './enemydebug';
@@ -40,5 +41,17 @@ export function installDevTools(game: Game, level: number, search: string, proje
   const mix = parseMix(search);
   if (mix && level === 1) game.setMix(mix); // blandad arena går före ?fiendetyp=
   else if (kind && level === 1) game.setIsolated(kind);
-  return q.has('enemydebug') ? makeEnemyDebug(project) : null;
+  const dbg = q.has('enemydebug') ? makeEnemyDebug(project) : null;
+  if (q.has('belonings')) { // ?belonings: snabb kontroll av belöningspresentationen. POWER startar på 250 och en kristall läggs vid skeppet varje 1,5 s (bara dev)
+    game.crystalPoints = 250; let last = 0;
+    return (g: Game) => {
+      dbg?.(g);
+      const now = performance.now();
+      if (now - last < 1500 || g.state !== 'play') return;
+      last = now;
+      const c = g.crystals.find((x) => !x.alive);
+      if (c) { c.alive = true; c.theta = g.ship.theta; c.y = g.ship.y; c.life = TUNING.crystalLife; c.velTheta = 0; c.velY = 0; c.value = 0; }
+    };
+  }
+  return dbg;
 }

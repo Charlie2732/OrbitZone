@@ -418,3 +418,128 @@ Koden: `src/credits.ts` (data och DOM), `src/mainmenu.ts` (`openCredits`, CSS `p
 - **Innehåll:** exakt den engelska text användaren angav (titel, utvecklare, skapare, design, utveckling, konst, verktyg, teknik, tack, copyright 2026). `EXTERNAL_CREDITS` (modellskapare, musikskapare) och `LICENSES` (obligatoriska licensangivelser) är **tomma platshållare** i `credits.ts`: inga namn eller rättighetsuppgifter är påhittade, och tomma listor visas inte. Obs: tredjepartsresurser i spelet (till exempel Meshy-modellerna och källorna i `CREDITS.md`) är inte inlagda här; licensläget för dem är inte kontrollerat av mig.
 - **Rullning:** en enda CSS-animation (50 s, transform; första raden syns direkt) som försvinner när sidan lämnas; med `prefers-reduced-motion` rullar inget och listan skrollas med upp/ner. Mus (BACK), Escape/Backspace, handkontroll B. Inga timers, lyssnare, 3D, shaders eller partiklar.
 - **Mätt i webbläsaren:** antalet DOM-element, animationer och stilar är identiskt före och efter ett creditsbesök. Känd begränsning: typsnittet är systemets (ingen webbfont, som huvudmenyn), texten använder `--u` och skalar därför med upplösningen; ljud och handkontroll är inte provade; FPS är inte mätt.
+
+# Phantom Energy System, fas A (belöningssystemet), under manuell granskning
+
+Koden: `src/entities.ts` (`REWARD_BAG`, `refillBag`, `pickFromBag`, `crystalValueFor`, `gainPower`, `perfectPower`, `Crystal.value`), `src/tuning.ts` (fyra flaggor), `tests/unit/phantomenergy.test.ts` (14 tester); `tests/unit/roulette.test.ts` kör nu med `rewardBag = 0` (de mäter den gamla viktade slumpen, som finns kvar för A/B). Kristaller, POWER-gräns (500), livslängd (4 s), magnetradie och regeln att bomb-kills inte ger kristaller är oförändrade. Ingen ändring av vapen, fiender, bossar, AI, Wave Director, andra banor, staden eller menyerna.
+
+## Aktivt som standard: viktad blandningspåse (`TUNING.rewardBag = 1`)
+- Tio platser: BOMB 3, SHIELD 3, WEAPON UP 3, EXTRA LIFE 1. Hela påsen delas ut innan en ny blandas, så fördelningen är exakt per fullständig påse. Samma belöning kommer aldrig två gånger i följd, inte heller mellan två påsar (ordningen slumpas fram utan två lika intill varandra och utan att börja med förra belöningen). Påsen nollställs i `startLevel`. Slumpkällan är `Game.rewardRng` (seedbar i tester).
+- Testat (frön 1–40, 50 påsar var): exakt 3/3/3/1 per påse och ingen upprepning; samma frö ger samma följd.
+- **Maxgränser (nuvarande beteende, oförändrat i princip):** det som inte går att få just nu (bombrad full, sköld redan på, liv på max) **hoppas över och blir kvar i påsen**; kan inget i påsen ges blandas en ny. Om bara WEAPON UP återstår kan den komma två gånger i följd (oundvikligt). Detta är ingen dold svårighetsjustering: regeln beror bara på spelarens synliga mätare, och samma regel fanns förut (då togs det bort ur slumpen). **Förslag, ej infört:** i stället för att hoppa över kan en belöning som inte går att få bytas mot en *synlig* kompensation, till exempel poäng eller extra POWER, och visas som sådan i rouletten. Då är det alltid tydligt vad som hände och ingen belöning "försvinner" i tysthet. Kräver ditt beslut om värdet.
+
+## Bakom avstängda flaggor (för separat A/B, alla `0` som standard; dev-panelen, grupp Roulett)
+- `crystalDiff`: kristallvärde per fiendetyp, Enforcer (`skold`) 30, Interceptor (`spets`) 35, Gemini (`tvilling`) 40, Hunter (`fat`) 45, andra typer `crystalValue`. Värdet läggs på kristallen när fienden besegras (`Crystal.value`).
+- `skillBonus`: combo ×3–4 ger +10 %, ×5 eller högre +20 % (avrundat), räknat med combot efter den besegrande killen.
+- `perfectPower`: Perfect Cloak och Perfect Break Turn ger +25 POWER, och bara där slow motion-räddningen redan godkänts (vilotiden `slowEvery` på 20 s och en räddning per väjning gäller), så ingen dubbel belöning. Bonusen kan fylla mätaren och starta rouletten på samma sätt som en kristall.
+- Mätt i tester: värden, bonusgränser, att värdet bestäms vid kill, att bomb-kills inte ger kristaller, +25 en gång per räddning och att fylld mätare startar rouletten. **Inte mätt:** någon effekt på spelbalans med flaggorna på (hur snabbt mätaren fylls, hur ofta rouletten kommer). Det kräver en separat A/B-körning.
+
+## Utredning: Raptors WEAPON UP (inget ändrat, vapnen orörda)
+- Nuvarande: en tredje kanon i mitten och 1,5× skada per skott (`weaponUpRaptorDmg`), ingen spridning. Phantoms: tre skott i solfjäder. Tidigare mätning (bot): Phantom +13 % kills, Raptor ingen ökning.
+- **Trolig orsak (resonemang, ej bevisat):** skadan spelar bara roll mot fiender med flera liv (Enforcer, Hunter, halvmåne); de flesta fiender dör på en träff, så 1,5× skada ger i praktiken ingenting, medan Phantoms solfjäder ger *täckning*.
+- **Förslag (kräver mätning före införande):** ge Raptor en täckningsfördel som passar dess identitet (precision, Pierce, robotar) utan att kopiera solfjädern, till exempel mjuk målsökning på de tre skotten (böjer lätt mot närmaste fiende inom en smal kon) eller en smal spridning med bibehållen mittkanon. Behåll 1,5× skada. Pierce och robotarna förblir Raptors egna förmågor. Alternativen är ej provade; välj efter en A/B-mätning av kills och träffar.
+
+## Kartläggning: progression (läst ur koden, ej provad i spel)
+- `startLevel` (anropas av `goToLevel` vid varje bana) nollställer allt: liv (LIVES), bomber (BOMBS), POWER och fyllningar, poäng, combo, WEAPON UP-tid, roulett (och nu påsen). **Ingenting följer alltså med mellan banorna idag.**
+- Dödsfall (`killShip`): combot nollställs, ett liv förloras; POWER, fyllningar, bomber och WEAPON UP-tiden behålls; den burna skölden försvinner vid respawn (som ersätts av en kort spawn-sköld).
+- Bossentré (`startBoss`): skott och kristaller på banan försvinner, POWER-mätaren behålls. På bana 1–2 kommer bossen av manuset, aldrig av mätaren (mätaren fylls hela banan). På bana 3–4 fyller två fyllningar mätaren mot bossen och varje fyllning ger en extra bomb (ingen roulett där).
+- **Förslag för fem banor (ej infört):** bara det som inte gör spelaren övermäktig följer med: liv och bomber upp till ett lägre tak än maxgränserna, den *permanenta* delen av WEAPON UP (inte tiden) inte alls, och POWER-mätaren börjar om. Roulettens sköld och WEAPON UP-tid ska inte bäras över bossen för att undvika staplad styrka. Belöningspåsen kan fortsätta över banorna (så att varianten fortsätter), och POWER-värdena (kristall/bonus) bör vara desamma på alla banor så att skicklighet alltid belönas lika. Att behålla liv/bomber över banor är en balansändring som kräver ditt beslut och mätning.
+
+## Förslag: presentation (ej implementerat, inga nya effekter)
+Energipuls längs POWER-mätaren vid varje kristall (kort ljusfläck som färdas till slutet, via CSS), tydliga ikoner per belöning (bomb, sköld, vapen, hjärta) i neonstil i rouletterutan, ett stigande tonljud per kristall och ett tydligt "slå ut"-ljud när belöningen landar, och rouletteanimationen som en snabb vertikal rullning som saktar in (den nuvarande textrutan byter redan ca 14 gånger per sekund). Allt som DOM/CSS och befintliga ljudfunktioner, inga nya renderingsloopar.
+
+## Kvarstående
+- Flaggorna (`crystalDiff`, `skillBonus`, `perfectPower`) är ej A/B-testade mot människor; Raptors WEAPON UP är ej ändrad; progression över banor och presentationen är bara förslag.
+- Kristallvärdet för kristallvaktande fiender och andra typer (halvmåne, tefat, drönare, krigsskepp, jagare) är oförändrat `crystalValue`.
+- FPS är inte mätt; ändringen är några tal per kristall och per belöning (påsen allokerar bara när den fylls, var tionde belöning).
+
+# Phantom Energy System, fas A2: överflöd, mätning och rekommendationer (under manuell granskning)
+
+## Överflödiga belöningar (ändrat, verifierat i tester)
+- Blandningspåsen hoppar **inte** längre över något: en dragen belöning förbrukas alltid ur påsen. Är den inte möjlig att få (bombrad full, sköld redan på, liv på max) blir den en **poängbonus `OVERFLOW_SCORE` = 500** (`spinRoulette`, `roulette.bonus`). Ingen POWER ges, så inga kedjor av nya snurr uppstår. WEAPON UP går alltid att få och blir aldrig överflöd.
+- **Poängvärdet 500 är ett förslag av mig, inte ett mätt värde:** det motsvarar ca 10 kristaller (`crystalScore` 50) och ligger under en Enforcers kill vid hög combo; baserat på befintlig poängbalans (kill 100–200 × combo, boss 5000), ej provat i spel. Justera i `entities.ts` om du vill.
+- HUD (`hud.ts`): texten byts till `BOMB FULL — SCORE BONUS`, `SHIELD ACTIVE — SCORE BONUS` eller `LIVES FULL — SCORE BONUS`. Ingen ny visuell effekt, bara texten.
+- Verifierat (frön 1–40): exakt 3/3/3/1 per fullständig påse och ingen belöning två gånger i följd, även när alla maxgränser är uppnådda, och bonusen ger varken POWER eller ny fyllning.
+
+## Mätning (verifierat med bot; inte mänskligt spel)
+Metod: riktiga bana 1 (Wave Director, `applyProductionConfig`), 120 s, odödlig bot, frön 1, 2, 3 (summa över de tre), samma bot och frön i alla konfigurationer, blandningspåsen på. Boten siktar på närmaste fiende, flyger mot den, skjuter alltid och väjer när ett fiendeskott är närmare än 6 enheter. "Full" avviker till kristaller inom 14 enheter, "begränsad" bara inom 3 (den plockar annars bara det magneten drar till sig). Mätskriptet var tillfälligt och är borttaget (inte kvar i repot). **Sviten kör inte om mätningen.**
+
+Verklig uppsamlingsgrad (insamlade/skapade kristaller): Phantom full 46–50 %, begränsad 59–65 %; Raptor full 56–61 %, begränsad 75–78 %. **Den "begränsade" boten samlar alltså inte mindre än den "fulla"** (den stannar kvar i striden, där kristallerna ofta ligger inom magnetens räckvidd); ingen av dem motsvarar en spelare som medvetet struntar i kristaller, och en människas uppsamlingsgrad är okänd. Allt om mänskligt spel nedan är antaganden.
+
+Summa över tre frön (kills / POWER skapad / POWER intjänad / fyllningar / första belöning, medel i s):
+
+| Bot, skepp | Konfiguration | Kills | POWER skapad | Insamlade kristaller | POWER intjänad | Fyllningar | Första belöning | Perfect |
+|---|---|---|---|---|---|---|---|---|
+| Full, Phantom | Baslinje | 99 | 2970 | 46 (46 %) | 1380 | 2 | 112,7 | 14 |
+| | CrystalDiff | 100 | 3545 | 49 (49 %) | 1720 | 2 | 94,6 | 13 |
+| | SkillBonus | 99 | 3084 | 46 (46 %) | 1422 | 2 | 112,6 | 14 |
+| | PerfectPower | 100 | 3000 | 49 (49 %) | 1795 | 2 | 94,6 | 13 |
+| | Komplett | 107 | 4021 | 50 (47 %) | 2177 | 3 | 93,1 | 13 |
+| Full, Raptor | Baslinje | 130 | 3900 | 73 (56 %) | 2190 | 3 | 90,6 | 9 |
+| | CrystalDiff | 125 | 4490 | 74 (59 %) | 2580 | 4 | 84,7 | 9 |
+| | SkillBonus | 130 | 4056 | 73 (56 %) | 2268 | 3 | 90,6 | 9 |
+| | PerfectPower | 129 | 3870 | 76 (59 %) | 2505 | 3 | 84,9 | 9 |
+| | Komplett | 114 | 4259 | 69 (61 %) | 2783 | 4 | 78,9 | 9 |
+| Begränsad, Phantom | Baslinje | 103 | 3090 | 63 (61 %) | 1890 | 3 | 104,1 | 10 |
+| | CrystalDiff | 99 | 3510 | 64 (65 %) | 2240 | 3 | 94,0 | 11 |
+| | SkillBonus | 103 | 3216 | 63 (61 %) | 1944 | 3 | 104,1 | 10 |
+| | PerfectPower | 98 | 2940 | 64 (65 %) | 2170 | 3 | 93,6 | 10 |
+| | Komplett | 99 | 3712 | 59 (60 %) | 2380 | 4 | 79,1 | 10 |
+| Begränsad, Raptor | Baslinje | 126 | 3780 | 97 (77 %) | 2910 | 4 | 85,9 | 8 |
+| | CrystalDiff | 127 | 4540 | 96 (76 %) | 3365 | 4 | 75,1 | 9 |
+| | SkillBonus | 130 | 4155 | 100 (77 %) | 3192 | 4 | 85,5 | 8 |
+| | PerfectPower | 120 | 3600 | 94 (78 %) | 3020 | 4 | 80,1 | 8 |
+| | Komplett | 128 | 4838 | 96 (75 %) | 3748 | 6 | 71,8 | 8 |
+
+- Belöningsfördelning (alla körningar, alla konfigurationer): mest BOMB (2–3 per tre frön), sedan SHIELD och WEAPON UP; EXTRA LIFE kom aldrig (en per tio belöningar och bara 3–6 belöningar per konfiguration). Det är för få belöningar för att mäta fördelningen i spel; den är verifierad i enhetstester (3/3/3/1 per påse), inte här. **Överflödiga belöningar: 0 i alla körningar** (bomberna nådde sällan max inom 120 s), så överflödesvägen är bara testad i enhetstester, inte i naturligt spel.
+- **Skillnaderna mellan konfigurationerna är brusiga:** med olika flaggor följer boten och spelet olika banor (kills och kristallplacering skiljer ±5–10), och bara tre frön. Det pålitliga måttet är POWER per skapad kristall (deterministiskt): Phantom full baslinje 30,0; CrystalDiff 35,5; SkillBonus 31,2 (+4 %); Komplett 37,6 (+25 %). Raptor: 30,0 / 35,9 / 31,2 / 37,4. Skillbonusens effekt är liten eftersom botens combo sällan når ×3 eller högre (**antagande, combon mättes inte direkt**).
+- Perfect: **mätunderlaget räcker**: boten utlöste 14/13/14/13/13 (Phantom, Perfect Cloak) och 9 (Raptor, Perfect Break Turn) räddningar per tre körningar, dvs. ca 3–5 per bana (begränsade boten 8–11). Räknat är det +25 × 3–5 = ca 75–125 POWER per bana, ca +5–9 % av intjänad POWER (baslinjens 1380–2190 per tre körningar); den enda uppmätta ökningen i fyllningar är inom bruset.
+- Tid till första belöning i baslinjen är **sen** (ca 85–113 s av ca 120 s). Med komplett system 72–93 s, dvs. ca 15–30 s tidigare, och fyllningarna ökar med 1–2 per tre körningar (≈ +0,3–0,7 belöning per bana).
+
+## Rekommendation (designbedömning, ej provspelad)
+- **`crystalDiff`: aktivera efter manuell provspelning.** Deterministisk +18 % POWER per kristall och belönar att besegra de svårare typerna; tidig belöning är idag ovanligt sen (ca 90–110 s), så tempot ökar åt rätt håll.
+- **`perfectPower`: behåll bakom flaggan tills du provat.** Modest (+5–9 %), skyddad av 20 s-vilotiden, och belönar just det risktagande du vill ha; kan aktiveras tillsammans med crystalDiff.
+- **`skillBonus`: behåll avstängd/justera.** Effekten är liten med boten (+4 %) och beror helt på hur högt en människa tar combon; mät med mänskligt spel innan beslut. Om den ska märkas kan steget justeras (till exempel +15 %/+30 %), men det ändrar de värden som skulle behållas och är inte gjort.
+- Tillsammans (komplett) ger systemet ca +25 % POWER per kristall och i mätningen 1–2 fler fyllningar per tre banor. Om det blir för generöst kan `crystalDiff` ensam räcka. Inga flaggor är aktiverade som standard.
+
+## Progression genom banor (kartläggning ur koden, ej provad i spel; inga ändringar gjorda)
+- **Poäng:** det finns ingen total över banor. `score` är banans poäng; `startLevel` nollställer den. Rekord sparas separat per skepp och bana (`score.ts`, `phantomstrike.record.<skepp>.<bana>`). Poängen försvinner alltså vid banövergång, men banrekorden finns kvar. Banövergången i spelet är i praktiken bana 1 → 2 (`goToLevel(2)` från slutskärmen); bana 3–4 nås bara via adressen.
+- **Vid banövergång (`startLevel`):** liv (3), bomber (2), POWER och fyllningar, combo, WEAPON UP-tid och pågående roulett nollställs; sköld nollställs i `reset()`. Ingenting följer med.
+- **Dödsfall:** ett liv förloras, combo nollställs; POWER, fyllningar, bomber och WEAPON UP-tiden behålls; den burna skölden försvinner (ersätts av en kort spawn-sköld).
+- **Bossentré:** fiendeskott och kristaller på banan försvinner; POWER, bomber och övrigt behålls. **Besegrad boss:** tillståndet blir `won` och slutskärmen visas; inget nollställs förrän nästa `startLevel`.
+- **Förslag (design, ej mätt):** (1) banpoäng läggs till en körningstotal som visas på slutskärmen, banrekorden behålls; (2) liv och bomber följer med men begränsade, till exempel liv upp till 3 och bomber upp till 2 vid starten av varje bana (alltså inget nytt övertag, men inga förluster av det intjänade i form av färre än i dag); (3) POWER, roulett, sköld, WEAPON UP och combo börjar om (annars staplas styrka mot bossarna); (4) skicklighet belönas via POWER-värdena och Perfect-bonusen, som är desamma på alla banor, så belöningen växer med skickligheten och inte med banans nummer; (5) EXTRA LIFE kvar som sällsynt (1 av 10) med maxgräns, överflödet blir poäng. Att låta liv/bomber följa med över tak 3/2 är en balansändring som kräver ditt beslut.
+
+## Raptors WEAPON UP: alternativ (ingenting ändrat, ej mätt)
+Orsaken (resonemang, ej bevisad): 1,5× skada spelar liten roll eftersom de flesta fiender dör på en träff; Phantoms solfjäder ger *täckning*. Identiteter som ska bevaras: Phantom bred och kraftfull, Raptor snabb, koncentrerad, precis. Inget målsökande huvudvapen.
+1. **Eldhastighet (rekommenderas att mäta först):** under WEAPON UP ×1,3–1,5 på salvfrekvensen med den tredje kanonen i mitten (skadan oförändrad per skott). Ger mer träffar per sekund mot *alla* fiender, passar "snabb och precis", gör uppgraderingen känd direkt och kopierar inte Phantoms bredd.
+2. **Tät fokuserad spridning:** de tre skotten med en mycket smal vinkel (ca ±2–3° mot Phantoms 9°) så att de konvergerar på ett avstånd; koncentrerad skada och en liten täckningsvinst, men mindre skillnad mot dagens läge.
+3. **Förlängd räckvidd och skotthastighet:** högre skotthastighet och längre liv på skotten under uppgraderingen, så att precisionsskytte på långt avstånd lönar sig; litet värde i närstrid.
+Förslag: mät 1 mot dagens 1,5× skada med samma bot (kills/min på banor med mest 1-träffsfiender), och välj efter det. Pierce, Overdrive, Homing Missiles, Shock Wave och specialförmågor ska inte röras.
+
+## Kvarstående och osäkerheter
+- Mätningarna är en bot, tre frön och 120 s, och banorna divergerar mellan konfigurationerna; absoluta antal är inte pålitliga, deterministiska värden (POWER per kristall) är det. Mänsklig uppsamlingsgrad, combo och Perfect-frekvens är okända.
+- Överflödesbonusens värde (500), progressionsförslaget och WEAPON UP-alternativen är designbedömningar. FPS är inte mätt; ändringen är några tal och en textsträng per belöning.
+
+# Phantom Energy System, fas B: Reward Experience (under manuell granskning)
+
+Koden: `src/entities.ts` (`FIRST_FILL_GOAL` 300, `firstFillDone`, `fillGoal()`, `perfectCount`, `refillBag(noWeaponSlots)`, hooken `perfect`), `src/tuning.ts`, `src/hud.ts` (ikoner, färger, mätarens puls och neon, `+25 POWER`), `src/audio.ts` (`playCrystal`, `playPerfectPower`, `playRewardSfx`), `src/main.ts` (hooks), `src/devtools.ts` (`?belonings`, bara dev). Tester: `phantomenergy.test.ts` (8 nya), `roulette`/`boss`/`triangles` anpassade (inga krav sänkta).
+
+## Logik (verifierat i tester, 803 godkända, `tsc` ren, produktionsbygget går igenom)
+- **Första fyllningen** på bana 1–2 kräver **300 POWER** och ger alltid **WEAPON UP**; den förbrukar en WEAPON UP-plats ur första påsen (påsen blir 9 platser: BOMB 3, SHIELD 3, WEAPON UP 2, LIFE 1, utan att börja med WEAPON UP och utan upprepning, frön 1–40). Därefter 500 och den viktade påsen. Överskjutande POWER sparas (290 + 30 → 20 kvar).
+- **Engångsregel:** `firstFillDone` nollställs bara vid bana 1 eller efter game over, aldrig av död eller bana 2. Bana 3–4 oförändrade (500).
+- **Värden:** kristallvärde 30 (var redan), livslängd **5 s** (var 4, testet i `triangles.test.ts` uppdaterat till 5), magnetradie oförändrad. **`perfectPower` är PÅ som standard** (+25 per räddning, en gång per räddning, spärrad av `slowRest`/`judged`); `crystalDiff` och `skillBonus` är kvar av. Överflöd +500 poäng och bomb-kills utan kristaller oförändrade.
+- HUD visar `POWER p / 300` före första belöningen och därefter `/ 500`.
+
+## Presentation (bara befintliga system)
+- Belöningsfärger/ikoner: WEAPON UP neonlila, SHIELD cyan, EXTRA BOMB guld/orange, EXTRA LIFE smaragd; små SVG-ikoner (sätts bara när belöningen byts). Den stora texten är nu en liten rad under mätaren (22 px, inte mitt på skärmen) med en 200 ms pop, så den skymmer inga fiender eller skott. Spelet pausas aldrig.
+- Mätaren: kort ljuspuls per kristall (en Web Animation åt gången), neonglöd som växer med fyllnadsgraden, `+25 POWER` vid Perfect.
+- Ljud (procedurella, spärrade: ett belöningsljud per 0,15 s, en kristallklang per 0,05 s): kristallklang vars tonhöjd stiger med mätaren, Perfect-klockspel, ett eget ljud per belöning och ett för överflöd. Kristallen ger också en liten gnista i befintlig partikelpool.
+- Dev-länk: `http://localhost:5199/?belonings&ododlig&fiender=0` (POWER startar på 250, en kristall läggs vid skeppet var 1,5 s).
+
+## Verifierat / ej verifierat
+- Verifierat i webbläsaren (headless): POWER-etikett 460/500 → 20/500 (överflöd sparas), WEAPON UP-rutan syns i neonlila med ikon under mätaren (skärmbild). Mätarpulsen, ljuden och övriga tre belöningars färger/ikoner är **inte** sedda eller hörda av mig; ljudens överlappning är bara begränsad av spärrar, inte provlyssnad.
+- **FPS ej mätt** (Intel HD 520). Per kristall: en kort Web Animation, ett par oscillatorer och en gnista; ingen ny render-loop, shader eller allokering per bildruta i spelkoden (HUD-delarna körs bara när värdet ändras).
+- Rewardsrutan på HUD:en för `perfect`-texten ligger vid `left: calc(50% + 280px)` och är inte kontrollerad mot smala fönster.
+
+## Raptors WEAPON UP och progression
+Inget implementerat. Förslaget (eldhastighet ×1,3–1,5 med tredje kanonen först, därefter tät fokuserad spridning) står i fas A2-avsnittet och väntar på granskning. Framtida standard för fem banor: totalpoäng genom alla banor, banrekord kvar, liv och intjänad POWER följer med, påsen fortsätter över banor, bomber och vapenuppgraderingar balanseras över hela spelet, och den snabba första fyllningen gäller en gång per spelomgång.

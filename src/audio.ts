@@ -89,6 +89,33 @@ export function playMenuMove(): void { menuBlip(660, 880, 0.05, 0.07); }
 export function playMenuSelect(): void { menuBlip(520, 1180, 0.08, 0.16); }
 export function playMenuBack(): void { menuBlip(520, 330, 0.06, 0.12); }
 
+/** Belönings- och kristallljud (fas B): korta, procedurella, med en spärr så att högst ett belöningsljud och en kristallklang klingar samtidigt. */
+let lastRewardSfx = -9, lastCrystalSfx = -9;
+function sfx(type: OscillatorType, f0: number, f1: number, at: number, len: number, vol: number): void {
+  if (!ctx) return;
+  const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len * 0.85);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.02);
+}
+/** Kristall absorberad: en ljus klang vars tonhöjd stiger med hur full POWER-mätaren är (ratio 0–1). */
+export function playCrystal(ratio: number): void {
+  if (!ctx || ctx.currentTime - lastCrystalSfx < 0.05) return; lastCrystalSfx = ctx.currentTime;
+  const k = 1 + Math.max(0, Math.min(1, ratio)) * 0.5;
+  sfx('triangle', 880 * k, 1760 * k, 0, 0.16, 0.07); sfx('sine', 1760 * k, 2640 * k, 0.02, 0.12, 0.035);
+}
+/** Perfect Cloak / Perfect Break Turn gav extra POWER: ett cyan klockspel i två toner. */
+export function playPerfectPower(): void { sfx('sine', 1320, 1980, 0, 0.22, 0.06); sfx('sine', 1760, 2640, 0.07, 0.26, 0.05); }
+/** Roulettens belöning (en klang per belöning, olika karaktär) eller 'overflow' (maxgräns: poängbonus). */
+export function playRewardSfx(kind: 'weapon' | 'shield' | 'bomb' | 'life' | 'overflow'): void {
+  if (!ctx || ctx.currentTime - lastRewardSfx < 0.15) return; lastRewardSfx = ctx.currentTime;
+  if (kind === 'weapon') { sfx('sawtooth', 330, 400, 0, 0.12, 0.04); sfx('sawtooth', 415, 500, 0.07, 0.12, 0.04); sfx('sawtooth', 495, 990, 0.14, 0.22, 0.045); }
+  else if (kind === 'shield') { sfx('sine', 988, 1568, 0, 0.4, 0.06); sfx('sine', 1318, 1976, 0.05, 0.4, 0.045); }
+  else if (kind === 'bomb') { sfx('triangle', 150, 55, 0, 0.32, 0.12); sfx('sine', 1100, 900, 0.03, 0.18, 0.05); }
+  else if (kind === 'life') { [523, 659, 784, 1047].forEach((f, i) => sfx('sine', f, f * 1.01, i * 0.08, 0.2, 0.06)); }
+  else { sfx('sine', 440, 392, 0, 0.14, 0.05); sfx('sine', 330, 294, 0.1, 0.16, 0.045); }
+}
+
 export function playShot(): void {
   if (!ctx) return;
   const t = ctx.currentTime;

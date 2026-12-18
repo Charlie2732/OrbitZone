@@ -7,7 +7,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
-import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playCrystal, playPerfectPower, playRewardSfx, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu } from './hud';
 import { COMBO_MAX } from './score';
@@ -169,12 +169,13 @@ const hooks: Hooks = {
     playExplosion();
   },
   scored(points, combo, theta, y, kind) { pops.add(points, combo, theta, y, kind); },
-  crystal() { playPickup(); },
+  crystal(c) { playCrystal(game.crystalPoints / game.fillGoal()); particles.emitHitSparks(c.theta, c.y, quality.level, 0.35); }, // klang som stiger med mätaren och en liten gnista (befintlig partikelpool)
+  perfect() { playPerfectPower(); },
   weapon() {
     announce('EXTRA BOMB'); // bana 1: bossen kommer när manuset är slut, inte när mätaren är full
     playPickup();
   },
-  roulette() { playPickup(); }, // rouletten har stannat (texten visas av hud.ts)
+  roulette(r) { playRewardSfx(game.roulette.bonus > 0 ? 'overflow' : r); }, // rouletten har stannat (texten visas av hud.ts)
   shieldBroke(s) { // den burna skölden tog en träff: inget liv förloras
     rumble(0.7, 0.5, 250, TUNING.rumble);
     renderer.addTrauma(0.2);

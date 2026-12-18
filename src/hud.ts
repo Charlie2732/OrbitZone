@@ -79,14 +79,28 @@ slowTrack.append(slowFill);
 slowEl.append(slowLabel, slowTrack);
 
 // Rouletten när POWER-mätaren blivit full (bana 1–2): en liten ruta under mätaren som snurrar och stannar, och en stor text mitt på skärmen när den stannat.
+/** Belöningen gick inte att få (maxgräns): visas som en poängbonus, till exempel BOMB FULL — SCORE BONUS. */
+const overflowText = (r: Reward): string => `${r === 'bomb' ? 'BOMB FULL' : r === 'shield' ? 'SHIELD ACTIVE' : r === 'life' ? 'LIVES FULL' : 'WEAPON UP'} — SCORE BONUS`;
 const REWARD_TEXT: Record<Reward, { name: string; color: string }> = {
-  bomb: { name: 'BOMB', color: '#ffd27a' }, shield: { name: 'SHIELD', color: '#b6ff5a' }, weapon: { name: 'WEAPON UP', color: '#ff8a5a' }, life: { name: 'EXTRA LIFE', color: '#ff6a9a' },
+  bomb: { name: 'EXTRA BOMB', color: '#ffb21a' }, shield: { name: 'SHIELD', color: '#4de1ff' }, weapon: { name: 'WEAPON UP', color: '#c45cff' }, life: { name: 'EXTRA LIFE', color: '#3dff8e' },
 };
+const svg = (inner: string): string => `<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" style="vertical-align:-3px;margin-right:8px">${inner}</svg>`;
+/** Ikoner per belöning (fasta SVG-strängar, sätts bara när belöningen byts, aldrig varje bildruta). */
+const REWARD_ICON: Record<Reward, string> = {
+  weapon: svg('<path d="M2 14 8 6l6 8M2 9l6-8 6 8"/>'),
+  shield: svg('<path d="M8 1l6 2.5V8c0 3.5-2.5 6-6 7-3.5-1-6-3.5-6-7V3.5z"/>'),
+  bomb: svg('<circle cx="7" cy="10" r="5"/><path d="M10 6l3-3"/>'),
+  life: svg('<path d="M8 14C2 10 1 6 3.5 4 5.5 2.5 7.5 3.5 8 5c.5-1.5 2.5-2.5 4.5-1C15 6 14 10 8 14z"/>'),
+};
+// POWER-mätarens återkoppling (fas B): ett kort ljuspuls per kristall, ökande neon när mätaren närmar sig full, och +25 POWER vid Perfect. En animation åt gången.
+let lastP = -1, lastFills = -1, pulseAnim: Animation | null = null, perfectSeen = 0, perfectAnim: Animation | null = null;
+const perfectEl = document.createElement('div');
+css(perfectEl, { position: 'fixed', top: '24px', left: 'calc(50% + 280px)', zIndex: '5', pointerEvents: 'none', opacity: '0', font: 'bold 14px monospace', letterSpacing: '2px', color: '#7dfcff', textShadow: '0 0 8px #30b8ff', whiteSpace: 'nowrap' });
 const REWARD_ORDER: Reward[] = ['bomb', 'shield', 'weapon', 'life'];
 const rouletteEl = document.createElement('div');
 css(rouletteEl, { position: 'fixed', top: '56px', left: '50%', transform: 'translateX(-50%)', zIndex: '5', pointerEvents: 'none', display: 'none', minWidth: '150px', padding: '3px 14px', boxSizing: 'border-box', textAlign: 'center', font: 'bold 15px monospace', letterSpacing: '3px', border: '2px solid currentColor', background: 'rgba(4,14,24,0.75)' });
 const rewardBig = document.createElement('div');
-css(rewardBig, { position: 'fixed', top: '36%', left: '0', right: '0', zIndex: '6', pointerEvents: 'none', textAlign: 'center', font: 'bold 56px monospace', letterSpacing: '8px', opacity: '0' });
+css(rewardBig, { position: 'fixed', top: '92px', left: '0', right: '0', zIndex: '6', pointerEvents: 'none', textAlign: 'center', font: 'bold 22px monospace', letterSpacing: '5px', opacity: '0' }); // liten rad under mätaren: skymmer inga fiender eller skott
 let rewardTimer = 0;
 // WEAPON UP: nedräkning (samma stil som de andra staplarna)
 const weaponEl = document.createElement('div');
@@ -159,7 +173,7 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, cryoEl, slowEl, weaponEl, rouletteEl, rewardBig, bar, end);
+  if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, cryoEl, slowEl, weaponEl, rouletteEl, rewardBig, perfectEl, bar, end);
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
   const hideBar = game.introHold > 0 && !(game.boss.active && game.boss.enter > 0 && game.entranceOn); // bana 1:s boss-entré visar sin mätare även om banintrots text ligger kvar (testlänken ?boss)
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
@@ -191,17 +205,18 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   // roulett: snurrar (byter ruta ca 14 gånger i sekunden) och stannar på belöningen; stor text mitt på skärmen när den stannat
   const rl = game.roulette, spinning = rl.t >= 0 && !rl.stopped;
   const shown: Reward = spinning ? REWARD_ORDER[Math.floor(rl.t * 14) % 4] : rl.reward;
-  set('roulette', rl.t < 0 ? 'off' : `${shown}${spinning ? 's' : 'k'}`, () => {
+  set('roulette', rl.t < 0 ? 'off' : `${shown}${spinning ? 's' : 'k'}${rl.bonus}`, () => {
     rouletteEl.style.display = rl.t < 0 ? 'none' : 'block';
-    rouletteEl.textContent = REWARD_TEXT[shown].name;
+    rouletteEl.innerHTML = REWARD_ICON[shown] + (!spinning && rl.bonus > 0 ? overflowText(rl.reward) : REWARD_TEXT[shown].name);
     rouletteEl.style.color = REWARD_TEXT[shown].color;
     rouletteEl.style.boxShadow = spinning ? 'none' : `0 0 14px ${REWARD_TEXT[shown].color}`;
   });
-  set('rewardbig', rl.t >= 0 && rl.stopped ? `${game.fills}:${rl.reward}` : 'off', () => {
+  set('rewardbig', rl.t >= 0 && rl.stopped ? `${game.fills}:${rl.reward}:${rl.bonus}` : 'off', () => {
     window.clearTimeout(rewardTimer);
     if (!(rl.t >= 0 && rl.stopped)) return;
     const r = REWARD_TEXT[rl.reward];
-    rewardBig.textContent = r.name; rewardBig.style.color = r.color; rewardBig.style.textShadow = `0 0 22px ${r.color}`;
+    rewardBig.innerHTML = REWARD_ICON[rl.reward] + (rl.bonus > 0 ? overflowText(rl.reward) : r.name); rewardBig.style.color = r.color; rewardBig.style.textShadow = `0 0 10px ${r.color}`;
+    rewardBig.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' }); // en liten pop när belöningen landar
     rewardBig.style.transition = 'none'; rewardBig.style.opacity = '1';
     rewardTimer = window.setTimeout(() => { rewardBig.style.transition = 'opacity 0.8s ease'; rewardBig.style.opacity = '0'; }, 1100);
   });
@@ -245,8 +260,17 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     set('mode', 'none', () => { bar.style.display = 'none'; });
   } else if (game.level <= 2) {
     set('mode', 'power', () => { track.style.borderColor = '#4de1ff'; track.style.boxShadow = '0 0 10px rgba(77,225,255,0.5)'; fill.style.background = 'linear-gradient(90deg,#1aa8ff,#7dfcff)'; label.style.color = '#9fefff'; bar.style.display = 'block'; });
-    const p = Math.min(FILL_GOAL, Math.round(game.crystalPoints));
-    set('fill', `${game.fills}:${p}`, () => { fill.style.transform = `scaleX(${p / FILL_GOAL})`; label.textContent = `POWER ${p} / ${FILL_GOAL}`; });
+    const goal = game.fillGoal(), p = Math.min(goal, Math.round(game.crystalPoints)), ratio = p / goal;
+    set('fill', `${game.fills}:${p}:${goal}`, () => {
+      fill.style.transform = `scaleX(${ratio})`; label.textContent = `POWER ${p} / ${goal}`;
+      track.style.boxShadow = `0 0 ${Math.round(8 + ratio * 16)}px rgba(77,225,255,${(0.4 + ratio * 0.5).toFixed(2)})`; // neonen växer mjukt när mätaren närmar sig full
+      if (game.fills === lastFills && p > lastP) { pulseAnim?.cancel(); pulseAnim = track.animate([{ filter: 'brightness(1.9)' }, { filter: 'brightness(1)' }], { duration: 260, easing: 'ease-out' }); } // kort puls när en kristall absorberas
+      lastP = p; lastFills = game.fills;
+    });
+    set('perfect', String(game.perfectCount), () => {
+      if (game.perfectCount > perfectSeen) { perfectEl.textContent = '+25 POWER'; perfectAnim?.cancel(); perfectAnim = perfectEl.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 1, transform: 'translateY(-4px)', offset: 0.6 }, { opacity: 0, transform: 'translateY(-8px)' }], { duration: 1100, fill: 'forwards' }); }
+      perfectSeen = game.perfectCount;
+    });
   } else {
     // Första fyllningen är blå, den andra grön (efter den kommer bossen).
     const green = game.fills >= 1;

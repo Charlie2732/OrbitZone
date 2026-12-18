@@ -217,7 +217,7 @@ describe('svårare att träffa och samla', () => {
   it('kortare skott, kristaller försvinner fortare och magneten når kortare', () => {
     expect(TUNING.bulletLife).toBe(0.8); // räckvidd 45 x 0,8 = 36 enheter (förut 0,6 = 27)
     expect(TUNING.enemyDodge).toBe(0.7);
-    expect(TUNING.crystalLife).toBe(4);
+    expect(TUNING.crystalLife).toBe(5); // Phantom Energy fas B: 5 s (var 4)
     expect(TUNING.crystalMagnet).toBe(6);
   });
 });

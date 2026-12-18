@@ -65,6 +65,16 @@ const RAIL_MIN_POWER = 0.25; // ett kort tryck ger en svag stråle
 const RAIL_HALF = 0.6; // strålens halva höjd för träff (plus fiendens egen storlek)
 export const SHOCK_TIME = 0.45; // sekunder chockvågen växer
 const SHOCK_PUSH = 28; // enheter/s som vågen knuffar fienderna utåt
+/** Phantom Energy fas A: påsen har tio platser (BOMB 3, SHIELD 3, WEAPON UP 3, EXTRA LIFE 1). */
+export const REWARD_BAG: readonly Reward[] = ['bomb', 'bomb', 'bomb', 'shield', 'shield', 'shield', 'weapon', 'weapon', 'weapon', 'life'];
+/** Kristallvärde per fiendetyp (bara med TUNING.crystalDiff = 1), skicklighetsbonus och Perfect-bonus (bara med skillBonus respektive perfectPower = 1). */
+export const CRYSTAL_BY_KIND: Partial<Record<EnemyKind, number>> = { skold: 30, spets: 35, tvilling: 40, fat: 45 };
+export const SKILL_BONUS: readonly [minCombo: number, mul: number][] = [[5, 1.2], [3, 1.1]];
+export const PERFECT_POWER = 25;
+/** Fas B: första POWER-fyllningen i en spelomgång (bana 1–2) kräver bara så här mycket och ger alltid WEAPON UP. Därefter FILL_GOAL. */
+export const FIRST_FILL_GOAL = 300;
+/** En dragen belöning som inte går att få (bombrad full, sköld redan på, liv på max) förbrukas ur påsen och blir en poängbonus (ingen POWER, så inga kedjor av nya snurr). Förslag: ca 10 kristallers poäng (crystalScore 50) eller ett kort combo-svep. */
+export const OVERFLOW_SCORE = 500;
 export const FILL_GOAL = 500; // så många kristallpoäng fyller mätaren en gång
 export const FILLS_TO_BOSS = 2; // varje fyllning ger en extra bomb. 2:a fyllningen: bossen kommer
 const CRYSTAL_PICKUP = 1.4;
@@ -262,6 +272,8 @@ export class EnemyBullet {
 }
 export class Crystal {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
+  /** POWER den ger när den plockas upp, bestämd när fienden besegrades (0 = standardvärdet crystalValue). */
+  value = 0;
 }
 export class Bullet {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
@@ -314,6 +326,8 @@ export interface Hooks {
   weapon?(fills: number): void;
   /** Bana 1–2: mätaren blev full och rouletten har stannat på en belöning. */
   roulette?(reward: Reward): void;
+  /** Perfect Cloak / Perfect Break Turn gav extra POWER (för ljud). */
+  perfect?(amount: number): void;
   /** Den burna skölden tog en träff. */
   shieldBroke?(s: Ship): void;
   /** Bana 1:s manus: en stor våg varnas i förväg. */
@@ -416,7 +430,7 @@ export class Game {
   bossDone = false;
   bombs = BOMBS;
   /** Rouletten (bana 1–2, full POWER-mätare): t = sekunder sedan den började snurra (-1 = ingen), reward = vad den stannar på. Belöningen gäller direkt; snurran är bara för ögat. */
-  roulette = { t: -1, reward: 'bomb' as Reward, stopped: false };
+  roulette = { t: -1, reward: 'bomb' as Reward, stopped: false, bonus: 0 };
   /** WEAPON UP: sekunder kvar. */
   weaponT = 0;
   endlessBombs = false; // ?bomber: bomberna tar aldrig slut, bara för test
@@ -481,11 +495,12 @@ export class Game {
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
     this.level = level;
+    if (level === 1 || this.state === 'over') this.firstFillDone = false; // ny spelomgång (bana 1 eller efter game over): den snabba första belöningen gäller igen, annars bara en gång
     this.state = 'play'; this.lives = LIVES; this.fills = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
     this.stageTime = 0; this.fleetCount = 0; // bana 2:s manus börjar om
-    this.score = 0; this.combo = 1; this.comboT = 0; this.bestCombo = 1; this.kills = 0; this.runTime = 0; this.bombSum = 0; this.bombSumT = 0;
-    this.roulette.t = -1; this.roulette.stopped = false; this.weaponT = 0;
+    this.score = 0; this.combo = 1; this.comboT = 0; this.bestCombo = 1; this.kills = 0; this.runTime = 0; this.bombSum = 0; this.bombSumT = 0; this.perfectCount = 0;
+    this.roulette.t = -1; this.roulette.stopped = false; this.roulette.bonus = 0; this.weaponT = 0; this.bag.length = 0; this.lastReward = null;
     this.wd?.reset(this.wdSeed ?? ((Math.random() * 4294967296) >>> 0));
     this.l1 = { alert: false, swarm: false, heavy: false, peak: false, quiet: false, warning: false, side: 1, timer: 0, n: 0 }; this.l1Flee = false; this.cityAlert = 0;
     for (const c of this.crystals) c.alive = false;
@@ -580,11 +595,18 @@ export class Game {
     this.placeEnemy(e, this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 2.2));
   }
 
+  /** Kristallvärdet bestäms när fienden besegras (combo efter den här killen). Standard: crystalValue för alla. */
+  crystalValueFor(kind: EnemyKind): number {
+    let v = TUNING.crystalDiff > 0 ? CRYSTAL_BY_KIND[kind] ?? TUNING.crystalValue : TUNING.crystalValue;
+    if (TUNING.skillBonus > 0) for (const [min, mul] of SKILL_BONUS) if (this.combo >= min) { v = Math.round(v * mul); break; }
+    return v;
+  }
+
   /** Varje fiende du skjuter ner släpper en lysande kristall. */
   private dropCrystal(e: Enemy): void {
     const c = this.crystals.find((x) => !x.alive);
     if (!c) return;
-    c.alive = true; c.theta = e.theta; c.y = e.y; c.life = TUNING.crystalLife;
+    c.alive = true; c.theta = e.theta; c.y = e.y; c.life = TUNING.crystalLife; c.value = this.crystalValueFor(e.kind);
     c.velTheta = ((Math.random() - 0.5) * 3) / RADIUS; c.velY = 1 + Math.random() * 2;
   }
 
@@ -899,22 +921,11 @@ export class Game {
       const d = Math.hypot(dx, dy);
       if (d < CRYSTAL_PICKUP) {
         c.alive = false;
-        this.crystalPoints += TUNING.crystalValue;
+        const value = c.value > 0 ? c.value : TUNING.crystalValue; c.value = 0;
         const endless = this.level === 1 || this.level === 2; // bana 1–2: POWER fylls hela banan och bossen kommer av manuset, aldrig av mätaren
         if (endless) { this.score += TUNING.crystalScore; if (this.comboT > 0) this.comboT = Math.min(TUNING.comboWindow, this.comboT + TUNING.crystalComboTime); }
         hooks.crystal?.(c);
-        if (endless && this.crystalPoints >= FILL_GOAL) {
-          this.fills++;
-          this.crystalPoints -= FILL_GOAL;
-          this.spinRoulette();
-        } else if (!endless && this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
-          this.fills++;
-          this.bombs = Math.min(MAX_BOMBS, this.bombs + 1);
-          this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
-          this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
-          hooks.weapon?.(this.fills);
-          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3 && !this.isoKind) { this.startBoss(hooks); return; }
-        }
+        if (this.gainPower(value, hooks)) return;
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
         const pull = (1 - d / TUNING.crystalMagnet) * 20 * dt;
         c.theta = wrapAngle(c.theta + ((dx / d) * pull) / RADIUS);
@@ -922,6 +933,35 @@ export class Game {
       }
     }
   }
+
+  /** POWER in i mätaren och fyllningarna (roulett på bana 1–2, extra bomb och boss på de andra). Returnerar true om bossen startade. Delas av kristallerna och Perfect-bonusen. */
+  private gainPower(amount: number, hooks: Hooks): boolean {
+    this.crystalPoints += amount;
+    const endless = this.level === 1 || this.level === 2;
+    const goal = this.fillGoal();
+    if (endless && this.crystalPoints >= goal) {
+      this.fills++;
+      this.crystalPoints -= goal; // överskottet sparas till nästa mätare
+      this.spinRoulette();
+    } else if (!endless && this.crystalPoints >= FILL_GOAL && this.fills < FILLS_TO_BOSS) {
+      this.fills++;
+      this.bombs = Math.min(MAX_BOMBS, this.bombs + 1);
+      this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
+      this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
+      hooks.weapon?.(this.fills);
+      if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3 && !this.isoKind) { this.startBoss(hooks); return true; }
+    }
+    return false;
+  }
+
+  /** Första fyllningen i en spelomgång (bana 1–2) kräver FIRST_FILL_GOAL och ger alltid WEAPON UP; sedan FILL_GOAL. Sätts först av den första fyllningen, och en död återaktiverar den inte. */
+  firstFillDone = false;
+  fillGoal(): number { return (this.level === 1 || this.level === 2) && !this.firstFillDone ? FIRST_FILL_GOAL : FILL_GOAL; }
+  /** Antal Perfect-bonusar (HUD visar +25 POWER när den ökar). */
+  perfectCount = 0;
+
+  /** Perfect Cloak / Perfect Break Turn: +PERFECT_POWER (bara med perfectPower = 1). Anropas bara där slow motion-räddningen redan godkänts (vilotiden slowEvery gäller), en gång per räddning. */
+  private perfectPower(hooks: Hooks): void { if (TUNING.perfectPower > 0 && this.state === 'play') { this.perfectCount++; hooks.perfect?.(PERFECT_POWER); this.gainPower(PERFECT_POWER, hooks); } }
 
   /** Tefatets fasta plats i banan (theta). Det står stilla: följer varken skeppet eller kameran. */
   private ufoAnchor = 0;
@@ -2435,8 +2475,36 @@ export class Game {
     }
   }
 
-  /** Slumpar en belöning efter vikterna i tuning.ts. Det som inte går att få just nu (full bombrad, sköld redan på, fulla liv) tas bort, och de andra delar på chansen. r = 0–1 (för test). */
+  /** Slumpkällan för påsen (0–1). Testerna sätter en seedad. */
+  rewardRng: () => number = Math.random;
+  private bag: Reward[] = []; private lastReward: Reward | null = null;
+  private refillBag(noWeaponSlots = 0): void { // noWeaponSlots: antal WEAPON UP-platser som redan är förbrukade (första belöningen) // slumpar fram en ordning utan två lika intill varandra och utan att börja med förra belöningen (försöker om när det kör fast)
+    const b = this.bag, left = { bomb: 3, shield: 3, weapon: 3, life: 1 } as Record<Reward, number>;
+    for (let tries = 0; tries < 200; tries++) {
+      b.length = 0; left.bomb = 3; left.shield = 3; left.weapon = 3 - noWeaponSlots; left.life = 1;
+      let prev: Reward | null = this.lastReward, stuck = false;
+      for (let n = 0; n < REWARD_BAG.length - noWeaponSlots && !stuck; n++) {
+        let total = 0;
+        for (const k of REWARDS) if (k !== prev) total += left[k];
+        if (total <= 0) { stuck = true; break; }
+        let x = this.rewardRng() * total, pick: Reward = 'weapon';
+        for (const k of REWARDS) { if (k === prev || left[k] <= 0) continue; if ((x -= left[k]) < 0) { pick = k; break; } pick = k; }
+        left[pick]--; b.push(pick); prev = pick;
+      }
+      if (!stuck) return;
+    }
+    b.length = 0; b.push(...REWARD_BAG); // omöjligt att nå i praktiken
+  }
+  /** Blandningspåsen: tio platser, hela påsen delas ut innan en ny blandas. Samma belöning aldrig två gånger i följd (inte heller mellan påsar). Ordningen är fast när påsen blandats: en belöning som inte går att få just nu hoppas INTE över utan förbrukas ur påsen och blir en poängbonus (spinRoulette). */
+  private pickFromBag(): Reward {
+    if (this.bag.length === 0) this.refillBag();
+    const k = this.bag.shift()!; this.lastReward = k;
+    return k;
+  }
+
+  /** Slumpar en belöning: blandningspåsen (standard) eller, med rewardBag = 0, efter vikterna i tuning.ts. Det som inte går att få just nu (full bombrad, sköld redan på, fulla liv) tas bort, och de andra delar på chansen. r = 0–1 (för test). */
   pickReward(r = Math.random()): Reward {
+    if (TUNING.rewardBag > 0) return this.pickFromBag();
     const w: Record<Reward, number> = { bomb: TUNING.rouletteBomb, shield: TUNING.rouletteShield, weapon: TUNING.rouletteWeapon, life: TUNING.rouletteLife };
     if (this.bombs >= MAX_BOMBS) w.bomb = 0;
     if (this.ship.carried) w.shield = 0;
@@ -2450,9 +2518,14 @@ export class Game {
 
   /** Mätaren är full: belöningen gäller direkt, rouletten snurrar TUNING.rouletteSpin sekunder bara för visningen. */
   private spinRoulette(): void {
-    const reward = this.pickReward();
-    this.roulette.t = 0; this.roulette.reward = reward; this.roulette.stopped = false;
-    if (reward === 'bomb') { this.bombs = Math.min(MAX_BOMBS, this.bombs + 1); this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); } // skepp 2: railgunen fylls på som bomberna
+    let reward: Reward;
+    if (!this.firstFillDone) { // första belöningen: alltid WEAPON UP, och den tar en WEAPON UP-plats ur den första påsen (övriga ordnas utan att börja med WEAPON UP)
+      this.firstFillDone = true; reward = 'weapon'; this.lastReward = 'weapon'; this.refillBag(1);
+    } else reward = this.pickReward();
+    this.roulette.t = 0; this.roulette.reward = reward; this.roulette.stopped = false; this.roulette.bonus = 0;
+    const full = (reward === 'bomb' && this.bombs >= MAX_BOMBS) || (reward === 'shield' && this.ship.carried) || (reward === 'life' && this.lives >= TUNING.maxLives);
+    if (full) { this.roulette.bonus = OVERFLOW_SCORE; this.score += OVERFLOW_SCORE; } // ingen POWER: det kunde ge kedjor av nya snurr
+    else if (reward === 'bomb') { this.bombs = Math.min(MAX_BOMBS, this.bombs + 1); this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); } // skepp 2: railgunen fylls på som bomberna
     else if (reward === 'shield') this.ship.carried = true;
     else if (reward === 'weapon') this.weaponT = TUNING.weaponUpTime;
     else this.lives = Math.min(TUNING.maxLives, this.lives + 1);
@@ -2565,13 +2638,13 @@ export class Game {
     if (this.boss.enter > 0) return; // under entrén skadar ingenting
     if (ship.dodgeLeft > 0 && ship.cloak) { // Phantom: osynlig, allt går förbi. Bedöms hela tiden: passerar ett skott nära ger det slow motion (en gång per vilotid)
       ship.dodgeFrom = ship.y;
-      if (this.alwaysSlow ? !ship.judged : ship.slowRest <= 0 && this.lastMoment()) { ship.judged = true; ship.saves++; ship.slowRest = TUNING.slowEvery; }
+      if (this.alwaysSlow ? !ship.judged : ship.slowRest <= 0 && this.lastMoment()) { ship.judged = true; ship.saves++; ship.slowRest = TUNING.slowEvery; this.perfectPower(hooks); }
       return;
     }
     if (ship.dodgeLeft > 0) { // väjningen: allt går förbi
       if (!ship.judged) { // bedöms bara i ögonblicket du väjer
         ship.judged = true;
-        if (this.alwaysSlow || (ship.slowRest <= 0 && this.lastMoment())) { ship.saves++; ship.slowRest = TUNING.slowEvery; }
+        if (this.alwaysSlow || (ship.slowRest <= 0 && this.lastMoment())) { ship.saves++; ship.slowRest = TUNING.slowEvery; this.perfectPower(hooks); }
       }
       return;
     }

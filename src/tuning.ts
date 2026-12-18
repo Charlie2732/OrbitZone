@@ -240,6 +240,10 @@ export interface Tuning {
   rouletteShield: number; // vikt för SHIELD
   rouletteWeapon: number; // vikt för WEAPON UP
   rouletteLife: number; // vikt för EXTRA LIFE (sällsynt: 10 av 100 = 1 gång på 10)
+  rewardBag: number; // Phantom Energy fas A: 1 = viktad blandningspåse (standard), 0 = den gamla slumpen med vikterna ovan (för A/B)
+  crystalDiff: number; // 0 = alla kristaller är crystalValue värda (standard), 1 = värde per fiendetyp (Enforcer 30, Interceptor 35, Gemini 40, Hunter 45)
+  skillBonus: number; // 0 = av (standard), 1 = combo x3–4 ger +10 % och x5+ +20 % kristallvärde
+  perfectPower: number; // 0 = av (standard), 1 = Perfect Cloak och Perfect Break Turn ger +25 POWER
   rouletteSpin: number; // hur länge rouletten snurrar innan den stannar (s)
   weaponUpTime: number; // WEAPON UP: så länge det varar (s)
   weaponUpFan: number; // WEAPON UP på Phantom: vinkeln (grader) mellan mittskottet och sidoskotten i solfjädern
@@ -337,7 +341,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'bossRingEvery', group: 'Boss', label: 'Skottring var (s)', min: 2, max: 20, step: 1, value: 5 },
   { key: 'bossRingGap', group: 'Boss', label: 'Lucka i ringen (kulor)', min: 0, max: 8, step: 1, value: 3 },
   { key: 'bossDodge', group: 'Boss', label: 'Bossen väjer (chans)', min: 0, max: 1, step: 0.05, value: 0.5 },
-  { key: 'crystalLife', group: 'Boss', label: 'Kristallen ligger kvar (s)', min: 2, max: 20, step: 0.5, value: 4 },
+  { key: 'crystalLife', group: 'Boss', label: 'Kristallen ligger kvar (s)', min: 2, max: 20, step: 0.5, value: 5 },
   { key: 'crystalMagnet', group: 'Boss', label: 'Magnetens räckvidd', min: 1.5, max: 8, step: 0.5, value: 6 },
   { key: 'bombRange', group: 'Skott', label: 'Bombens räckvidd', min: 10, max: 60, step: 1, value: 28 },
   { key: 'shipHit', group: 'Skepp', label: 'Träffyta ditt plan', min: 0.1, max: 1, step: 0.05, value: 0.6 },
@@ -409,6 +413,10 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'rouletteShield', group: 'Roulett', label: 'Vikt: SHIELD', min: 0, max: 100, step: 1, value: 30 },
   { key: 'rouletteWeapon', group: 'Roulett', label: 'Vikt: WEAPON UP', min: 0, max: 100, step: 1, value: 30 },
   { key: 'rouletteLife', group: 'Roulett', label: 'Vikt: EXTRA LIFE (10 = ca 1 av 10)', min: 0, max: 100, step: 1, value: 10 },
+  { key: 'rewardBag', group: 'Roulett', label: 'Blandningspåse (1 = på, 0 = gammal slump)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'crystalDiff', group: 'Roulett', label: 'Kristallvärde per fiendetyp (A/B, av)', min: 0, max: 1, step: 1, value: 0 },
+  { key: 'skillBonus', group: 'Roulett', label: 'Combo-bonus på kristallvärde (A/B, av)', min: 0, max: 1, step: 1, value: 0 },
+  { key: 'perfectPower', group: 'Roulett', label: 'Perfect-bonus +25 POWER (på)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'rouletteSpin', group: 'Roulett', label: 'Snurr (s)', min: 0.2, max: 2, step: 0.1, value: 0.6 },
   { key: 'weaponUpTime', group: 'Roulett', label: 'WEAPON UP: längd (s)', min: 3, max: 30, step: 1, value: 10 },
   { key: 'weaponUpFan', group: 'Roulett', label: 'WEAPON UP: solfjäderns vinkel (°)', min: 2, max: 25, step: 1, value: 9 },
