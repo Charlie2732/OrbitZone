@@ -13,6 +13,7 @@ import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
 import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE } from './enforcerai';
+import { IntBrain, intRoll, intThink, intSteer, intRecovering, intMayFire, intAttacking, INT_THINK, INT_STALK, INT_SETUP, INT_STRIKE } from './interceptorai';
 import { PL_FIRE, inPlasma } from './boss1plasma';
 import { BURST_LIFE, BURST_MAX_LIVE } from './boss1burst';
 import { SH_ON, SHIELD_PAD } from './boss1shield';
@@ -229,6 +230,8 @@ export class Enemy {
   hp = 0; hitFlash = 0;
   /** Bana 1:s Enforcer: egen hjärna (skapas första gången den behövs, aldrig per bildruta). */
   eb: EnfBrain | null = null;
+  /** Bana 1:s Interceptor: egen hjärna (interceptorai.ts). */
+  ib: IntBrain | null = null;
 }
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
@@ -556,6 +559,8 @@ export class Game {
   // --- Cloak och fienders mållåsning: medan Phantom är osynlig får ingen AI läsa det verkliga läget. Varje AI (seed = e.phase) söker individuellt kring det SENAST SEDDA läget (frysta håll, ingen fart efter ca 0,35 s) och återupptäcker dig efter en egen reaktionstid.
   /** Heavy Plasma Bolt: hur många Enforcers som laddar just nu / lever (föregående bildruta), samt senaste avfyrningen. */
   enfAtt = 0; enfAttNext = 0; enfAlive = 0; enfAliveNext = 0; private enfLastRelease = -9;
+  /** Interceptor: antal anfall (Setup eller Strike) förra bildrutan, och när det senaste anfallet började (max 2, minst 1,2 s emellan). */
+  intAtt = 0; intAttNext = 0; private intLastStart = -9;
   private aiSeen = { theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 as 1 | -1 };
   private aiCloaked = false; private aiCloakT = 0; private aiReveal = Infinity; private aiHad = false;
   private aiOut: Perceived = { alive: true, theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 };
@@ -1282,7 +1287,7 @@ export class Game {
     if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
-    this.enfAtt = this.enfAttNext; this.enfAlive = this.enfAliveNext; this.enfAttNext = 0; this.enfAliveNext = 0; // Enforcers attackplatser (en bildruta i släp)
+    this.intAtt = this.intAttNext; this.intAttNext = 0; this.enfAtt = this.enfAttNext; this.enfAlive = this.enfAliveNext; this.enfAttNext = 0; this.enfAliveNext = 0; // Enforcers attackplatser (en bildruta i släp)
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (e.kind === 'jagare') { this.updateHunter(e, dt, hooks); continue; }
@@ -1293,6 +1298,7 @@ export class Game {
       let wantTheta: number;
       let wantY: number;
       let accT = 3, accY = 3;
+      const isInt = e.kind === 'spets' && this.level === 1 && this.boss.enter <= 0 && !this.l1Flee;
       const isEnf = e.kind === 'skold' && this.level === 1 && !this.homingMissiles && !this.l1Flee && this.boss.enter <= 0 && !e.guard; // vaktar den en kristall gäller den gamla flockregeln
       // Fiender som kommer bakifrån (bakom skeppet, sett från dit det tittar) rör sig snabbare än de som kommer framifrån.
       const behind = ship.alive && angleDiff(e.theta, ship.theta) * ship.facing < 0 ? TUNING.enemyBehindMul : 1;
@@ -1329,6 +1335,18 @@ export class Game {
         wantTheta = Math.sign(d) * Math.min((TUNING.enemySpeed * 1.6 * e.speedMul * behind) / RADIUS, Math.abs(d) * 3);
         const height = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + (e.role % 2 === 0 ? 3 : -3) + 2.5 * Math.sin(this.time * 0.7 * e.wander + e.phase * 2))); // varannan ovanför, varannan under din nos
         wantY = (height - e.y) * 0.9;
+      } else if (isInt && ship.alive) {
+        // Alien Interceptor: egen hjärna (interceptorai.ts), dt-baserad och Cloak-säker (ser bara perceive()).
+        const b = e.ib ?? (e.ib = new IntBrain());
+        if (b.seed !== e.phase) { intRoll(b, e.phase); b.dir = e.dir; } // ny individ (eller respawn): behåll nosens riktning, ingen vändning
+        b.acc += dt; b.think -= dt;
+        if (b.think <= 0) { b.think = INT_THINK * (0.85 + 0.3 * b.aggr); intThink(b, ship.velTheta * RADIUS, ship.velY, this.aiCloaked); }
+        const contact = (ENEMY_DEFS.spets.radius * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
+        const prev = b.state;
+        intSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.y, ship.velY, e.velTheta * RADIUS, contact, this.intAtt < 2 && this.time - this.intLastStart > 1.2 && !this.aiCloaked, Y_MIN, Y_MAX, e.y, ship.velTheta * RADIUS, e.velY);
+        if (prev === INT_STALK && b.state === INT_SETUP) { this.intAtt++; this.intLastStart = this.time; } // en attackplats tas
+        if (intAttacking(b)) this.intAttNext++;
+        wantTheta = b.wantVx / RADIUS; wantY = b.wantVy; accT = accY = b.gain; e.dir = b.dir;
       } else if (TRIANGLE_KINDS.includes(e.kind)) {
         // Trianglar gör anfall: de flyger rakt mot spelaren, siktar in sig på spelarens höjd, skjuter rakt fram,
         // flyger förbi och vänder utom bild för nästa anfall. De vänder aldrig synligt.
@@ -1372,8 +1390,8 @@ export class Game {
         wantTheta = e.speedMul * 0.1;
         wantY = 0;
       }
-      wantY += Math.sin(this.time * 1.7 + e.phase) * (isEnf ? 0 : 2);
-      if (!fleeing) { if (isEnf && e.eb) this.dodge(e, dt, enfRecovering(e.eb) ? 0 : TUNING.enemyDodge * (e.eb.dodgeP / 0.7)); else this.dodge(e, dt); }
+      wantY += Math.sin(this.time * 1.7 + e.phase) * (isEnf || (isInt && ship.alive) ? 0 : 2);
+      if (!fleeing) { if (isEnf && e.eb) this.dodge(e, dt, enfRecovering(e.eb) ? 0 : TUNING.enemyDodge * (e.eb.dodgeP / 0.7)); else if (isInt && e.ib && ship.alive) this.dodge(e, dt, intRecovering(e.ib) || e.ib.state === INT_STRIKE ? 0 : TUNING.enemyDodge * (e.ib.dodgeP / 0.7)); else this.dodge(e, dt); } // Interceptor: ingen väjning under Strike eller Recover
       e.velTheta = approach(e.velTheta, wantTheta, accT, dt);
       // Under väjningen följer farten en mjuk klockkurva (noll i början och slutet), så rörelsen ser ut som ett styrt undanglid.
       e.velY = e.dodgeTime > 0
@@ -1388,6 +1406,7 @@ export class Game {
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
           if (isEnf) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara via hjärnan (Heavy Plasma Bolt, se releaseBolt)
+          else if (isInt && e.ib && !intMayFire(e.ib)) e.fireTimer = 0.05; // Interceptor: skottet (oförändrad rytm) kan bara avfyras under Strike
           else this.fireEnemy(e, hooks);
         }
       }

@@ -64,3 +64,28 @@ Manuellt testad och godkänd av användaren. Koden: `src/enforcerai.ts` (hjärna
 ## Mätning
 - Användarens Intel HD 520 ger ca 21 fps i spelet (mätt av användaren efter fas B). Headless A/B med 11 Enforcers (`ab.mjs`, ±1–1,5 fps brus) visade ingen försämring mot före fas B. Spelet är GPU-bundet (CPU ca 30 %).
 - Teknik att använda vid fortsatt arbete: Enemy Test Arena (`?fiendetyp=enforcer&fiender=N&enemydebug`, se avsnittet ovan).
+
+# Alien Interceptor (bana 1, typ `spets`): fas A, manuellt godkänt flygbeteende
+
+Manuellt testad av användaren: flygbeteendet är betydligt bättre, kollisionerna har minskat, enstaka kollisioner när spelaren själv korsar flygbanan är acceptabla. Koden: `src/interceptorai.ts` (hjärnan), `src/entities.ts` (grenen `isInt`, attackplatser `intAtt`), `src/render.ts` (`agile`-flaggan i `writeTriangle`), `src/enemydebug.ts` (tillståndsnamn). Gäller bara Interceptor på bana 1. Enforcer, Gemini, Hunter, bossar och andra banor är orörda.
+
+## Hjärnan
+- Tillstånd: Stalk, Setup, Strike, Break, Recover, Search. Beslut ca 5 Hz (förskjutna per individ), styrning varje bildruta med dt-baserad tidskonstant (fps-oberoende, testat vid 21/60/120). Inga allokeringar efter att hjärnan skapats.
+- Personlighet slumpas en gång per individ (seed = `e.phase`): aggressivitet, risk, vighet, precision, reaktion, tålamod. Strike-fart 20–25 u/s (individuell), Stalk-fart 13–20 u/s.
+- Attackplatser: högst två samtidiga Setup/Strike, minst 1,2 s mellan nya attacker. Recover efter hårda avbrott, utan väjning. Ingen Squad ännu.
+- Vapnet är oförändrat (`fireTriangle`, skottsort `lang`) men avfyras nu bara under Strike. Det ersätts i fas B av ett unikt grönt plasmavapen.
+- Cloak och Perfect Cloak: hjärnan läser bara `Game.perceive()`. Osynlig: Break/Search, inget nytt Strike.
+
+## Säkerhetsmarginal (justerad efter manuellt test)
+- Redan i Setup (igen vid Setups slut och när linjen låses, 28 enheter före) förutsägs din höjd vid passagen och minst `INT_MIN_PASS` = 3,5 enheter rum krävs på någon sida. Annars avbryts anfallet: ny vinkel och ny höjdnivå (Stalk), eller kontrollerat Break om Strike redan pågår.
+- Planerad sida behålls (ingen växling). I ett låst anfall är planen den enda styrsignalen; avböjningen (förutsägelse 0,8 s framåt, räckvidd ca 5 enheter, tak 14 u/s) går åt samma håll. I övriga tillstånd böjer den av i höjd.
+- Riktningsbyte högst var 0,6 s (`dirT`), nytt frö behåller nosens riktning.
+- Träffytor och kollisionsregler är oförändrade; spelaren kan fortfarande kollidera genom att flyga in i dess färdväg.
+
+## Tester och kvarstående problem
+- `tests/unit/interceptorai.test.ts`: Strike-fart, passagemarginal >3,5, fps-oberoende, attackplatser, Recover, Cloak, inga kontakter mot flygande skepp. Passerade vid senaste körningarna.
+- Enforcers tester (`enforcerai`, `enforcerattack`) passerade på 12 fröer, både före Interceptor och nu: Enforcer opåverkad.
+- **Flyttat till fas B (vapnet ersätts):** `triangles.test.ts` "skjuter riktade skott rakt fram bara när spelaren ligger framför nosen på samma höjd" (förutsätter det gamla vapnets beteende; min omskrivning faller på alla fröer 1–12 och är ej löst) och `ship.test.ts` "varje typ skjuter sitt eget vapen" för `spets` (förväntar skott inom 0,05 s, men Interceptor skjuter nu bara under Strike). Testkraven är inte sänkta och testerna är inte dolda; de faller tills fas B.
+- **Osäkert:** `triangles.test.ts` "Interceptor byter riktning kontrollerat…" föll på fröna 4–6 före `dirT`-spärren men inte på 1–12 efteråt. Vi vet inte om orsaken var fladder eller tidsgränsen (höjd till 60 s, kravet oförändrat); behöver seedad bekräftelse. "rör sig åt sin riktning" föll en gång (frö 9), ouppklarat.
+- Kända sedan tidigare, finns också före Interceptor: "skjuter dit du är på väg, inte dit du är" och "vaktar en kristall du inte har hämtat" (se teknisk skuld ovan).
+- Ingen full testsvit är körd efter de sista ändringarna. FPS: en enda mätning (11 Interceptors, 25,4 fps) i nivå med tidigare.
