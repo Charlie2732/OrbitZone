@@ -154,3 +154,27 @@ export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
   root.append(cards, two, wp, same);
   return root;
 }
+
+export interface ShipSummary { name: string; sub: string; tagline: string; colour: string; items: { key: string; title: string; text: string }[] }
+
+/** Den korta sammanfattningen i skeppsvalet (tre förmågor). Siffrorna läses live ur samma värden som de fullständiga korten (SHIP DETAILS), så de kan inte skilja sig åt. */
+export function shipSummary(id: 'klinga' | 'jakt'): ShipSummary {
+  if (id === 'klinga') {
+    return {
+      name: 'PHANTOM', sub: 'ALIEN INTERCEPTOR', colour: '#d94dff', tagline: 'Recovered from a crash site. Reverse-engineered by humans.',
+      items: [
+        { key: 'V', title: 'OVERDRIVE', text: `${num(TUNING.burstMul)}× fire rate · ${num(TUNING.burstTime)} s · ${num(TUNING.burstCooldown, 0)} s recharge` },
+        { key: 'B', title: 'SHOCK WAVE', text: `${num(TUNING.bombRange, 0)}-unit radius · destroys enemies and shots` },
+        { key: 'SHIFT', title: 'CLOAK', text: `${num(CLOAK_TIME, 0)} s untouchable · keep flying and shooting` },
+      ],
+    };
+  }
+  return {
+    name: 'RAPTOR', sub: 'STEALTH FIGHTER', colour: '#3a9bff', tagline: 'Designed by human engineers. Built to take back our skies.',
+    items: [
+      { key: 'V', title: 'PIERCE', text: `Piercing shots · ${num(TUNING.pierceTime)} s · ${num(TUNING.pierceCooldown, 0)} s recharge` },
+      { key: 'B', title: 'HOMING MISSILES', text: `${num(TUNING.missileCount, 0)} missiles · ${num(TUNING.missileBlast)}-unit blast radius` },
+      { key: 'SHIFT', title: 'BREAK TURN', text: `${num(SWERVE_TIME)} s untouchable · ${num(SWERVE_REST)} s cooldown` },
+    ],
+  };
+}

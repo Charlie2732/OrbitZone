@@ -17,7 +17,7 @@ import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { showStageIntro, STAGE_TOTAL } from './stageintro';
-import { titleVisible, titleStage, dismissTitle, setShipPicker, cycleShip, menuMove, menuActivate, menuBack, revealMenu, selectBack } from './titlescreen';
+import { titleVisible, titleStage, setShipPicker, menuMove, menuActivate, menuBack, revealMenu, selectBack, selectMove, selectFocus, selectActivate } from './titlescreen';
 import { PICKABLE, savedShip, saveShip } from './shipchoice';
 import type { ShipModelId } from './shipmodel';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
@@ -111,10 +111,13 @@ window.addEventListener('keydown', (e) => { // namnbilden: valfri tangent går v
     else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') menuActivate(); else if (e.code === 'Escape' || e.code === 'Backspace') menuBack();
     return;
   }
-  if (e.code === 'Escape' || e.code === 'Backspace') selectBack(); // skeppsvalet: tillbaka till huvudmenyn
-  else if (e.code === 'ArrowLeft' || e.code === 'KeyA') cycleShip(-1);
-  else if (e.code === 'ArrowRight' || e.code === 'KeyD') cycleShip(1);
-  else if (e.code === 'Enter' || e.code === 'NumpadEnter') dismissTitle();
+  // skeppsvalet: vänster/höger byter skepp, upp/ner flyttar markeringen, Enter väljer, Escape går tillbaka (först ur SHIP DETAILS)
+  if (e.code === 'Escape' || e.code === 'Backspace') selectBack();
+  else if (e.code === 'ArrowLeft' || e.code === 'KeyA') selectMove(-1);
+  else if (e.code === 'ArrowRight' || e.code === 'KeyD') selectMove(1);
+  else if (e.code === 'ArrowUp' || e.code === 'KeyW') selectFocus(-1);
+  else if (e.code === 'ArrowDown' || e.code === 'KeyS') selectFocus(1);
+  else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') selectActivate();
 });
 window.addEventListener('pointerup', () => { if (!introVisible()) tryLandscape(); }); // helskärm godkänns bara när fingret släpps, inte när det trycks ner
 addFullscreenButton();
@@ -272,7 +275,7 @@ function frame(now: number): void {
   padMenu(pad.nav, pad.ok);
   if (title && !introVisible()) { // handkontrollen: valfri knapp på namnbilden; i skeppsvalet byter vänster/höger skepp och Start/A bekräftar
     if (titleStage() === 'menu') { if (pad.nav) menuMove(pad.nav); if (pad.ok || pad.start) menuActivate(); if (pad.back) menuBack(); }
-    else { if (pad.back) selectBack(); if (pad.side) cycleShip(pad.side); if (pad.start || pad.ok) { dismissTitle(); input.bomb = false; } }
+    else { if (pad.back) selectBack(); if (pad.side) selectMove(pad.side); if (pad.nav) selectFocus(pad.nav); if (pad.start || pad.ok) selectActivate(); }
   }
   // slow motion vid en riktig räddning: nästan stillastående, glider mjukt in och ännu mjukare ut
   if (game.ship.saves !== saves) {

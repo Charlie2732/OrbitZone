@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import menuRaw from '../../src/mainmenu.ts?raw';
 const menuSource = menuRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); // utan kommentarer
 import titleSource from '../../src/titlescreen.ts?raw';
+import shipSelectSource from '../../src/shipselect.ts?raw';
 import mainSource from '../../src/main.ts?raw';
 
 // Det finns ingen DOM i testmiljön, så huvudmenyn kontrolleras statiskt (struktur, koppling och prestandakrav). Den visuella och interaktiva delen provas manuellt.
@@ -24,7 +25,7 @@ describe('Huvudmeny (fas A)', () => {
   it('ingen PRESS START-skärm, inget window.close, knapparna har sin stil (klass), och SHIP SELECT har BACK med städning', () => {
     expect(titleSource).not.toMatch(/PRESS START/); expect(menuSource).not.toMatch(/window\.close/);
     expect(menuSource).toMatch(/b\.className = 'pm-btn'/);
-    expect(titleSource).toMatch(/BACK/); expect(titleSource).toMatch(/removeEventListener\('resize'/); expect(titleSource).toMatch(/getAnimations\(\{ subtree: true \}\)/);
+    expect(shipSelectSource).toMatch(/'BACK'/); expect(shipSelectSource).toMatch(/getAnimations\(\{ subtree: true \}\)/);
   });
   it('kopplad till mus, tangentbord och handkontroll', () => {
     expect(menuSource).toMatch(/pointerenter/); expect(menuSource).toMatch(/'click'/);
