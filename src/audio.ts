@@ -120,6 +120,35 @@ export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop' | 'laser' 
   o.start(t); o.stop(t + len + 0.01);
 }
 
+/** Enforcers Heavy Plasma Bolt, laddning (0,8 s): en stigande, ihållande ton med lågt sub och ett öppnande filter, tydlig som varning. */
+export function playEnforcerCharge(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime, len = 0.8;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 6;
+  f.frequency.setValueAtTime(260, t); f.frequency.exponentialRampToValueAtTime(3400, t + len);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + len * 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.04);
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(560, t + len);
+  const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.setValueAtTime(48, t); sub.frequency.exponentialRampToValueAtTime(130, t + len);
+  const sg = ctx.createGain(); sg.gain.value = 0.9;
+  o.connect(f); f.connect(g); sub.connect(sg); sg.connect(g); g.connect(master);
+  o.start(t); sub.start(t); o.stop(t + len + 0.06); sub.stop(t + len + 0.06);
+}
+
+/** Heavy Plasma Bolt, avfyring: en tung låg smäll, ett fallande vinande och ett kort ryck av brus-lik fyrkant. */
+export function playEnforcerFire(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const mk = (type: OscillatorType, f0: number, f1: number, len: number, vol: number): void => {
+    const o = ctx!.createOscillator(), g = ctx!.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
+  };
+  mk('sine', 170, 38, 0.4, 0.22);
+  mk('sawtooth', 1300, 90, 0.32, 0.09);
+  mk('square', 640, 120, 0.12, 0.05);
+}
+
 /** Sandstormen drar in: ett vinande brus som stiger, ligger kvar och dör ut. */
 export function playWind(): void {
   if (!ctx) return;

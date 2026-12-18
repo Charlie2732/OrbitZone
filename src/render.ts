@@ -50,7 +50,9 @@ import { CityLife, newMood } from './citylife';
 import type { CityMetro } from './citymetrorender';
 import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
-import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, type Game } from './entities';
+import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP } from './enemies';
+import { ENF_CHARGE } from './enforcerai';
+import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { VaporTrails } from './vapor';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
@@ -1779,6 +1781,7 @@ export class Renderer {
     }
     else this.setGlow(0);
     this.vapor?.frame(this.time, this.camera.position, TUNING.vaporWidth * this.shipDef.length * modelUnit() * TUNING.shipScale); // banden byggs och tonar ut varje bildruta
+    this.enfFxN = 0;
     let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ne = 0, ni = 0, ng = 0, nh = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
@@ -1795,7 +1798,9 @@ export class Renderer {
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); nh++; continue; } // bana 1: Hunter; annars det gamla fatet
       if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); ng++; continue; } // bana 1: Gemini; annars det lila tefatet
-      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); ne++; continue; }
+      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); ne++;
+        const eb = en.eb; if (eb && (eb.state === ENF_CHARGE || eb.flashT > 0) && this.enfFxN < this.enfFx.length) { const fx = this.enfFx[this.enfFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = eb.state === ENF_CHARGE ? Math.max(0, Math.min(1, 1 - eb.chargeT / 0.8)) : -1; fx.flash = eb.flashT > 0 ? eb.flashT / 0.16 : 0; fx.side = eb.state === ENF_CHARGE ? 0 : eb.flashSide; } // laddning och mynningsblixt vid de två vapenpiporna (ritas som puffar i writeShots)
+        continue; }
       const saucer = this.ufos?.get(en.kind);
       if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
       const model = getEnemyModel(en.kind);
@@ -2110,8 +2115,30 @@ export class Renderer {
    * Fiendeskott som glödande ljus, var sort med egen form och färg:
    * minor = pulserande röda klot, långa skott = smala lila strålar, droppar = gröna droppar med kort svans.
    */
+  /** Enforcers laddning och mynningsblixt: några få puffar vid de faktiska vapenpiporna (framtill, uppe och nere på nosen). */
+  private enfFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, dir: 1, charge: 0, flash: 0, side: 0 }));
+  private enfFxN = 0;
   private writeShots(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
     const MS = TUNING.modelScale;
+    const K = enforcerScale();
+    for (let q = 0; q < this.enfFxN; q++) {
+      const fx = this.enfFx[q];
+      if (n + 12 > MAX_PARTICLES) break;
+      for (const sd of [1, -1]) {
+        const mth = fx.theta + (fx.dir * ENF_MUZZLE_FWD * K) / RADIUS, my = fx.y + sd * ENF_MUZZLE_UP * K;
+        const x = RADIUS * Math.sin(mth), z = RADIUS * Math.cos(mth);
+        if (fx.charge >= 0) { // laddning: en växande, flimrande röd glöd i pipan med het kärna mot slutet
+          const c = fx.charge, fl = 1 + 0.25 * Math.sin(this.time * 47 + sd * 2 + q);
+          n = this.puff(n, m, col, e, x, my, z, (0.18 + 0.7 * c) * fl * MS, 0.9 + 1.6 * c, 0.05 + 0.2 * c * c, 0.03 + 0.1 * c);
+          if (c > 0.35) n = this.puff(n, m, col, e, x, my, z, (0.1 + 0.3 * c) * MS, 2.6, 1.6 + c, 1.2 + c);
+        } else if (fx.side === sd) { // mynningsblixt från pipan som sköt: kort, kraftig, rödvit
+          const f = fx.flash;
+          n = this.puff(n, m, col, e, x, my, z, (0.4 + 1.9 * f) * MS, 1.2 * f + 0.4, 0.1, 0.05);
+          n = this.puff(n, m, col, e, x, my, z, (0.2 + 0.8 * f) * MS, 3, 2.2 * f, 1.6 * f);
+          const th2 = mth + (fx.dir * 0.9 * f) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th2), my, RADIUS * Math.cos(th2), 0.5 * f * MS, 2.4 * f, 0.35 * f, 0.15 * f);
+        }
+      }
+    }
     for (const b of this.shots) {
       if (n + 24 > MAX_PARTICLES) break;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
@@ -2149,6 +2176,20 @@ export class Renderer {
           const off = Math.sin(ph) * BURST_R * (0.7 + 0.3 * i), back = 0.1 + 0.6 * ((i * 0.37 + this.time * 3.1) % 1);
           const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
           n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.32 * MS, 2.4, 1.9, 3.2);
+        }
+      } else if (b.kind === 'tung') { // Enforcers Heavy Plasma Bolt: en smal, skarp rödvit kärna med en kort, spetsig elektrisk svans och några hoppande bågar (inte ett runt eldklot)
+        const length = Math.min(1.5, b.age * speed + 0.2), pulse = 1 + 0.1 * Math.sin(this.time * 26 + b.age * 13);
+        for (let i = 7; i >= 1; i--) { const f = i / 8, k = 1 - f; tail(f * length, 0.2 + 0.5 * k * k, 2.3 * k, 0.16 * k, 0.07 * k); } // tät, spetsig svans (puffarna överlappar)
+        tail(0, 1.05 * pulse, 0.9, 0.05, 0.03); // kontrollerad rödglöd
+        tail(0, 0.62, 2.6, 0.3, 0.12);
+        tail(0, 0.3, 3, 2.7, 2.4); // skarp vitvarm kärna
+        const nx = -b.velY / speed, ny = vt / speed;
+        for (let i = 0; i < 2; i++) {
+          const ph = this.time * 41 + i * 2.7 + b.age * 9;
+          if (Math.sin(ph * 1.9) > 0.4) continue; // bågarna blixtrar till och från
+          const off = Math.sin(ph) * 0.5, back = 0.12 + 0.55 * ((i * 0.43 + this.time * 3.3) % 1);
+          const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
+          n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.2 * MS, 3, 1.1, 0.8);
         }
       } else if (b.kind === 'plasma') { // tefatets plasmaklot: lila eller cyan (som lamporna) med het vit kärna och en kort, mjuk svans
         const [cr, cg, cb] = b.tint === 0 ? [0.7, 0.25, 1.0] : [0.2, 0.8, 1.0];

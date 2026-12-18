@@ -7,7 +7,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
-import { initAudio, playShot, playExplosion, playEnemyShot, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu } from './hud';
 import { COMBO_MAX } from './score';
@@ -127,7 +127,8 @@ const hooks: Hooks = {
     const sep = renderer.gunSepDir(s.y, (tips[0]?.up ?? 0) - (tips[1]?.up ?? 0), (tips[0]?.out ?? 0) - (tips[1]?.out ?? 0));
     particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep, game.burst);
   },
-  enemyShot(kind) { if (kind !== 'burst') playEnemyShot(kind); }, // Plasma Burst har inget ljud ännu
+  enemyShot(kind) { if (kind === 'tung') playEnforcerFire(); else if (kind !== 'burst') playEnemyShot(kind); },
+  enforcerCharge() { playEnforcerCharge(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },
   burst(s) {
     rumble(0.4, 0.8, 300, TUNING.rumble);

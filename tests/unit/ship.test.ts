@@ -172,7 +172,8 @@ describe('fiendeskott (spec 002)', () => {
     for (const kind of ['skold', 'spets', 'tvilling', 'fat'] as const) {
       const g = new Game(1, true), h = hooks();
       place(g, kind, kind === 'fat' ? 2 : 10, kind === 'fat' ? 4 : 0);
-      run(g, h, 0.05);
+      if (kind === 'skold') { for (let i = 0; i < 40 * 120 && h.enemyShots === 0; i++) g.update(1 / 120, none, h); } // Enforcer (bana 1) laddar sin Heavy Plasma Bolt först (0,7–0,9 s) och skjuter när hjärnan är i anfallsläge
+      else run(g, h, 0.05);
       expect(h.enemyShots, kind).toBeGreaterThan(0);
       expect(g.enemyBullets.filter((b) => b.alive).length, kind).toBeGreaterThanOrEqual(counts[kind] === 3 ? 1 : counts[kind]);
     }

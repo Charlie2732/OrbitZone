@@ -11,8 +11,8 @@ import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
-import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
-import { EnfBrain, enfRoll, enfThink, enfSteer, enfMayFire, enfRecovering, enfFired, ENF_THINK } from './enforcerai';
+import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
+import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE } from './enforcerai';
 import { PL_FIRE, inPlasma } from './boss1plasma';
 import { BURST_LIFE, BURST_MAX_LIVE } from './boss1burst';
 import { SH_ON, SHIELD_PAD } from './boss1shield';
@@ -195,6 +195,9 @@ export const arriveOffset = (s: Ship): number => (-s.facing * ARRIVE_FROM * (Mat
 export const shipThrust = (s: Ship): number =>
   s.arrive > 0 ? 1 : Math.min(1, Math.hypot((s.velTheta * RADIUS) / TUNING.shipSpeedAngular, s.velY / TUNING.shipSpeedVertical));
 
+/** Enforcerns skala i världsenheter (samma som render.ts använder för modellen): vapenpiporna ligger ENF_MUZZLE_* gånger detta från mitten. */
+export function enforcerScale(): number { return 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale; }
+
 export class Enemy {
   theta = 0; y = 0; velTheta = 0; velY = 0; phase = 0; speedMul = 1; alive = false;
   /** Eget beteende: vilken sida och hur långt från spelaren fienden helst håller sig, och hur fort den ändrar sig. */
@@ -261,6 +264,8 @@ export class Missile {
 export interface Hooks {
   shot(): void;
   enemyShot(kind: BulletKind): void;
+  /** Enforcer laddar sin Heavy Plasma Bolt (laddljud). */
+  enforcerCharge?(): void;
   enemyKilled(e: Enemy, byBomb?: boolean): void;
   bomb?(s: Ship): void;
   /** Phantoms överdrift startade. */
@@ -549,6 +554,8 @@ export class Game {
    */
   /** Bana 1:s boss: hjärnan (boss1movement.ts). Den får bara se det en människa ser, inte dina knapptryckningar. */
   // --- Cloak och fienders mållåsning: medan Phantom är osynlig får ingen AI läsa det verkliga läget. Varje AI (seed = e.phase) söker individuellt kring det SENAST SEDDA läget (frysta håll, ingen fart efter ca 0,35 s) och återupptäcker dig efter en egen reaktionstid.
+  /** Heavy Plasma Bolt: hur många Enforcers som laddar just nu / lever (föregående bildruta), samt senaste avfyrningen. */
+  enfAtt = 0; enfAttNext = 0; enfAlive = 0; enfAliveNext = 0; private enfLastRelease = -9;
   private aiSeen = { theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 as 1 | -1 };
   private aiCloaked = false; private aiCloakT = 0; private aiReveal = Infinity; private aiHad = false;
   private aiOut: Perceived = { alive: true, theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 };
@@ -1275,6 +1282,7 @@ export class Game {
     if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
+    this.enfAtt = this.enfAttNext; this.enfAlive = this.enfAliveNext; this.enfAttNext = 0; this.enfAliveNext = 0; // Enforcers attackplatser (en bildruta i släp)
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (e.kind === 'jagare') { this.updateHunter(e, dt, hooks); continue; }
@@ -1300,7 +1308,16 @@ export class Game {
         if (b.think <= 0) {
           b.think = ENF_THINK * (0.85 + 0.3 * b.aggr);
           const dxu = angleDiff(ship.theta, e.theta) * RADIUS;
-          enfThink(b, Math.abs(dxu), ship.velTheta * RADIUS, ship.velY, e.y, ship.y, angleDiff(e.theta, ship.theta) * RADIUS * ship.facing, this.aiCloaked, Y_MIN, Y_MAX);
+          const canAttack = this.enfAtt < (this.enfAlive >= 8 ? 2 : 1) && this.time - this.enfLastRelease > 0.9 && !this.aiCloaked; // attackplatser: en åt gången (två när många Enforcers är ute), minst 0,9 s mellan avfyringar
+          enfThink(b, Math.abs(dxu), ship.velTheta * RADIUS, ship.velY, e.y, ship.y, angleDiff(e.theta, ship.theta) * RADIUS * ship.facing, this.aiCloaked, Y_MIN, Y_MAX, canAttack);
+          if (b.justCharged) { b.justCharged = false; this.enfAtt++; if (this.enfAtt <= 2) hooks.enforcerCharge?.(); } // tar en plats och ger laddljudet (högst två åt gången)
+        }
+        this.enfAliveNext++; if (b.state === ENF_CHARGE) this.enfAttNext++;
+        if (b.flashT > 0) b.flashT -= dt;
+        if (b.state === ENF_CHARGE) {
+          b.chargeT -= dt;
+          if (!b.lockSet && b.chargeT <= 0.25) { b.lockSet = true; b.lockTh = ship.theta; b.lockY = ship.y; b.lockVT = ship.velTheta * RADIUS; b.lockVY = ship.velY; } // målet låses ca 0,25 s före avfyring (uppfattad bild, aldrig det verkliga läget under Cloak)
+          if (b.chargeT <= 0) this.releaseBolt(e, b, hooks);
         }
         enfSteer(b, this.time, RADIUS, e.theta, e.y, ship.theta, ship.y, ship.facing, angleDiff, TUNING.enemySpeed * 1.4 * e.speedMul, behind, Y_MIN, Y_MAX);
         wantTheta = b.wantTheta; wantY = b.wantY; accT = b.accT; accY = b.accY;
@@ -1370,8 +1387,8 @@ export class Game {
         if (this.level === 4 && e.kind === 'spets') e.dir = e.facing; // nosen mot dig
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
-          if (isEnf && e.eb && !enfMayFire(e.eb)) e.fireTimer = 0.15; // Enforcer skjuter bara i anfallsläge
-          else { const b0 = e.burst; this.fireEnemy(e, hooks); if (isEnf && e.eb && b0 === 1 && e.burst === 0) enfFired(e.eb); } // salvan klar: sårbar vila
+          if (isEnf) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara via hjärnan (Heavy Plasma Bolt, se releaseBolt)
+          else this.fireEnemy(e, hooks);
         }
       }
     }
@@ -1922,6 +1939,29 @@ export class Game {
   }
 
   /** Varje typ har sitt eget vapen. Står fienden utom räckhåll väntar den med timern på noll. */
+  /**
+   * Heavy Plasma Bolt: ett tungt skott från den ena vapenpipan (de alternerar). Siktet är prediktivt med individuell träffsäkerhet,
+   * låst ca 0,25 s före avfyring, med ett litet felsikte och ibland en felbedömning. Högst tre bolter samtidigt (annars väntar laddningen).
+   */
+  private releaseBolt(e: Enemy, b: EnfBrain, hooks: Hooks): void {
+    let live = 0;
+    for (const x of this.enemyBullets) if (x.alive && x.kind === 'tung') live++;
+    if (live >= 3) { b.chargeT = 0.2; return; }
+    if (!b.lockSet) { const s = this.perceive(e.phase); b.lockSet = true; b.lockTh = s.theta; b.lockY = s.y; b.lockVT = s.velTheta * RADIUS; b.lockVY = s.velY; }
+    const K = enforcerScale(), side = b.muzzle ? 1 : -1;
+    const mth = wrapAngle(e.theta + (e.facing * ENF_MUZZLE_FWD * K) / RADIUS), my = e.y + side * ENF_MUZZLE_UP * K;
+    const dx = angleDiff(b.lockTh, mth) * RADIUS, dy = b.lockY - my, v = b.boltSpeed;
+    const fl = Math.min(1.2, Math.hypot(dx, dy) / v), lead = enfRand(b) < 0.12 ? 0 : b.lead; // 12 %: felbedömning, siktar på låst läge utan ledning
+    const err = 0.35 + 1.2 * (1 - b.prec);
+    const ax = dx + b.lockVT * fl * lead + (enfRand(b) - 0.5) * 2 * err, ay = dy + b.lockVY * fl * lead + (enfRand(b) - 0.5) * 2 * err, len = Math.hypot(ax, ay) || 1;
+    this.spawnEnemyBullet('tung', mth, my, (ax / len) * v, (ay / len) * v, 3.4);
+    hooks.enemyShot('tung');
+    this.enfLastRelease = this.time;
+    b.flashT = 0.16; b.flashSide = side; b.muzzle ^= 1;
+    b.cool = 3 + 5 * (1 - b.aggr) + 2 * enfRand(b); // personlig paus mellan anfall
+    enfFired(b);
+  }
+
   private fireEnemy(e: Enemy, hooks: Hooks): void {
     const ship = this.perceive(e.phase);
     const dx = angleDiff(ship.theta, e.theta) * RADIUS; // sidled till spelaren, i världsenheter

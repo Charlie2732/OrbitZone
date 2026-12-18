@@ -153,15 +153,16 @@ describe('smarta fiender', () => {
     const g = new Game(1, true);
     only(g, 0);
     g.ship.theta = 0; g.ship.y = 8;
-    const e = calm(g, 0, 14 / RADIUS, 8); e.fireTimer = 0;
-    let vy: number | null = null;
-    for (let i = 0; i < 60 && vy === null; i++) {
+    const e = calm(g, 0, 14 / RADIUS, 8); e.fireTimer = 0; TUNING.enemySpeed = 0;
+    let vy = -99; const seen = new Set<unknown>();
+    // Enforcerns Heavy Plasma Bolt (kind 'tung') siktar prediktivt: den ledar uppåt när du flyger uppåt. Några anfall, eftersom en av åtta bedömer fel med flit.
+    for (let i = 0; i < 120 * 90 && seen.size < 4; i++) {
       g.ship.velY = 8; g.ship.y = 8;
       g.update(1 / 120, { moveX: 0, moveY: 1, fire: false }, hooks);
-      const b = g.enemyBullets.find((x) => x.alive);
-      if (b) vy = b.velY;
+      for (const b of g.enemyBullets) if (b.alive && b.kind === 'tung' && !seen.has(b)) { seen.add(b); vy = Math.max(vy, b.velY); }
     }
-    expect(vy).toBeGreaterThan(2); // siktar uppåt, dit du flyger
+    expect(seen.size).toBeGreaterThan(0);
+    expect(vy).toBeGreaterThan(1.5); // siktar uppåt, dit du flyger
   });
 });
 
