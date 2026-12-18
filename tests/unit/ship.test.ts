@@ -168,11 +168,15 @@ describe('fiendeskott (spec 002)', () => {
   const run = (g: Game, h: Hooks, secs: number) => { for (let i = 0; i < secs * 120; i++) g.update(1 / 120, none, h); };
 
   it('varje typ skjuter sitt eget vapen', () => {
-    const counts = { skold: 3, spets: 1, tvilling: 2, fat: 1 }; // spets är en triangel: ett riktat skott rakt fram
+    const counts = { skold: 3, spets: 1, tvilling: 1, fat: 1 }; // spets är en triangel: ett riktat skott rakt fram
     for (const kind of ['skold', 'spets', 'tvilling', 'fat'] as const) {
       const g = new Game(1, true), h = hooks();
-      place(g, kind, kind === 'fat' ? 2 : 10, kind === 'fat' ? 4 : 0);
-      if (kind === 'spets') { // Rapid Plasma Burst avfyras bara under Strike (fienden står stilla i detta test, så anfallet tvingas): fast personlighet, spelaren framför nosen
+      place(g, kind, kind === 'fat' ? 2 : kind === 'tvilling' ? 25 : 10, kind === 'fat' ? 4 : 0);
+      if (kind === 'tvilling') { // Gemini på bana 1 skjuter bara Cryo Pulse (från Hold, efter en förvarning); hållet tvingas och personligheten är fast
+        const e = g.enemies[0]; TUNING.enemyDodge = 0; e.phase = 2.3; g.update(1 / 120, none, h);
+        for (let i = 0; i < 6 * 120 && h.enemyShots === 0; i++) { const b = e.gb!; if (b.cState === 0) { b.state = 2; b.stateT = 0; b.cReady = 0; } g.update(1 / 120, none, h); }
+        expect(g.enemyBullets.some((x) => x.alive && x.kind === 'cryo')).toBe(true);
+      } else if (kind === 'spets') { // Rapid Plasma Burst avfyras bara under Strike (fienden står stilla i detta test, så anfallet tvingas): fast personlighet, spelaren framför nosen
         const e = g.enemies[0]; TUNING.enemyDodge = 0; e.phase = 2.3; g.update(1 / 120, none, h); e.theta = 37 / RADIUS; e.dir = -1;
         for (let i = 0; i < 4 * 120 && h.enemyShots === 0; i++) { e.ib!.state = 2; e.ib!.stateT = 5; e.ib!.sx = -1; g.update(1 / 120, none, h); }
       } else if (kind === 'skold') { for (let i = 0; i < 40 * 120 && h.enemyShots === 0; i++) g.update(1 / 120, none, h); } // Enforcer (bana 1) laddar sin Heavy Plasma Bolt först (0,7–0,9 s) och skjuter när hjärnan är i anfallsläge
@@ -229,10 +233,10 @@ describe('fiendeskott (spec 002)', () => {
   it('takten följer reglaget', () => {
     TUNING.enemyFireInterval = 0.4;
     const fast = new Game(1, true), hf = hooks();
-    place(fast, 'tvilling', 10, 0); run(fast, hf, 4);
+    place(fast, 'fat', 2, 4); run(fast, hf, 4);
     TUNING.enemyFireInterval = 8;
     const slow = new Game(1, true), hs = hooks();
-    place(slow, 'tvilling', 10, 0); run(slow, hs, 4);
+    place(slow, 'fat', 2, 4); run(slow, hs, 4);
     expect(hf.enemyShots).toBeGreaterThan(hs.enemyShots + 3);
   });
 });

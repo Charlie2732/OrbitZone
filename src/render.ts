@@ -52,7 +52,7 @@ import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
 import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP } from './enemies';
 import { ENF_CHARGE } from './enforcerai';
-import { MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
+import { CRYO_TIME, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { VaporTrails } from './vapor';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose } from './enemies';
@@ -1781,7 +1781,7 @@ export class Renderer {
     }
     else this.setGlow(0);
     this.vapor?.frame(this.time, this.camera.position, TUNING.vaporWidth * this.shipDef.length * modelUnit() * TUNING.shipScale); // banden byggs och tonar ut varje bildruta
-    this.enfFxN = 0; this.intFxN = 0;
+    this.enfFxN = 0; this.intFxN = 0; this.gemFxN = 0;
     let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ne = 0, ni = 0, ng = 0, nh = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
@@ -1799,7 +1799,7 @@ export class Renderer {
         continue; } // bana 1: Interceptor; laddas den inte ritas triangeln (aldrig osynlig men träffbar)
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); nh++; continue; } // bana 1: Hunter; annars det gamla fatet
-      if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); ng++; continue; } // bana 1: Gemini; annars det lila tefatet
+      if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); ng++; { const gb = en.gb; if (gb && gb.cState === 1 && this.gemFxN < this.gemFx.length) { const fx = this.gemFx[this.gemFxN++]; fx.theta = en.theta; fx.y = en.y; fx.prog = Math.max(0, Math.min(1, 1 - gb.cT / gb.cWarn)); } } continue; } // bana 1: Gemini; annars det lila tefatet
       if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); ne++;
         const eb = en.eb; if (eb && (eb.state === ENF_CHARGE || eb.flashT > 0) && this.enfFxN < this.enfFx.length) { const fx = this.enfFx[this.enfFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = eb.state === ENF_CHARGE ? Math.max(0, Math.min(1, 1 - eb.chargeT / 0.8)) : -1; fx.flash = eb.flashT > 0 ? eb.flashT / 0.16 : 0; fx.side = eb.state === ENF_CHARGE ? 0 : eb.flashSide; } // laddning och mynningsblixt vid de två vapenpiporna (ritas som puffar i writeShots)
         continue; }
@@ -1823,6 +1823,7 @@ export class Renderer {
     this.lasers.length = 0;
     this.balls.length = 0;
     this.shots.length = 0;
+    { const s = game.ship, c = this.cryoShip; c.on = s.alive && s.cryoT > 0; c.theta = s.theta; c.y = s.y; c.age = CRYO_TIME - s.cryoT; c.left = s.cryoT; }
     for (const b of game.enemyBullets) {
       if (b.alive && b.kind === 'laser') { this.lasers.push(b); continue; }
       if (b.alive && b.kind === 'boll') { this.balls.push(b); continue; }
@@ -2122,6 +2123,9 @@ export class Renderer {
   private enfFxN = 0;
   private intFx = Array.from({ length: 6 }, () => ({ theta: 0, y: 0, dir: 1, warn: 0, flash: 0 }));
   private intFxN = 0;
+  private gemFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, prog: 0 }));
+  private gemFxN = 0;
+  private cryoShip = { on: false, theta: 0, y: 0, age: 0, left: 0 };
   private writeShots(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
     const MS = TUNING.modelScale;
     const K = enforcerScale();
@@ -2155,6 +2159,21 @@ export class Renderer {
         n = this.puff(n, m, col, e, x, fx.y, z, (0.3 + 0.9 * fx.flash) * MS, 0.1, 2.2 * fx.flash + 0.3, 0.4 * fx.flash);
       }
     }
+    for (let q = 0; q < this.gemFxN; q++) { // Geminis förvarning: en kristallring som växer in mot en skarp, flimrande kärna
+      const fx = this.gemFx[q];
+      if (n + 8 > MAX_PARTICLES) break;
+      const c = fx.prog, x = RADIUS * Math.sin(fx.theta), z = RADIUS * Math.cos(fx.theta), fl = 1 + 0.25 * Math.sin(this.time * 55 + q);
+      n = this.puff(n, m, col, e, x, fx.y, z, (0.12 + 0.55 * c) * fl * MS, 0.1, 0.5 + 0.9 * c, 1.2 + 1.6 * c);
+      n = this.puff(n, m, col, e, x, fx.y, z, (0.08 + 0.28 * c) * MS, 1 + 1.6 * c, 2.4, 3);
+      const R = 1.7 * (1 - c) + 0.35;
+      for (let k = 0; k < 6; k++) { const a = k * (Math.PI / 3) + this.time * 3.2, th = fx.theta + (Math.cos(a) * R) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), fx.y + Math.sin(a) * R, RADIUS * Math.cos(th), 0.1 * MS, 0.8, 2, 3); }
+    }
+    { const c = this.cryoShip; // Cryo-effekten på skeppet: en diskret isblå puls vid träffen och några svaga gnistor som kretsar utanför skrovet (täcker inte sikten)
+      if (c.on && n + 10 < MAX_PARTICLES) {
+        const fade = Math.min(1, c.left / 0.4);
+        if (c.age < 0.28) { const f = c.age / 0.28, R = 0.8 + 2.6 * f; for (let k = 0; k < 8; k++) { const a = k * (Math.PI / 4), th = c.theta + (Math.cos(a) * R) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), c.y + Math.sin(a) * R, RADIUS * Math.cos(th), 0.14 * (1 - f * 0.6) * MS, 0.5 * (1 - f), 1.6 * (1 - f), 2.6 * (1 - f)); } }
+        for (let k = 0; k < 3; k++) { const a = this.time * 4 + k * 2.094, th = c.theta + (Math.cos(a) * 1.5) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), c.y + Math.sin(a) * 1.1, RADIUS * Math.cos(th), 0.09 * MS, 0.3 * fade, 1.0 * fade, 1.7 * fade); }
+      } }
     for (const b of this.shots) {
       if (n + 24 > MAX_PARTICLES) break;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
@@ -2207,6 +2226,13 @@ export class Renderer {
           const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
           n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.2 * MS, 3, 1.1, 0.8);
         }
+      } else if (b.kind === 'cryo') { // Geminis Cryo Pulse: skarp vit/isblå kristallkärna med roterande skärvor, kall elektrisk glöd och en kort, avsmalnande svans
+        const length = Math.min(1.6, b.age * speed + 0.2);
+        for (let i = 5; i >= 1; i--) { const f = i / 6, k = 1 - f; tail(f * length, 0.1 + 0.34 * k, 0.08 * k + 0.02, 0.9 * k + 0.1, 2 * k + 0.3); }
+        tail(0, 0.72, 0.1, 0.75, 1.8);
+        tail(0, 0.32, 1.7, 2.8, 3.2);
+        const nx = -b.velY / speed, ny = vt / speed;
+        for (let k = 0; k < 4; k++) { const a = this.time * 5.5 + k * (Math.PI / 2), off = 0.42 + 0.1 * Math.sin(a * 2), th = b.theta + (nx * Math.cos(a) * off) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), b.y + (ny * Math.cos(a) + Math.sin(a)) * off * 0.7, RADIUS * Math.cos(th), 0.09 * MS, 1.3, 2.5, 3); }
       } else if (b.kind === 'plasmasalva') { // Interceptors Rapid Plasma Burst: smal vitgrön kärna, elektriskt grönt sken och en kort, avsmalnande svans (inga bågar; skiljer sig från Enforcers röda bult)
         const length = Math.min(1.2, b.age * speed + 0.2);
         for (let i = 4; i >= 1; i--) { const f = i / 5, k = 1 - f; tail(f * length, 0.1 + 0.34 * k, 0.04 * k, 1.5 * k + 0.1, 0.3 * k); }

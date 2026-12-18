@@ -1,5 +1,5 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
-import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game, type Reward } from './entities';
+import { CRYO_TIME, FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game, type Reward } from './entities';
 import { TUNING } from './tuning';
 import { alarmFade, hpFill, T_BRAKE } from './boss1entrance';
 import { COMBO_MAX, gradeFor, getRecord, saveRecord, type Grade } from './score';
@@ -46,6 +46,14 @@ export function announce(text: string): void {
 const memo: Record<string, string | number> = {};
 const bombs = document.createElement('div');
 css(bombs, { position: 'fixed', top: '42px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '3px', color: '#ffd27a', textShadow: '0 0 8px #ff8a20' });
+
+// Cryo Pulse: liten isblå statusrad (snöflinga och en mätare som töms) medan effekten är aktiv
+const cryoEl = document.createElement('div'), cryoTrack = document.createElement('div'), cryoFill = document.createElement('div');
+css(cryoEl, { position: 'fixed', top: '92px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px', color: '#bff3ff', textShadow: '0 0 8px #4fc8ff' });
+cryoEl.textContent = '\u2744 CRYO';
+css(cryoTrack, { width: '70px', height: '6px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
+css(cryoFill, { height: '100%', background: 'currentColor', width: '100%' });
+cryoTrack.append(cryoFill); cryoEl.append(cryoTrack);
 
 const burstEl = document.createElement('div');
 css(burstEl, { position: 'fixed', top: '66px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
@@ -151,7 +159,7 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, slowEl, weaponEl, rouletteEl, rewardBig, bar, end);
+  if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, cryoEl, slowEl, weaponEl, rouletteEl, rewardBig, bar, end);
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
   const hideBar = game.introHold > 0 && !(game.boss.active && game.boss.enter > 0 && game.entranceOn); // bana 1:s boss-entré visar sin mätare även om banintrots text ligger kvar (testlänken ?boss)
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
@@ -173,6 +181,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   const pct = !has ? 0 : active ? Math.ceil((game.burstT / game.powerTime) * 50) * 2 : ready ? 100 : Math.floor((1 - game.burstCool / (game.powerCooldown + game.powerTime)) * 50) * 2;
   const bstate = !has ? 'off' : `${name}${active ? 'a' : ready ? 'r' : 'c'}${pct}`;
   set('burst', bstate, () => {
+    const cT = game.ship.cryoT; cryoEl.style.display = cT > 0 ? 'flex' : 'none'; if (cT > 0) cryoFill.style.width = `${Math.max(0, Math.min(100, (cT / CRYO_TIME) * 100))}%`;
     burstEl.style.display = has ? 'flex' : 'none';
     burstLabel.textContent = name;
     burstFill.style.width = `${pct}%`;

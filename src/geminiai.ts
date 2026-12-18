@@ -32,7 +32,11 @@ export class GemBrain {
   lockX = 0; lockY = 0; dispX = 0; dispY = 0; elapsed = 0; passSide: 1 | -1 = 1; passMargin = 4; disT = 0.7;
   /** Utdata varje bildruta (önskad fart i enheter/s) och inställningstakt. */
   wantVx = 0; wantVy = 0; gain = 3; dir: 1 | -1 = 1;
+  /** Cryo Pulse: 0 = vilar, 1 = förvarning (laddar i Hold). cFire sätts när skottet ska avfyras (Game avfyrar det). Ersätter Probe i cykeln. */
+  cState = 0; cT = 0; cReady = 0; cSpeed = 15; cWarn = 0.9; cCoolLen = 12; cFire = false;
 }
+
+export function gemRand(b: GemBrain): number { b.rnd = (b.rnd * 1664525 + 1013904223) >>> 0; return b.rnd / 4294967296; }
 
 export function gemRoll(b: GemBrain, seed: number): void {
   b.seed = seed; b.state = GEM_SURVEY; b.acc = 0; b.think = hash(seed, 11) * GEM_THINK;
@@ -53,6 +57,7 @@ export function gemRoll(b: GemBrain, seed: number): void {
   b.dodgeP = 0.3 + 0.3 * b.react; b.disT = 0.6 + 0.3 * hash(seed, 32);
   b.side = hash(seed, 33) < 0.5 ? -1 : 1; b.zone = 0; b.lastZone = -1; b.yBand = 4 * (hash(seed, 34) * 2 - 1);
   b.n = 0; b.head = 0; b.mx = 0; b.my = 0; b.vol = 0; b.px = 0; b.py = 0; b.errX = 0; b.errY = 0; b.wrong = false;
+  b.cState = 0; b.cT = 0; b.cFire = false; b.cReady = 4 * hash(seed, 35); b.cSpeed = 14 + 3 * hash(seed, 36); b.cWarn = 0.8 + 0.2 * hash(seed, 37); b.cCoolLen = 10 + 4 * hash(seed, 38); // Cryo: fart 14–17, förvarning 0,8–1 s, nedkylning 10–14 s
   b.stateT = b.surveyT; b.wantVx = 0; b.wantVy = 0; b.gain = 3; b.dir = 1;
 }
 
@@ -76,7 +81,8 @@ export function gemThink(b: GemBrain, shipVx: number, shipVy: number, cloaked: b
   let v = 0; for (let i = 0; i < b.n; i++) { const dx = b.vx[i] - b.mx, dy = b.vy[i] - b.my; v += dx * dx + dy * dy; }
   b.vol = Math.sqrt(v / b.n);
   if (b.state === GEM_POSITION || b.state === GEM_HOLD) predict(b);
-  if (cloaked) { // spåret är borta: ett pågående anfall avbryts mjukt, annars söker den
+  if (cloaked) { // spåret är borta: ett pågående anfall (och en laddning) avbryts mjukt, annars söker den
+    b.cState = 0; b.cFire = false;
     if (b.state === GEM_PROBE) { b.state = GEM_DISENGAGE; b.stateT = b.disT; }
     else if (b.state === GEM_SURVEY || b.state === GEM_POSITION || b.state === GEM_HOLD) { b.state = GEM_SEARCH; b.stateT = 0; }
     return;
@@ -119,7 +125,7 @@ function planProbe(b: GemBrain, py0: number, shipY: number, contact: number, ymi
  */
 export function gemSteer(
   b: GemBrain, dt: number, time: number, rx: number, ry: number, shipVx: number, shipVy: number, ex: number, eVy: number,
-  shipY: number, eY: number, contact: number, slotOk: boolean, ymin: number, ymax: number,
+  shipY: number, eY: number, contact: number, slotOk: boolean, ymin: number, ymax: number, cryoOk = false,
 ): void {
   const px = -rx, py = -ry, dist = Math.hypot(px, py); // fiendens läge relativt dig
   b.stateT -= dt;
@@ -137,7 +143,13 @@ export function gemSteer(
     }
     case GEM_HOLD: {
       tx = b.px + b.zx + 1.2 * Math.sin(time * 0.9 + b.seed * 2); ty = b.py + b.zy + 0.8 * Math.sin(time * 1.3 + b.seed * 5); sp = b.cruise * 0.8; ff = 0.9; arcK = 0.3;
-      if (dist < 12) { b.state = GEM_DISENGAGE; b.stateT = b.disT; } // du rusar mot den: bryter i god tid
+      if (b.cState === 1) { // Cryo Pulse laddar (förvarning): den håller sin position tills skottet går, eller avbryter om du rusar mot den
+        b.cT -= dt;
+        if (dist < 10) { b.cState = 0; b.state = GEM_DISENGAGE; b.stateT = b.disT; }
+        else if (b.cT <= 0) { b.cState = 0; b.cFire = true; b.state = GEM_COUNTER; b.stateT = b.counterT; } // ett skott per anfall, sedan sårbar
+      }
+      else if (dist < 12) { b.state = GEM_DISENGAGE; b.stateT = b.disT; } // du rusar mot den: bryter i god tid
+      else if (b.stateT <= 0 && cryoOk && dist > 14 && dist < 40 && rand(b) < 0.7) { b.cState = 1; b.cT = b.cWarn; } // Cryo Pulse i stället för Probe
       else if (b.stateT <= 0) {
         const quality = 1 - clamp(b.vol / 6, 0, 1) * 0.6 - 0.25 * b.caution + 0.35 * b.aggr + (rand(b) - 0.5) * 0.3;
         if (slotOk && quality > 0.75) {

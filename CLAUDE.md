@@ -114,3 +114,26 @@ Manuellt testad och godkänd av användaren. Koden: `src/geminiai.ts` (hjärnan)
 - `tests/unit/geminiai.test.ts`: personligheter inom intervallen, tillstånd/fart/marginal/Counter-tid, inga kontakter (11 Gemini, 60 s), högst två Probe och 1,5 s mellan starter, 21/60/120 fps, Cloak.
 - FPS: 11 Gemini, debug av, en körning: 25,6 fps, p95 50,5 ms (nivå med övriga 11-fiendemätningar; ingen mätning av den gamla Gemini att jämföra med).
 - Osäkert: "rätt tillfälle" i Hold bygger på en enkel kvalitetsformel (volatilitet, försiktighet, aggressivitet, slump); vid ett mycket oregelbundet skepp kan Gemini bli mer passiv. Fas B (nytt huvudvapen) och samarbete mellan typer återstår.
+
+# Alien Gemini fas B: Cryo Pulse (bana 1, typ `tvilling`), manuellt godkänd
+
+Manuellt testad och godkänd av användaren med 45 % hastighetsreduktion. Koden: `src/geminiai.ts` (laddning i Hold), `src/entities.ts` (`fireCryo`, `cryoHit`, `cryoTick`, `CRYO_*`, `Ship.cryoT/cryoImm/cryoF`, träffhantering i skottloopen), `src/render.ts` (projektil, laddningsring, effekt på skeppet), `src/audio.ts` (`playGeminiCharge`, `playCryoFire`, `playCryoHit`), `src/hud.ts` (statusrad), `src/main.ts` (hooks). Cryo Pulse är Geminis enda vapen på bana 1; det gamla sidoskottet är borttaget där men finns kvar för andra fiender och banor. Tillägg i `enemydebug` (`+cryo`).
+
+## Vapnet
+- Skottsort `cryo` (träffradie 0,3). En projektil per anfall. Fart 14–17 u/s (individuell). Förvarning 0,8–1,0 s (individuell). Individuell nedkylning 10–14 s.
+- Avfyras från Hold med 70 % sannolikhet när den är redo och du är 14–40 enheter bort; annars Probe som förut. Cryo ersätter Probe i anfallscykeln och följs av Counter (sårbar). Avbryts om du rusar mot den (närmare än 10 enheter) eller vid Cloak/Perfect Cloak (inget skott mot det dolda läget).
+- Riktningen låses vid avfyring (prediktivt med individuellt fel 0,5–2 enheter och 15 % felbedömning) och styrs inte efteråt. Utgångspunkt: mitten mellan skroven (`e.theta`, `e.y`); inte verifierad med skärmbild.
+- Globalt: högst två aktiva projektiler inklusive reserverade laddningar, minst 2,5 s mellan avfyringar.
+- Visuellt (befintlig `puff()`-pool, inga nya draw calls eller ljuskällor): vit/isblå kristallkärna med fyra roterande skärvor, kall glöd och kort svans; laddningsring av sex skärvor mot en flimrande kärna; isblå puls och kretsande gnistor på skeppet; ljud för laddning, avfyring och träff; HUD-rad med snöflinga och mätare (`hud.ts`).
+
+## Effekten på spelaren (Phantom och Raptor lika)
+- Ingen skada. Målfarten (runt och i höjd) sänks **45 %** (`CRYO_SLOW` 0,45) i **1,5 s** (`CRYO_TIME`), därefter **5 s immunitet** (`CRYO_IMM`). Mjuk in- och utgång (0,12 s och 0,25 s). Ingen stapling eller förlängning; en träff under effekt eller immunitet förbrukas utan effekt.
+- Bara målfarten skalas. Accelerationens tidskonstanter, eldhastighet, kamera, specialförmågor och spelets tid påverkas inte. Effekten räknas i verklig tid (`dt / timeScale`), så slow motion förlänger den inte.
+- Ingen effekt under väjning/Cloak, entré (`arrive`), sköld eller `grace`.
+- En faktiskt aktiverad Cloak (Phantom) eller Break Turn (Raptor) bryter effekten direkt och startar immuniteten; en knapptryckning när förmågan inte är tillgänglig gör ingenting. Bomb, Shock Wave och robotar bryter inte effekten.
+- Nollställs vid död, respawn, `reset()` och banbyte.
+
+## Kända specialfall och kvarstående
+- **Kristallvaktande Gemini är för närvarande obeväpnade:** en Gemini med `e.guard` behåller den gamla flockregeln men har ingen hjärna och därmed inget vapen på bana 1 (det gamla sidoskottet är borttaget). Tas upp under den gemensamma balanseringen.
+- Tester: `tests/unit/cryo.test.ts` (effekt, immunitet, stapling, skydd, båda skeppen, återställning, 21/60/120 fps, vapnets värden och begränsningar). `ship.test.ts` kräver en Cryo-projektil från Gemini; flocktesterna använder Hunter; Cloak-testet i `geminiai.test.ts` räknar nya Probe-starter (hjärnan märker Cloak vid nästa beslut, högst ca 0,2 s).
+- FPS: 11 Gemini, debug av, en körning: 25,9 fps, p95 50,7 ms (nivå med tidigare 11-fiendemätningar; de mäter inte full belastning).

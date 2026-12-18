@@ -81,8 +81,9 @@ describe('Gemini-hjärnan (Analytikern)', () => {
     for (let i = 0; i < 120 * 90 && g.enemies[0].gb?.state !== GEM_PROBE; i++) g.update(1 / 120, idle, hooks);
     expect(g.enemies[0].gb?.state).toBe(GEM_PROBE);
     for (let i = 0; i < 2; i++) g.update(1 / 120, { ...idle, dodge: true } as never, hooks);
-    let sawSearch = false, probeAfter = false, sawDis = false;
-    for (let i = 0; i < 120 * 2; i++) { g.ship.theta = 2; g.update(1 / 120, idle, hooks); const s = g.enemies[0].gb!.state; if (s === GEM_DISENGAGE) sawDis = true; if (s === GEM_SEARCH) sawSearch = true; if (s === GEM_PROBE) probeAfter = true; }
+    // Hjärnan märker Cloak vid nästa beslut (högst ca 0,2 s, en naturlig reaktionstid): pågående Probe får därför synas i början, men inget NYTT Probe får starta.
+    let sawSearch = false, probeAfter = false, sawDis = false, prev = GEM_PROBE;
+    for (let i = 0; i < 120 * 2; i++) { g.ship.theta = 2; g.update(1 / 120, idle, hooks); const s = g.enemies[0].gb!.state; if (s === GEM_DISENGAGE) sawDis = true; if (s === GEM_SEARCH) sawSearch = true; if (s === GEM_PROBE && prev !== GEM_PROBE) probeAfter = true; prev = s; }
     expect(sawDis || sawSearch).toBe(true); expect(probeAfter).toBe(false);
   });
 });

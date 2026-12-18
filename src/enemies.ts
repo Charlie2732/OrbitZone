@@ -11,7 +11,7 @@ export const TRIANGLE_KINDS: EnemyKind[] = ['spets'];
 /** Vridning (radianer, X, Y, Z) som lägger triangelns nos längs +x och dess plana yta mot kameran. */
 export const TRIANGLE_ROT: [number, number, number] = [Math.PI / 2, Math.PI, 0];
 export const ENEMY_KINDS: EnemyKind[] = ['skold', 'spets', 'tvilling', 'fat'];
-export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop' | 'laser' | 'boll' | 'spjut' | 'gift' | 'plasma' | 'burst' | 'tung' | 'plasmasalva';
+export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop' | 'laser' | 'boll' | 'spjut' | 'gift' | 'plasma' | 'burst' | 'tung' | 'plasmasalva' | 'cryo';
 
 /** radius = träffyta i världsenheter (före modelScale); fireMul = hur ofta typen skjuter jämfört med reglaget. */
 /** Fienderna ritas så här mycket större än skeppets kuber, så de syns bättre. Träffytan följer med. */
@@ -31,7 +31,7 @@ export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> 
 };
 /** Avståndet från jägarens mitt till nosspetsen. Modellen är lika lång som UFO:t är bred. */
 export const hunterNose = (): number => 0.5 * 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale;
-export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35, laser: 0.35, boll: 0.25, spjut: 0.2, gift: 0.5, plasma: 0.3, burst: 0.42, tung: 0.3, plasmasalva: 0.22 }; // tung = Enforcers Heavy Plasma Bolt: träffytan motsvarar den synliga kärnan, inte glöden
+export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35, laser: 0.35, boll: 0.25, spjut: 0.2, gift: 0.5, plasma: 0.3, burst: 0.42, tung: 0.3, plasmasalva: 0.22, cryo: 0.3 }; // tung = Enforcers Heavy Plasma Bolt: träffytan motsvarar den synliga kärnan, inte glöden
 
 type Glyph = 'H' | 'A' | 'C' | 'E' | 'W';
 interface Blueprint { colors: Record<Glyph, number>; layers: string[][] }

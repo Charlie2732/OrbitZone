@@ -177,6 +177,47 @@ export function playInterceptorShot(): void {
   mk('sine', 3900, 1300, 0.07);
 }
 
+/** Geminis förvarning (0,9 s): ett glasartat, stigande skimmer med ljusa övertoner och kristallklick. */
+export function playGeminiCharge(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime, len = 0.9;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + len * 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.04); g.connect(master);
+  for (const [f0, f1, type] of [[1200, 3400, 'sine'], [1810, 5100, 'sine'], [2450, 6800, 'triangle']] as const) {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len); o.connect(g); o.start(t); o.stop(t + len + 0.05);
+  }
+  for (let i = 0; i < 4; i++) { // kristallklick som tätnar
+    const tt = t + 0.25 + i * (0.2 - i * 0.035), o = ctx.createOscillator(), cg = ctx.createGain();
+    o.type = 'square'; o.frequency.setValueAtTime(4200 + i * 500, tt); cg.gain.setValueAtTime(0.03, tt); cg.gain.exponentialRampToValueAtTime(0.0005, tt + 0.03);
+    o.connect(cg).connect(master); o.start(tt); o.stop(tt + 0.04);
+  }
+}
+
+/** Cryo Pulse, avfyring: ett kort, isigt "shing": två fallande toner och en ljus brusstöt. */
+export function playCryoFire(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const mk = (type: OscillatorType, f0: number, f1: number, len: number, vol: number): void => {
+    const o = ctx!.createOscillator(), g = ctx!.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
+  };
+  mk('sine', 5200, 1500, 0.28, 0.07); mk('triangle', 3100, 700, 0.3, 0.06); mk('square', 6400, 2400, 0.08, 0.03);
+}
+
+/** Cryo Pulse träffar skeppet: en glasartad knäpp och en kort fallande, kall svepning. */
+export function playCryoHit(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const mk = (type: OscillatorType, f0: number, f1: number, len: number, vol: number): void => {
+    const o = ctx!.createOscillator(), g = ctx!.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
+  };
+  mk('square', 3800, 900, 0.07, 0.07); mk('sine', 2200, 260, 0.45, 0.1); mk('sine', 90, 45, 0.3, 0.14);
+}
+
 /** Sandstormen drar in: ett vinande brus som stiger, ligger kvar och dör ut. */
 export function playWind(): void {
   if (!ctx) return;

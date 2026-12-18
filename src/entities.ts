@@ -13,7 +13,10 @@ import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
 import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE } from './enforcerai';
-import { GemBrain, gemRoll, gemThink, gemSteer, gemRecovering, gemAttacking, GEM_THINK, GEM_HOLD, GEM_PROBE } from './geminiai';
+import { GemBrain, gemRoll, gemThink, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE } from './geminiai';
+
+/** Cryo Pulse (Geminis vapen): ingen skada. Farten på dina rörelsemål sänks 45 % i 1,5 s (mjuk in- och utgång), därefter 5 s immunitet. Ingen stapling eller förlängning. */
+export const CRYO_TIME = 1.5, CRYO_IMM = 5, CRYO_SLOW = 0.45;
 import { IntBrain, intRoll, intThink, intSteer, intRecovering, intAttacking, intRand, INT_BURST_N, INT_BURST_GAP, INT_BURST_WARN, INT_BURST_MAX_LIVE, INT_THINK, INT_STALK, INT_SETUP, INT_STRIKE } from './interceptorai';
 import { PL_FIRE, inPlasma } from './boss1plasma';
 import { BURST_LIFE, BURST_MAX_LIVE } from './boss1burst';
@@ -176,6 +179,8 @@ export class Ship {
   saves = 0; judged = false; slowRest = 0;
   /** Sant medan spelet går i slow motion. */
   hurry = false;
+  /** Cryo Pulse: sekunder kvar av effekten, sekunder kvar av immuniteten efter den, och hur mycket av sänkningen som gäller nu (0–1, mjuk in/ut). */
+  cryoT = 0; cryoImm = 0; cryoF = 0;
   /** Sekunder kvar av entrén när banan börjar. Under tiden varken skjuter eller skadas planet. */
   arrive = 0;
   /** Sekunder kvar tills nosen kommit runt efter en vändning. Så länge skjuter planet inte. */
@@ -271,6 +276,8 @@ export interface Hooks {
   enemyShot(kind: BulletKind): void;
   /** Enforcer laddar sin Heavy Plasma Bolt (laddljud). */
   enforcerCharge?(): void;
+  geminiCharge?(): void; // Geminis förvarning före Cryo Pulse
+  cryoHit?(ship: Ship): void; cryoResist?(): void; // Cryo Pulse träffade dig / träffade under immunitet
   interceptorWarn?(): void; // Interceptors förvarning före Rapid Plasma Burst
   enemyKilled(e: Enemy, byBomb?: boolean): void;
   bomb?(s: Ship): void;
@@ -310,8 +317,9 @@ function approach(v: number, target: number, k: number, dt: number): number {
 export function stepShip(ship: Ship, input: Input, dt: number): void {
   const kx = input.moveX === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
   const ky = input.moveY === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
-  ship.velTheta = approach(ship.velTheta, (input.moveX * TUNING.shipSpeedAngular) / RADIUS, kx, dt);
-  ship.velY = approach(ship.velY, input.moveY * TUNING.shipSpeedVertical, ky, dt);
+  const cf = 1 - CRYO_SLOW * ship.cryoF; // Cryo Pulse: bara målfarten skalas; trögheten (kx, ky) och styrresponsen är oförändrade
+  ship.velTheta = approach(ship.velTheta, (input.moveX * TUNING.shipSpeedAngular * cf) / RADIUS, kx, dt);
+  ship.velY = approach(ship.velY, input.moveY * TUNING.shipSpeedVertical * cf, ky, dt);
   // Lutningen styrs av vad spelaren trycker (W/S), inte av farten, så skeppet slutar luta direkt när man släpper.
   const k = TUNING.shipTiltSpeed;
   ship.pitch = approach(ship.pitch, input.moveY * (TUNING.shipPitch * Math.PI) / 180, k, dt);
@@ -322,6 +330,7 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
   if (input.dodge && ship.dodgeRest <= 0 && ship.dodgeLeft <= 0) {
     // full båge upp eller ner om du styr dit; flyger du rakt fram blir det ett litet lyft ur skottlinjen. Aldrig ovanför taket eller ner i husen.
     const dir = Math.sign(input.moveY);
+    if (ship.cryoT > 0) { ship.cryoT = 0; ship.cryoImm = CRYO_IMM; ship.cryoF = 0; } // en faktiskt aktiverad Cloak eller Break Turn bryter en aktiv Cryo-effekt (immuniteten startar)
     ship.dodgeLeft = ship.cloak ? CLOAK_TIME : SWERVE_TIME; ship.dodgeRest = ship.cloak ? CLOAK_TIME + SWERVE_REST : SWERVE_REST;
     ship.dodgeFrom = ship.y;
     ship.judged = false;
@@ -465,7 +474,7 @@ export class Game {
     const s = this.ship;
     s.theta = this.boss.active ? wrapAngle(this.boss.theta - 0.7) : 0; // under bosskampen dyker du upp en bit från bossen
     s.y = (Y_MIN + Y_MAX) / 2; s.velTheta = 0; s.velY = 0; s.facing = 1;
-    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.carried = false; s.grace = 0; s.arrive = 0; s.turning = 0; s.dodgeLeft = 0; s.dodgeRest = 0; s.slowRest = 0;
+    s.fireCooldown = 0; s.alive = true; s.respawnTimer = 0; s.pitch = 0; s.roll = 0; s.shield = shield; s.carried = false; s.grace = 0; s.arrive = 0; s.turning = 0; s.dodgeLeft = 0; s.dodgeRest = 0; s.slowRest = 0; s.cryoT = 0; s.cryoImm = 0; s.cryoF = 0;
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
@@ -563,7 +572,7 @@ export class Game {
   /** Heavy Plasma Bolt: hur många Enforcers som laddar just nu / lever (föregående bildruta), samt senaste avfyrningen. */
   enfAtt = 0; enfAttNext = 0; enfAlive = 0; enfAliveNext = 0; private enfLastRelease = -9;
   /** Interceptor: antal anfall (Setup eller Strike) förra bildrutan, och när det senaste anfallet började (max 2, minst 1,2 s emellan). */
-  gemAtt = 0; gemAttNext = 0; private gemLastStart = -9; intAtt = 0; intAttNext = 0; private intLastStart = -9; private intBurstLast = -9;
+  cryoChg = 0; cryoChgNext = 0; cryoLive = 0; private cryoLastFire = -9; gemAtt = 0; gemAttNext = 0; private gemLastStart = -9; intAtt = 0; intAttNext = 0; private intLastStart = -9; private intBurstLast = -9;
   private aiSeen = { theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 as 1 | -1 };
   private aiCloaked = false; private aiCloakT = 0; private aiReveal = Infinity; private aiHad = false;
   private aiOut: Perceived = { alive: true, theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 };
@@ -1243,6 +1252,7 @@ export class Game {
       if (this.level === 4) { input.moveX = Math.max(0, keepX); input.fireDir = 1; }
       ship.freeDodge = this.raptor;
       ship.cloak = this.burst; // Phantom
+      this.cryoTick(dt / this.timeScale, hooks); // verklig tid: slow motion förlänger inte effekten
       stepShip(ship, input, dt);
       this.tractorPull(dt);
       this.repulsorPush(dt);
@@ -1290,6 +1300,7 @@ export class Game {
     if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
+    this.cryoChg = this.cryoChgNext; this.cryoChgNext = 0; { let l = 0; for (const x of this.enemyBullets) if (x.alive && x.kind === 'cryo') l++; this.cryoLive = l; } // Cryo Pulse: aktiva projektiler och laddningar (reserverad kapacitet)
     this.gemAtt = this.gemAttNext; this.gemAttNext = 0; this.intAtt = this.intAttNext; this.intAttNext = 0; this.enfAtt = this.enfAttNext; this.enfAlive = this.enfAliveNext; this.enfAttNext = 0; this.enfAliveNext = 0; // Enforcers attackplatser (en bildruta i släp)
     for (const e of this.enemies) {
       if (!e.alive) continue;
@@ -1359,8 +1370,11 @@ export class Game {
         b.acc += dt; b.think -= dt;
         if (b.think <= 0) { b.think = GEM_THINK * (0.9 + 0.2 * b.patience); gemThink(b, ship.velTheta * RADIUS, ship.velY, this.aiCloaked); }
         const contact = (ENEMY_DEFS.tvilling.radius * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
-        const prev = b.state;
-        gemSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.gemAtt < 2 && this.time - this.gemLastStart > 1.5 && !this.aiCloaked, Y_MIN, Y_MAX);
+        const prev = b.state, wasChg = b.cState === 1;
+        gemSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.gemAtt < 2 && this.time - this.gemLastStart > 1.5 && !this.aiCloaked, Y_MIN, Y_MAX,
+          this.time >= b.cReady && this.cryoLive + this.cryoChg < 2 && this.time + b.cWarn - this.cryoLastFire >= 2.5 && !this.aiCloaked);
+        if (b.cState === 1) { this.cryoChgNext++; if (!wasChg) { this.cryoChg++; this.cryoLastFire = this.time + b.cWarn; hooks.geminiCharge?.(); } } // laddningen reserverar plats och tid
+        if (b.cFire) { b.cFire = false; this.fireCryo(e, b, hooks); }
         if (prev === GEM_HOLD && b.state === GEM_PROBE) { this.gemAtt++; this.gemLastStart = this.time; } // en Probe-plats tas (högst två, aldrig samtidig start)
         if (gemAttacking(b)) this.gemAttNext++;
         wantTheta = b.wantVx / RADIUS; wantY = b.wantVy; accT = accY = b.gain; e.dir = b.dir;
@@ -1423,7 +1437,7 @@ export class Game {
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
           if (isEnf) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara via hjärnan (Heavy Plasma Bolt, se releaseBolt)
-          else if (this.level === 1 && e.kind === 'spets') e.fireTimer = 0.5; // Interceptor på bana 1 skjuter bara via hjärnan (Rapid Plasma Burst, se intWeapon)
+          else if (this.level === 1 && (e.kind === 'spets' || e.kind === 'tvilling')) e.fireTimer = 0.5; // Gemini på bana 1 skjuter bara Cryo Pulse via hjärnan (fireCryo)
           else this.fireEnemy(e, hooks);
         }
       }
@@ -2007,6 +2021,29 @@ export class Game {
     if (b.bState === 2 && b.bN >= INT_BURST_N) { b.bState = 0; b.bDone = true; b.bReady = this.time + b.bCool; }
   }
 
+  /** Cryo Pulse träffar dig: ingen skada. Under effekt eller immunitet händer inget (ingen stapling eller förlängning). */
+  private cryoHit(hooks: Hooks): void {
+    const s = this.ship;
+    if (s.cryoT > 0 || s.cryoImm > 0) { hooks.cryoResist?.(); return; }
+    s.cryoT = CRYO_TIME; hooks.cryoHit?.(s);
+  }
+  private cryoTick(dt: number, hooks: Hooks): void {
+    const s = this.ship;
+    if (s.cryoT > 0) { s.cryoT -= dt; if (s.cryoT <= 0) { s.cryoT = 0; s.cryoImm = CRYO_IMM; } }
+    else if (s.cryoImm > 0) s.cryoImm = Math.max(0, s.cryoImm - dt);
+    s.cryoF = s.cryoT > 0 ? Math.min(1, s.cryoF + dt / 0.12) : Math.max(0, s.cryoF - dt / 0.25); // mjuk in- och utgång
+    void hooks;
+  }
+  /** Gemini avfyrar Cryo Pulse från mitten mellan skroven. Riktningen låses här (prediktivt, individuellt fel, 15 % felbedömning) och styrs inte efteråt. */
+  private fireCryo(e: Enemy, b: GemBrain, hooks: Hooks): void {
+    const s = this.perceive(e.phase), v = b.cSpeed;
+    const dx = angleDiff(s.theta, e.theta) * RADIUS, dy = s.y - e.y, fl = Math.min(2.5, Math.hypot(dx, dy) / v), lead = gemRand(b) < 0.15 ? 0 : 0.7 + 0.3 * b.prec;
+    const ax = dx + b.mx * fl * lead + (gemRand(b) - 0.5) * 2 * b.predErr, ay = dy + Math.max(-9, Math.min(9, b.my)) * fl * lead + (gemRand(b) - 0.5) * 2 * b.predErr, len = Math.hypot(ax, ay) || 1;
+    this.spawnEnemyBullet('cryo', e.theta, e.y, (ax / len) * v, (ay / len) * v, 3.4);
+    hooks.enemyShot('cryo');
+    this.cryoLastFire = this.time; b.cReady = this.time + b.cCoolLen;
+  }
+
   private spawnEnemyBullet(kind: BulletKind, theta: number, y: number, vx: number, vy: number, life: number): EnemyBullet | null {
     const b = this.enemyBullets.find((x) => !x.alive);
     if (!b) return null;
@@ -2144,7 +2181,7 @@ export class Game {
   private killShip(hooks: Hooks, absorbable = true): void {
     const ship = this.ship;
     if (absorbable && ship.carried) { ship.carried = false; ship.grace = TUNING.shieldGrace; hooks.shieldBroke?.(ship); return; } // den burna skölden tar träffen: inget liv förloras
-    ship.alive = false; this.push.active = false;
+    ship.alive = false; this.push.active = false; ship.cryoT = 0; ship.cryoImm = 0; ship.cryoF = 0;
     this.combo = 1; this.comboT = 0; // blir du träffad nollställs kombot
     if (this.level === 3) this.boss.pressure = -0.5; // tefatet blir lugnare när du dött
     ship.respawnTimer = RESPAWN_DELAY;
@@ -2337,6 +2374,7 @@ export class Game {
       const dy = ship.y - b.y;
       const r = b.kind === 'boll' ? BULLET_RADIUS.boll + Math.min(0.9, b.age * 0.2) : BULLET_RADIUS[b.kind]; // bossens kulor växer medan de flyger
       if (dx * dx + dy * dy >= ((r + TUNING.shipHit) * sc) ** 2) continue;
+      if (b.kind === 'cryo') { b.alive = false; this.cryoHit(hooks); continue; } // Cryo Pulse: ingen skada, bara den tillfälliga farteffekten
       b.alive = false; // oförstörbar spelare tar inte skada, skottet försvinner ändå
       if (!this.invincible) { this.killShip(hooks); return; }
     }
