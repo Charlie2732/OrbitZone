@@ -12,6 +12,7 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
+import { EnfBrain, enfRoll, enfThink, enfSteer, enfMayFire, enfRecovering, enfFired, ENF_THINK } from './enforcerai';
 import { PL_FIRE, inPlasma } from './boss1plasma';
 import { BURST_LIFE, BURST_MAX_LIVE } from './boss1burst';
 import { SH_ON, SHIELD_PAD } from './boss1shield';
@@ -223,6 +224,8 @@ export class Enemy {
   travel = 0; fromY = 0; toY = 0;
   /** Halvmånen (bana 3): träffar kvar och blänk efter en träff (s). */
   hp = 0; hitFlash = 0;
+  /** Bana 1:s Enforcer: egen hjärna (skapas första gången den behövs, aldrig per bildruta). */
+  eb: EnfBrain | null = null;
 }
 /** Fiendeskott. Fart i enheter/s i sidled (omräknad till vinkel) och uppåt. */
 export class EnemyBullet {
@@ -1281,12 +1284,26 @@ export class Game {
       const ship = this.perceive(e.phase); // Cloak: den här fienden ser bara det den själv uppfattar (se aiTick/perceive)
       let wantTheta: number;
       let wantY: number;
+      let accT = 3, accY = 3;
+      const isEnf = e.kind === 'skold' && this.level === 1 && !this.homingMissiles && !this.l1Flee && this.boss.enter <= 0 && !e.guard; // vaktar den en kristall gäller den gamla flockregeln
       // Fiender som kommer bakifrån (bakom skeppet, sett från dit det tittar) rör sig snabbare än de som kommer framifrån.
       const behind = ship.alive && angleDiff(e.theta, ship.theta) * ship.facing < 0 ? TUNING.enemyBehindMul : 1;
       const fleeing = this.boss.enter > 0 || this.l1Flee;
       if (fleeing) { // bossen är på väg: bort härifrån, åt det håll de redan är
         wantTheta = ((angleDiff(e.theta, ship.theta) >= 0 ? 1 : -1) * 26) / RADIUS;
         wantY = (Y_MAX - e.y) * 0.5;
+      } else if (isEnf && ship.alive) {
+        // Alien Enforcer: egen hjärna (enforcerai.ts). Beslut ca 5 Hz, rörelsen varje bildruta; ser bara det Cloak-säkra perceive() ger.
+        const b = e.eb ?? (e.eb = new EnfBrain());
+        if (b.seed !== e.phase) enfRoll(b, e.phase);
+        b.acc += dt; b.think -= dt;
+        if (b.think <= 0) {
+          b.think = ENF_THINK * (0.85 + 0.3 * b.aggr);
+          const dxu = angleDiff(ship.theta, e.theta) * RADIUS;
+          enfThink(b, Math.abs(dxu), ship.velTheta * RADIUS, ship.velY, e.y, ship.y, angleDiff(e.theta, ship.theta) * RADIUS * ship.facing, this.aiCloaked, Y_MIN, Y_MAX);
+        }
+        enfSteer(b, this.time, RADIUS, e.theta, e.y, ship.theta, ship.y, ship.facing, angleDiff, TUNING.enemySpeed * 1.4 * e.speedMul, behind, Y_MIN, Y_MAX);
+        wantTheta = b.wantTheta; wantY = b.wantY; accT = b.accT; accY = b.accY;
       } else if (this.level === 4 && e.kind === 'spets' && ship.alive) {
         // Bana 4:s nya fiende: håller sig vid sidan om dig på 15–25 enheters håll och svävar i en slingrande båge (avstånd och höjd varierar). Den skjuter salvor, se fireStriker.
         const side = e.orbit >= 0 ? 1 : -1;
@@ -1338,20 +1355,24 @@ export class Game {
         wantTheta = e.speedMul * 0.1;
         wantY = 0;
       }
-      wantY += Math.sin(this.time * 1.7 + e.phase) * 2;
-      if (!fleeing) this.dodge(e, dt);
-      e.velTheta = approach(e.velTheta, wantTheta, 3, dt);
+      wantY += Math.sin(this.time * 1.7 + e.phase) * (isEnf ? 0 : 2);
+      if (!fleeing) { if (isEnf && e.eb) this.dodge(e, dt, enfRecovering(e.eb) ? 0 : TUNING.enemyDodge * (e.eb.dodgeP / 0.7)); else this.dodge(e, dt); }
+      e.velTheta = approach(e.velTheta, wantTheta, accT, dt);
       // Under väjningen följer farten en mjuk klockkurva (noll i början och slutet), så rörelsen ser ut som ett styrt undanglid.
       e.velY = e.dodgeTime > 0
         ? approach(e.velY, e.dodgeDir * DODGE_SPEED * Math.sin(Math.PI * (1 - e.dodgeTime / DODGE_TIME)), 8, dt)
-        : approach(e.velY, wantY, 3, dt);
+        : approach(e.velY, wantY, accY, dt);
       e.theta = wrapAngle(e.theta + e.velTheta * dt);
       e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
       if (ship.alive && !fleeing) {
-        e.facing = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1; // vänder sig mot spelaren
+        if (isEnf) { const fd = angleDiff(ship.theta, e.theta) * RADIUS; if (fd > 3) e.facing = 1; else if (fd < -3) e.facing = -1; } // Enforcer: vänder sig först när du är tydligt åt andra hållet (ingen fladder)
+        else e.facing = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1; // vänder sig mot spelaren
         if (this.level === 4 && e.kind === 'spets') e.dir = e.facing; // nosen mot dig
         e.fireTimer -= dt;
-        if (e.fireTimer <= 0) this.fireEnemy(e, hooks);
+        if (e.fireTimer <= 0) {
+          if (isEnf && e.eb && !enfMayFire(e.eb)) e.fireTimer = 0.15; // Enforcer skjuter bara i anfallsläge
+          else { const b0 = e.burst; this.fireEnemy(e, hooks); if (isEnf && e.eb && b0 === 1 && e.burst === 0) enfFired(e.eb); } // salvan klar: sårbar vila
+        }
       }
     }
 

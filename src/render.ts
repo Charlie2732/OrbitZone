@@ -1461,15 +1461,15 @@ export class Renderer {
    * En triangel: nosen pekar dit den flyger (vänder mjukt när riktningen byts), nosen lutar upp eller ner med
    * höjdfarten och den rullar i svängarna. Inget snurrande.
    */
-  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false): void {
+  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false, heavy = false): void {
     const m = mesh.instanceMatrix.array as Float32Array;
     const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // samma diameter som UFO:t
-    const ease = 1 - Math.exp(-5 * dt);
+    const ease = 1 - Math.exp(-(heavy ? 3 : 5) * dt); // heavy (Enforcer): tyngre lutning och krängning
     // nosen pekar dit fienden verkar röra sig på skärmen: egen fart minus kamerans, annars ser den ut att flyga baklänges
     const relTheta = en.velTheta - this.camVelTheta, relY = en.velY - this.camVelY;
     // nosen sitter fast åt flygriktningen. Riktningen byts bara utom bild, så vi sätter den direkt (ingen synlig vändning).
     if (smooth) { // enforcern vänder sig mot dig åt det håll den ligger närmast (kan ske i bild): mjuk girning
-      const want = en.dir > 0 ? 0 : Math.PI; let d = want - this.triYaw[id]; d -= Math.PI * 2 * Math.round(d / (Math.PI * 2)); this.triYaw[id] += d * (1 - Math.exp(-6 * dt));
+      const want = en.dir > 0 ? 0 : Math.PI; let d = want - this.triYaw[id]; d -= Math.PI * 2 * Math.round(d / (Math.PI * 2)); this.triYaw[id] += d * (1 - Math.exp(-(heavy ? 3 : 6) * dt));
     } else this.triYaw[id] = en.dir > 0 ? 0 : Math.PI;
     const sideSpeed = Math.abs(relTheta) * RADIUS;
     const wantPitch = Math.max(-0.6, Math.min(0.6, Math.atan2(relY, sideSpeed + 1)));
@@ -1795,7 +1795,7 @@ export class Renderer {
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); nh++; continue; } // bana 1: Hunter; annars det gamla fatet
       if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); ng++; continue; } // bana 1: Gemini; annars det lila tefatet
-      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true); ne++; continue; }
+      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); ne++; continue; }
       const saucer = this.ufos?.get(en.kind);
       if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
       const model = getEnemyModel(en.kind);

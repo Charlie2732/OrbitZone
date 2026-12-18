@@ -3,6 +3,7 @@
  * (main.ts), så vanligt spel har varken DOM-element, projiceringar eller kostnad per bildruta.
  */
 import type { Game } from './entities';
+import { ENF_NAMES } from './enforcerai';
 
 const KIND_NAME: Record<string, string> = { skold: 'ENFORCER', spets: 'INTERCEPTOR', tvilling: 'GEMINI', fat: 'HUNTER' };
 
@@ -24,7 +25,7 @@ export function makeEnemyDebug(project: (theta: number, y: number, out: { x: num
         el.style.cssText = 'position:absolute;font:11px/1.2 monospace;color:#ffe9a8;background:rgba(0,0,0,0.55);padding:1px 4px;border-radius:2px;white-space:nowrap;transform:translate(-50%,-170%)';
         root.appendChild(el); labels.push(el); last.push('');
       }
-      const st = e.dodgeTime > 0 ? 'dodge' : 'standard AI';
+      const st = e.kind === 'skold' && e.eb ? ENF_NAMES[e.eb.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : (e.dodgeTime > 0 ? 'dodge' : 'standard AI');
       const txt = (KIND_NAME[e.kind] ?? e.kind) + ': ' + st;
       if (last[n] !== txt) { el.textContent = txt; last[n] = txt; }
       el.style.left = p.x.toFixed(0) + 'px'; el.style.top = p.y.toFixed(0) + 'px'; el.style.display = 'block';
