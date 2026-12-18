@@ -134,9 +134,10 @@ describe('smarta fiender', () => {
   it('omringar dig: en går ovanför, en under och en bakom', () => {
     TUNING.enemyDodge = 0;
     const g = new Game(3, true);
+    g.startLevel(2); // flockreglerna (roller) gäller bana 2 med sköldskytten; på bana 1 har alla fyra typerna egna hjärnor
     only(g, 0, 1, 2);
     g.ship.theta = 0; g.ship.y = 10; g.ship.facing = 1;
-    const [a, b, c] = [0, 1, 2].map((i) => { const e = calm(g, i, 0.5, i === 1 ? 8 : 13, 'fat'); e.role = i; return e; });
+    const [a, b, c] = [0, 1, 2].map((i) => { const e = calm(g, i, 0.5, i === 1 ? 8 : 13, 'skold'); e.role = i; return e; });
     for (let i = 0; i < 120 * 15; i++) g.update(1 / 120, idle, hooks);
     expect(a.y).toBeGreaterThan(g.ship.y + 2);
     expect(b.y).toBeLessThan(g.ship.y - 2);
@@ -145,9 +146,10 @@ describe('smarta fiender', () => {
   it('glider ur skottlinjen framför din nos', () => {
     TUNING.enemyDodge = 0;
     const g = new Game(1, true);
+    g.startLevel(2);
     only(g, 0);
     g.ship.theta = 0; g.ship.y = 10; g.ship.facing = 1;
-    const e = calm(g, 0, 12 / RADIUS, 10.2, 'fat'); e.role = 2;
+    const e = calm(g, 0, 12 / RADIUS, 10.2, 'skold'); e.role = 2;
     for (let i = 0; i < 120; i++) g.update(1 / 120, idle, hooks);
     expect(Math.abs(e.y - 10)).toBeGreaterThan(2);
   });

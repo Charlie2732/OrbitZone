@@ -156,6 +156,11 @@ describe('skeppet rullar när man flyger upp och ner', () => {
 });
 
 describe('fiendeskott (spec 002)', () => {
+  /** Hunter på bana 1 skjuter sitt gamla vapen bara under Hunt: anfallet tvingas och fienden hålls på plats (som för Interceptor), så att testet gäller vapnets regler. */
+  const runHunt = (g: Game, h: Hooks, secs: number, dx: number, dy: number, stopOnShot = false) => {
+    const e = g.enemies[0];
+    for (let i = 0; i < secs * 120 && !(stopOnShot && (h as unknown as { enemyShots: number }).enemyShots > 0); i++) { e.theta = dx / RADIUS; e.y = g.ship.y + dy; e.velTheta = 0; e.velY = 0; if (e.hb) { e.hb.state = 3; e.hb.stateT = 5; e.hb.elapsed = 0; e.hb.dispX = 0; e.hb.dispY = 0; } g.update(1 / 120, none, h); }
+  };
   const place = (g: Game, kind: 'skold' | 'spets' | 'tvilling' | 'fat', dx: number, dy: number) => {
     TUNING.enemySpeed = 0; // fienden står kvar där vi la den
     const e = g.enemies[0];
@@ -180,7 +185,7 @@ describe('fiendeskott (spec 002)', () => {
         const e = g.enemies[0]; TUNING.enemyDodge = 0; e.phase = 2.3; g.update(1 / 120, none, h); e.theta = 37 / RADIUS; e.dir = -1;
         for (let i = 0; i < 4 * 120 && h.enemyShots === 0; i++) { e.ib!.state = 2; e.ib!.stateT = 5; e.ib!.sx = -1; g.update(1 / 120, none, h); }
       } else if (kind === 'skold') { for (let i = 0; i < 40 * 120 && h.enemyShots === 0; i++) g.update(1 / 120, none, h); } // Enforcer (bana 1) laddar sin Heavy Plasma Bolt först (0,7–0,9 s) och skjuter när hjärnan är i anfallsläge
-      else run(g, h, 0.05);
+      else { if (kind === 'fat') { TUNING.enemyDodge = 0; g.enemies[0].phase = 2.3; g.update(1 / 120, none, h); runHunt(g, h, 4, 2, 4, true); } else run(g, h, 0.05); }
       expect(h.enemyShots, kind).toBeGreaterThan(0);
       expect(g.enemyBullets.filter((b) => b.alive).length, kind).toBeGreaterThanOrEqual(counts[kind] === 3 ? 1 : counts[kind]);
     }
@@ -194,8 +199,8 @@ describe('fiendeskott (spec 002)', () => {
   it('fatet släpper bara skott när spelaren är under', () => {
     const g = new Game(1, true), h = hooks();
     place(g, 'fat', 2, -4); // fatet är under spelaren
-    g.enemies[0].role = 1; // och har uppgiften att hålla sig under (annars flyger det upp och släpper därifrån)
-    run(g, h, 1);
+    g.enemies[0].phase = 2.3; g.update(1 / 120, none, h);
+    runHunt(g, h, 1, 2, -4); // även mitt i ett anfall (Hunt) släpper det inget när spelaren är över det
     expect(h.enemyShots).toBe(0);
   });
   it('ett skott som träffar förstör skeppet, men inte en oförstörbar spelare', () => {
@@ -233,10 +238,10 @@ describe('fiendeskott (spec 002)', () => {
   it('takten följer reglaget', () => {
     TUNING.enemyFireInterval = 0.4;
     const fast = new Game(1, true), hf = hooks();
-    place(fast, 'fat', 2, 4); run(fast, hf, 4);
+    place(fast, 'fat', 2, 4); fast.enemies[0].phase = 2.3; fast.update(1 / 120, none, hf); runHunt(fast, hf, 4, 2, 4);
     TUNING.enemyFireInterval = 8;
     const slow = new Game(1, true), hs = hooks();
-    place(slow, 'fat', 2, 4); run(slow, hs, 4);
+    place(slow, 'fat', 2, 4); slow.enemies[0].phase = 2.3; slow.update(1 / 120, none, hs); runHunt(slow, hs, 4, 2, 4);
     expect(hf.enemyShots).toBeGreaterThan(hs.enemyShots + 3);
   });
 });

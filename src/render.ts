@@ -102,6 +102,8 @@ const FIENDE4_ROT: [number, number, number] = [0, 0, 0];
 const INTERCEPTOR_ROT: [number, number, number] = [Math.PI / 2, 0, Math.PI]; // nosen mot +x, ryggen mot kameran (+z); filen ligger platt i xz-planet (nosriktningen kontrollerad i skärmbild)
 /** Hunter: fronten (klorna, vapenpiporna, det orangea ansiktet) ligger mot +z i filen och ryggen uppåt (+y); rotationen lägger fronten längs +x (färdriktningen) och ryggen mot kameran (+z). Ryggspetsen pekar bakåt. */
 const ALIEN_HUNTER_ROT: [number, number, number] = [Math.PI / 2, Math.PI / 2, 0];
+/** Hunter: loadInstancedModel tillämpar rotateX, rotateY, rotateZ i tur och ordning, så [π/2, π/2, 0] avbildar filens (x, y, z) på (y, −z, −x): den långa axeln (filens z) blev lodrät och fronten (+z i filen) pekade nedåt. Den här matrisen tar den geometrin vidare: (X, Y, Z) → (−Y, −Z, X), alltså filens (x, y, z) → (z, x, y): fronten (+z i filen) längs +x (färdriktningen), ryggen (+y i filen) mot kameran (+z), modellen platt i planet. Verifierat mot hörnens fördelning (smal spets vid z −0,48, bred front vid z +0,4). */
+const HUNTER_FRAME = new THREE.Matrix4().set(0, -1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, 1);
 /** Hunter: texturen innehåller ingen orange alls (bara silvergrå plåt och gröna kanaler), så den bärnstensorange kärnan (ansiktet) styrs av geometrin: hörn som vetter framåt (+x efter rotationen), ligger i främre halvan, nära mittlinjen och på undersidan får aFace > 0. Körs en gång per modell. */
 function hunterFace(geo: THREE.BufferGeometry): void {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute, nor = geo.getAttribute('normal') as THREE.BufferAttribute, n = pos.count, f = new Float32Array(n);
@@ -491,7 +493,7 @@ export class Renderer {
     this.loadTriangle();
     this.loadAlien('enforcer', ENFORCER_ROT, 'r', (m) => { this.enf = m; });
     this.loadAlien('gemini', GEMINI_ROT, 'b', (m) => { this.gem = m; }, 1.55, 2.0, { metal: 0.85, rough: 0.26, env: 2.2, contrast: 1.2 }); // Gemini: blankare metall, högre kontrast, starkare isblå kärna
-    this.loadAlien('hunter', ALIEN_HUNTER_ROT, 'h', (m) => { this.hunt = m; }, 1.2, 2.5, { metal: 0.75, rough: 0.3, env: 2.1, contrast: 1 });
+    this.loadAlien('hunter', ALIEN_HUNTER_ROT, 'h', (m) => { this.hunt = m; }, 1.2, 2.5, { metal: 0.7, rough: 0.34, env: 2.1, contrast: 1 });
     this.loadAlien('interceptor', INTERCEPTOR_ROT, 'g', (m) => { this.icp = m; }, 1.0, 2.6);
     this.loadHunter();
     this.loadMoons();
@@ -1154,7 +1156,7 @@ export class Renderer {
   private loadAlien(name: 'enforcer' | 'interceptor' | 'gemini' | 'hunter', rot: [number, number, number], glow: 'r' | 'g' | 'b' | 'h', set: (m: THREE.InstancedMesh) => void, gain = 1.5, emis = 2.0, look = { metal: 0.55, rough: 0.35, env: 1.6, contrast: 1 }): void {
     const big = new URLSearchParams(location.search).get(name) === '2048';
     loadInstancedModel(import.meta.env.BASE_URL + 'models/enemy_' + name + (big ? '.glb' : '_1024.glb'), rot).then(({ geometry, material }) => {
-      if (glow === 'h') { hunterFace(geometry); geometry.rotateY(-0.6); } // Hunter: nosen lyfts mot kameran så att det orangea ansiktet syns uppifrån (engångsvridning av geometrin)
+      if (glow === 'h') { hunterFace(geometry); geometry.applyMatrix4(HUNTER_FRAME); } // Hunter: ansiktet (aFace) beräknas på geometrin som förut; därefter läggs fronten längs +x och ryggen mot kameran (+z), se HUNTER_FRAME
       if (glow === 'b') domeDistance(geometry); // Gemini: avstånd från kupolens mitt, per hörn (engångsberäkning)
       const m = (material as THREE.MeshStandardMaterial).clone();
       if (m.isMeshStandardMaterial) {
@@ -1171,8 +1173,8 @@ export class Renderer {
           if (glow === 'h') { // Hunter: mörkt blågrönt metallpansar (silverplåten i texturen mörknas, silver kommer från reflexerna), gröna energikanaler som lyser och en bärnstensorange kärna (ansiktet, ur aFace)
             shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFace; varying float vFace;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = aFace;');
             shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFace;')
-              .replace('#include <map_fragment>', ['#include <map_fragment>', 'float hHi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));', 'float eG = smoothstep(0.3, 0.65, (diffuseColor.g - min(diffuseColor.r, diffuseColor.b)) / max(hHi, 0.001)) * smoothstep(0.3, 0.6, diffuseColor.g);', 'diffuseColor.rgb *= mix(vec3(0.52, 0.72, 0.68), vec3(' + gain.toFixed(2) + '), eG);', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.4, 0.03), clamp(vFace * 1.2, 0.0, 1.0));'].join('\n'))
-              .replace('#include <emissivemap_fragment>', ['#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * (eG * ' + emis.toFixed(2) + ') + vec3(1.0, 0.4, 0.02) * clamp(vFace * 1.2, 0.0, 1.0) * ' + (emis * 2.4).toFixed(2) + ';'].join('\n'));
+              .replace('#include <map_fragment>', ['#include <map_fragment>', 'float hHi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));', 'float eG = smoothstep(0.3, 0.65, (diffuseColor.g - min(diffuseColor.r, diffuseColor.b)) / max(hHi, 0.001)) * smoothstep(0.3, 0.6, diffuseColor.g);', 'diffuseColor.rgb *= mix(vec3(0.78, 1.2, 1.1), vec3(' + gain.toFixed(2) + '), eG);', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.4, 0.03), clamp(vFace * 1.2, 0.0, 1.0));'].join('\n'))
+              .replace('#include <emissivemap_fragment>', ['#include <emissivemap_fragment>', 'float hRim = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 2.5);', 'totalEmissiveRadiance = diffuseColor.rgb * (eG * ' + emis.toFixed(2) + ') + vec3(0.08, 0.5, 0.42) * hRim * 0.4 + vec3(0.012, 0.035, 0.032) + vec3(1.0, 0.4, 0.02) * clamp(vFace * 1.2, 0.0, 1.0) * ' + (emis * 2.4).toFixed(2) + ';'].join('\n'));
             return;
           }
           shader.fragmentShader = shader.fragmentShader
