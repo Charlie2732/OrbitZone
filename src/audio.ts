@@ -149,6 +149,34 @@ export function playEnforcerFire(): void {
   mk('square', 640, 120, 0.12, 0.05);
 }
 
+/** Interceptors förvarning (0,5 s): en ljus, stigande elektrisk surrning med ett par tickande klick, tydligt skild från Enforcers låga uppladdning. */
+export function playInterceptorWarn(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime, len = 0.5;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 5;
+  f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(5200, t + len);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.1, t + len * 0.85); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.03);
+  const o = ctx.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(2300, t + len);
+  const am = ctx.createOscillator(), amg = ctx.createGain(); am.type = 'sine'; am.frequency.setValueAtTime(18, t); am.frequency.exponentialRampToValueAtTime(70, t + len); amg.gain.value = 0.5; // surrande pulsering som snabbas upp
+  const mod = ctx.createGain(); mod.gain.value = 0.5; am.connect(amg); amg.connect(mod.gain);
+  o.connect(f); f.connect(mod); mod.connect(g); g.connect(master);
+  o.start(t); am.start(t); o.stop(t + len + 0.05); am.stop(t + len + 0.05);
+}
+
+/** Interceptors projektil (Rapid Plasma Burst): ett kort, ljust elektriskt "pew"; tre i följd blir en salva. */
+export function playInterceptorShot(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime, len = 0.1;
+  const mk = (type: OscillatorType, f0: number, f1: number, vol: number): void => {
+    const o = ctx!.createOscillator(), g = ctx!.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
+  };
+  mk('square', 2600, 520, 0.05);
+  mk('sine', 3900, 1300, 0.07);
+}
+
 /** Sandstormen drar in: ett vinande brus som stiger, ligger kvar och dör ut. */
 export function playWind(): void {
   if (!ctx) return;

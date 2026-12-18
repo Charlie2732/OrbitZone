@@ -1781,7 +1781,7 @@ export class Renderer {
     }
     else this.setGlow(0);
     this.vapor?.frame(this.time, this.camera.position, TUNING.vaporWidth * this.shipDef.length * modelUnit() * TUNING.shipScale); // banden byggs och tonar ut varje bildruta
-    this.enfFxN = 0;
+    this.enfFxN = 0; this.intFxN = 0;
     let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ne = 0, ni = 0, ng = 0, nh = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
@@ -1794,7 +1794,9 @@ export class Renderer {
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
       if (en.kind === 'tefat') { if (this.tefat) this.writeTefat(tf++, en); continue; }
-      if (this.icp && game.level === 1 && en.kind === 'spets') { this.writeTriangle(ni++, en, e, dt, this.icp, true, false, true); continue; } // bana 1: Interceptor; laddas den inte ritas triangeln (aldrig osynlig men träffbar)
+      if (this.icp && game.level === 1 && en.kind === 'spets') { this.writeTriangle(ni++, en, e, dt, this.icp, true, false, true);
+        { const ib = en.ib; if (ib && (ib.bState === 1 || ib.flashT > 0) && this.intFxN < this.intFx.length) { const fx = this.intFx[this.intFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.dir; fx.warn = ib.bState === 1 ? Math.max(0, Math.min(1, 1 - ib.bT / 0.5)) : -1; fx.flash = ib.flashT > 0 ? ib.flashT / 0.1 : 0; } }
+        continue; } // bana 1: Interceptor; laddas den inte ritas triangeln (aldrig osynlig men träffbar)
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
       if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); nh++; continue; } // bana 1: Hunter; annars det gamla fatet
       if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); ng++; continue; } // bana 1: Gemini; annars det lila tefatet
@@ -2118,6 +2120,8 @@ export class Renderer {
   /** Enforcers laddning och mynningsblixt: några få puffar vid de faktiska vapenpiporna (framtill, uppe och nere på nosen). */
   private enfFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, dir: 1, charge: 0, flash: 0, side: 0 }));
   private enfFxN = 0;
+  private intFx = Array.from({ length: 6 }, () => ({ theta: 0, y: 0, dir: 1, warn: 0, flash: 0 }));
+  private intFxN = 0;
   private writeShots(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
     const MS = TUNING.modelScale;
     const K = enforcerScale();
@@ -2137,6 +2141,18 @@ export class Renderer {
           n = this.puff(n, m, col, e, x, my, z, (0.2 + 0.8 * f) * MS, 3, 2.2 * f, 1.6 * f);
           const th2 = mth + (fx.dir * 0.9 * f) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th2), my, RADIUS * Math.cos(th2), 0.5 * f * MS, 2.4 * f, 0.35 * f, 0.15 * f);
         }
+      }
+    }
+    for (let q = 0; q < this.intFxN; q++) { // Interceptors förvarning (växande grön gnista med het kärna vid nosen) och mynningsblixt
+      const fx = this.intFx[q];
+      if (n + 4 > MAX_PARTICLES) break;
+      const mth = fx.theta + (fx.dir * 0.46 * K) / RADIUS, x = RADIUS * Math.sin(mth), z = RADIUS * Math.cos(mth);
+      if (fx.warn >= 0) {
+        const c = fx.warn, fl = 1 + 0.3 * Math.sin(this.time * 63 + q * 2);
+        n = this.puff(n, m, col, e, x, fx.y, z, (0.15 + 0.75 * c * c) * fl * MS, 0.05, 0.7 + 1.5 * c, 0.2 + 0.3 * c);
+        n = this.puff(n, m, col, e, x, fx.y, z, (0.08 + 0.3 * c) * MS, 1.2 + 1.5 * c, 3, 1.2 + 1.5 * c);
+      } else if (fx.flash > 0) {
+        n = this.puff(n, m, col, e, x, fx.y, z, (0.3 + 0.9 * fx.flash) * MS, 0.1, 2.2 * fx.flash + 0.3, 0.4 * fx.flash);
       }
     }
     for (const b of this.shots) {
@@ -2191,6 +2207,11 @@ export class Renderer {
           const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
           n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.2 * MS, 3, 1.1, 0.8);
         }
+      } else if (b.kind === 'plasmasalva') { // Interceptors Rapid Plasma Burst: smal vitgrön kärna, elektriskt grönt sken och en kort, avsmalnande svans (inga bågar; skiljer sig från Enforcers röda bult)
+        const length = Math.min(1.2, b.age * speed + 0.2);
+        for (let i = 4; i >= 1; i--) { const f = i / 5, k = 1 - f; tail(f * length, 0.1 + 0.34 * k, 0.04 * k, 1.5 * k + 0.1, 0.3 * k); }
+        tail(0, 0.5, 0.05, 1.1, 0.25);
+        tail(0, 0.26, 2.2, 3, 2.2);
       } else if (b.kind === 'plasma') { // tefatets plasmaklot: lila eller cyan (som lamporna) med het vit kärna och en kort, mjuk svans
         const [cr, cg, cb] = b.tint === 0 ? [0.7, 0.25, 1.0] : [0.2, 0.8, 1.0];
         const length = Math.min(2.2, b.age * speed + 0.2), pulse = 1 + 0.15 * Math.sin(this.time * 14 + b.age * 9);

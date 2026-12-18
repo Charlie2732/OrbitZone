@@ -13,7 +13,7 @@ import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, type EnemyKind, type BulletKind } from './enemies';
 import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE } from './enforcerai';
-import { IntBrain, intRoll, intThink, intSteer, intRecovering, intMayFire, intAttacking, INT_THINK, INT_STALK, INT_SETUP, INT_STRIKE } from './interceptorai';
+import { IntBrain, intRoll, intThink, intSteer, intRecovering, intAttacking, intRand, INT_BURST_N, INT_BURST_GAP, INT_BURST_WARN, INT_BURST_MAX_LIVE, INT_THINK, INT_STALK, INT_SETUP, INT_STRIKE } from './interceptorai';
 import { PL_FIRE, inPlasma } from './boss1plasma';
 import { BURST_LIFE, BURST_MAX_LIVE } from './boss1burst';
 import { SH_ON, SHIELD_PAD } from './boss1shield';
@@ -269,6 +269,7 @@ export interface Hooks {
   enemyShot(kind: BulletKind): void;
   /** Enforcer laddar sin Heavy Plasma Bolt (laddljud). */
   enforcerCharge?(): void;
+  interceptorWarn?(): void; // Interceptors förvarning före Rapid Plasma Burst
   enemyKilled(e: Enemy, byBomb?: boolean): void;
   bomb?(s: Ship): void;
   /** Phantoms överdrift startade. */
@@ -560,7 +561,7 @@ export class Game {
   /** Heavy Plasma Bolt: hur många Enforcers som laddar just nu / lever (föregående bildruta), samt senaste avfyrningen. */
   enfAtt = 0; enfAttNext = 0; enfAlive = 0; enfAliveNext = 0; private enfLastRelease = -9;
   /** Interceptor: antal anfall (Setup eller Strike) förra bildrutan, och när det senaste anfallet började (max 2, minst 1,2 s emellan). */
-  intAtt = 0; intAttNext = 0; private intLastStart = -9;
+  intAtt = 0; intAttNext = 0; private intLastStart = -9; private intBurstLast = -9;
   private aiSeen = { theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 as 1 | -1 };
   private aiCloaked = false; private aiCloakT = 0; private aiReveal = Infinity; private aiHad = false;
   private aiOut: Perceived = { alive: true, theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 };
@@ -1347,6 +1348,7 @@ export class Game {
         if (prev === INT_STALK && b.state === INT_SETUP) { this.intAtt++; this.intLastStart = this.time; } // en attackplats tas
         if (intAttacking(b)) this.intAttNext++;
         wantTheta = b.wantVx / RADIUS; wantY = b.wantVy; accT = accY = b.gain; e.dir = b.dir;
+        this.intWeapon(e, b, angleDiff(ship.theta, e.theta) * RADIUS, ship.velTheta * RADIUS, dt, hooks);
       } else if (TRIANGLE_KINDS.includes(e.kind)) {
         // Trianglar gör anfall: de flyger rakt mot spelaren, siktar in sig på spelarens höjd, skjuter rakt fram,
         // flyger förbi och vänder utom bild för nästa anfall. De vänder aldrig synligt.
@@ -1406,7 +1408,7 @@ export class Game {
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
           if (isEnf) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara via hjärnan (Heavy Plasma Bolt, se releaseBolt)
-          else if (isInt && e.ib && !intMayFire(e.ib)) e.fireTimer = 0.05; // Interceptor: skottet (oförändrad rytm) kan bara avfyras under Strike
+          else if (this.level === 1 && e.kind === 'spets') e.fireTimer = 0.5; // Interceptor på bana 1 skjuter bara via hjärnan (Rapid Plasma Burst, se intWeapon)
           else this.fireEnemy(e, hooks);
         }
       }
@@ -1947,6 +1949,47 @@ export class Game {
     const a = heading + Math.max(-b.turn * dt, Math.min(b.turn * dt, d));
     b.velTheta = (Math.cos(a) * speed) / RADIUS;
     b.velY = Math.sin(a) * speed;
+  }
+
+  /**
+   * Rapid Plasma Burst: förvarning 0,5 s vid nosen, sedan tre smala projektiler med 0,12 s emellan längs en riktning som låses före den första
+   * (ingen styrning efteråt). Bara under Strike, en salva per anfall, personlig nedkylning, högst 6 projektiler totalt (påbörjade salvor reserveras).
+   * Avbryts om Strike avbryts eller målet försvinner med Cloak. Läser bara perceive().
+   */
+  private intWeapon(e: Enemy, b: IntBrain, rx: number, shipVx: number, dt: number, hooks: Hooks): void {
+    if (b.flashT > 0) b.flashT -= dt;
+    if (b.state === INT_SETUP) b.bDone = false; // nytt anfall: en ny salva är tillåten (nedkylningen gäller ändå)
+    if (b.bState === 0) {
+      if (b.state !== INT_STRIKE || b.bDone || this.aiCloaked || this.time < b.bReady || this.time - this.intBurstLast < 0.8) return;
+      const ahead = rx * b.sx, closing = Math.max(8, b.strikeSpeed - shipVx * b.sx);
+      if (ahead > 52 || ahead - closing * (INT_BURST_WARN + 0.1) < 22) return; // rimlig reaktionstid: första projektilen lämnar nosen minst ca 22 enheter från dig
+      let load = 0;
+      for (const x of this.enemyBullets) if (x.alive && x.kind === 'plasmasalva') load++;
+      for (const x of this.enemies) if (x.alive && x.ib && x.ib.bState > 0) load += INT_BURST_N - x.ib.bN;
+      if (load + INT_BURST_N > INT_BURST_MAX_LIVE) return;
+      b.bState = 1; b.bT = INT_BURST_WARN; b.bN = 0; this.intBurstLast = this.time;
+      hooks.interceptorWarn?.();
+      return;
+    }
+    if (b.state !== INT_STRIKE || this.aiCloaked) { b.bState = 0; b.bDone = true; b.bReady = this.time + b.bCool; return; } // avbruten: återstående projektiler avfyras inte
+    b.bT -= dt;
+    if (b.bState === 1) {
+      if (b.bT > 0) return;
+      const s = this.perceive(e.phase), K = enforcerScale();
+      const mth = wrapAngle(e.theta + (e.dir * 0.46 * K) / RADIUS);
+      const dx = angleDiff(s.theta, mth) * RADIUS, dy = s.y - e.y, v = b.bSpeed;
+      const fl = Math.min(0.8, Math.hypot(dx, dy) / v), lead = intRand(b) < 0.15 ? 0 : b.bLead; // 15 %: felbedömning, siktar utan ledning
+      const ax = dx + s.velTheta * RADIUS * fl * lead + (intRand(b) - 0.5) * 2 * b.bErr, ay = dy + s.velY * fl * lead + (intRand(b) - 0.5) * 2 * b.bErr, len = Math.hypot(ax, ay) || 1;
+      b.bVx = (ax / len) * v; b.bVy = (ay / len) * v; // låst riktning: ingen styrning efteråt
+      b.bState = 2; b.bN = 0; b.bT = 0;
+    }
+    while (b.bState === 2 && b.bT <= 0 && b.bN < INT_BURST_N) {
+      const K = enforcerScale(), mth = wrapAngle(e.theta + (e.dir * 0.46 * K) / RADIUS);
+      this.spawnEnemyBullet('plasmasalva', mth, e.y, b.bVx, b.bVy, 3);
+      hooks.enemyShot('plasmasalva');
+      b.flashT = 0.1; b.bN++; b.bT += INT_BURST_GAP;
+    }
+    if (b.bState === 2 && b.bN >= INT_BURST_N) { b.bState = 0; b.bDone = true; b.bReady = this.time + b.bCool; }
   }
 
   private spawnEnemyBullet(kind: BulletKind, theta: number, y: number, vx: number, vy: number, life: number): EnemyBullet | null {

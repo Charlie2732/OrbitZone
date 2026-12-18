@@ -172,7 +172,10 @@ describe('fiendeskott (spec 002)', () => {
     for (const kind of ['skold', 'spets', 'tvilling', 'fat'] as const) {
       const g = new Game(1, true), h = hooks();
       place(g, kind, kind === 'fat' ? 2 : 10, kind === 'fat' ? 4 : 0);
-      if (kind === 'skold') { for (let i = 0; i < 40 * 120 && h.enemyShots === 0; i++) g.update(1 / 120, none, h); } // Enforcer (bana 1) laddar sin Heavy Plasma Bolt först (0,7–0,9 s) och skjuter när hjärnan är i anfallsläge
+      if (kind === 'spets') { // Rapid Plasma Burst avfyras bara under Strike (fienden står stilla i detta test, så anfallet tvingas): fast personlighet, spelaren framför nosen
+        const e = g.enemies[0]; TUNING.enemyDodge = 0; e.phase = 2.3; g.update(1 / 120, none, h); e.theta = 37 / RADIUS; e.dir = -1;
+        for (let i = 0; i < 4 * 120 && h.enemyShots === 0; i++) { e.ib!.state = 2; e.ib!.stateT = 5; e.ib!.sx = -1; g.update(1 / 120, none, h); }
+      } else if (kind === 'skold') { for (let i = 0; i < 40 * 120 && h.enemyShots === 0; i++) g.update(1 / 120, none, h); } // Enforcer (bana 1) laddar sin Heavy Plasma Bolt först (0,7–0,9 s) och skjuter när hjärnan är i anfallsläge
       else run(g, h, 0.05);
       expect(h.enemyShots, kind).toBeGreaterThan(0);
       expect(g.enemyBullets.filter((b) => b.alive).length, kind).toBeGreaterThanOrEqual(counts[kind] === 3 ? 1 : counts[kind]);

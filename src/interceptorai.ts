@@ -29,7 +29,12 @@ export class IntBrain {
   emaV = 0; emaVy = 0; emaDir: 1 | -1 = 1;
   /** Utdata varje bildruta (önskad fart i enheter/s) och inställningstakt. */
   wantVx = 0; wantVy = 0; gain = 4; dir: 1 | -1 = 1;
+  /** Rapid Plasma Burst: 0 = vilar, 1 = förvarning, 2 = salva. En salva per anfall (bDone), personlig nedkylning (bCool) mellan anfall. */
+  bState = 0; bT = 0; bN = 0; bDone = false; bReady = 0; bCool = 8; bSpeed = 24; bLead = 0.8; bErr = 0.8; bVx = 0; bVy = 0; flashT = 0;
 }
+
+/** Rapid Plasma Burst: tre smala projektiler, 0,12 s emellan, 0,5 s förvarning. */
+export const INT_BURST_N = 3, INT_BURST_GAP = 0.12, INT_BURST_WARN = 0.5, INT_BURST_MAX_LIVE = 6;
 
 export function intRoll(b: IntBrain, seed: number): void {
   b.seed = seed; b.state = INT_STALK; b.stateT = 0.5 + hash(seed, 5); b.acc = 0; b.think = hash(seed, 11) * INT_THINK;
@@ -46,6 +51,11 @@ export function intRoll(b: IntBrain, seed: number): void {
   b.dodgeP = 0.3 + 0.3 * b.react;
   b.side = hash(seed, 23) < 0.5 ? -1 : 1; b.lastSide = 0; b.passSide = hash(seed, 24) < 0.5 ? -1 : 1; b.breakDir = hash(seed, 25) < 0.5 ? -1 : 1;
   b.emaV = 0; b.emaVy = 0; b.emaDir = 1; b.frozen = false; b.hard = 0; b.dir = 1; b.wantVx = 0; b.wantVy = 0; b.gain = 4;
+  b.bState = 0; b.bT = 0; b.bN = 0; b.bDone = false; b.bReady = 0; b.flashT = 0;
+  b.bSpeed = 22 + 4 * hash(seed, 26);              // projektilfart 22–26 u/s
+  b.bCool = 6 + 4 * hash(seed, 27);                // nedkylning 6–10 s
+  b.bLead = 0.6 + 0.4 * hash(seed, 28);            // ledfaktor (träffsäkerhet)
+  b.bErr = 0.3 + 1.2 * (1 - b.prec);               // felsikte i enheter
 }
 
 function rand(b: IntBrain): number { b.rnd = (b.rnd * 1664525 + 1013904223) >>> 0; return b.rnd / 4294967296; }

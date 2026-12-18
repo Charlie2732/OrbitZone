@@ -32,30 +32,24 @@ describe('trianglar', () => {
     }
     expect(ticks).toBeGreaterThan(1000); expect(flips).toBeGreaterThan(0); // de vänder faktiskt (synliga, styrda vändningar)
   }, 60000); // 90 s simulerad tid med 60 fiender tar ca 4 s; vitests standardgräns på 5 s gav tidsavbrott under last (inget krav är sänkt)
-  it('skjuter riktade skott rakt fram bara när spelaren ligger framför nosen på samma höjd', () => {
-    const g = new Game(1, true);
-    TUNING.enemySpeed = 0;
-    const e = g.enemies[0];
-    g.enemies.forEach((x, i) => { x.alive = i === 0; });
-    e.kind = 'spets'; e.theta = 12 / RADIUS; e.y = g.ship.y; e.velTheta = 0; e.velY = 0; e.fireTimer = 0;
-    e.dir = -1; // åt spelaren
-    let shots = 0;
-    const h = { ...hooks, enemyShot: () => { shots++; } } as unknown as Hooks;
-    TUNING.enemyDodge = 0; e.phase = 2.3; g.update(1 / 120, { moveX: 0, moveY: 0, fire: false }, h); e.theta = 37 / RADIUS; e.y = g.ship.y; e.ib!.state = 2; // fast personlighet och start inne i skottfönstret (framför nosen, under räckvidden 39): testet ska bero på vapnets geometri, inte på slumpad personlighet
-     e.ib!.stateT = 5; e.ib!.sx = -1; e.fireTimer = 0; // en Strike i början av anfallslinjen (där skottfönstret finns); vapnet är oförändrat // vapnet oförändrat; hjärnan tillåter skott bara under Strike (INT_STRIKE = 2)
-    for (let i = 0; i < 120 && shots === 0; i++) g.update(1 / 120, { moveX: 0, moveY: 0, fire: false }, h); // stanna direkt efter första skottet
-    expect(shots).toBeGreaterThan(0);
-    const b = g.enemyBullets.find((x) => x.alive)!;
-    expect(Math.sign(b.velTheta)).toBe(-1);
-    // fienden som tittar åt andra hållet skjuter inte
-    const g2 = new Game(1, true);
-    const e2 = g2.enemies[0];
-    g2.enemies.forEach((x, i) => { x.alive = i === 0; });
-    e2.kind = 'spets'; e2.theta = 12 / RADIUS; e2.y = g2.ship.y; e2.velTheta = 0; e2.fireTimer = 0; e2.dir = 1;
-    let shots2 = 0;
-    const h2 = { ...hooks, enemyShot: () => { shots2++; } } as unknown as Hooks;
-    for (let i = 0; i < 120; i++) g2.update(1 / 120, { moveX: 0, moveY: 0, fire: false }, h2);
-    expect(shots2).toBe(0);
+  it('Interceptor skjuter sin plasmasalva bara under Strike när spelaren ligger framför nosen (och aldrig när spelaren är bakom)', () => {
+    // Rapid Plasma Burst ersätter det gamla riktade skottet: förvarning, sedan tre projektiler mot spelaren, bara i ett pågående anfall med spelaren framför nosen.
+    const run = (theta: number, sx: number, dir: number, state: number) => {
+      const g = new Game(1, true); TUNING.enemySpeed = 0; TUNING.enemyDodge = 0;
+      const e = g.enemies[0]; g.enemies.forEach((x, i) => { x.alive = i === 0; });
+      e.kind = 'spets'; e.phase = 2.3; e.theta = theta / RADIUS; e.y = g.ship.y; e.velTheta = 0; e.velY = 0; e.dir = dir as 1 | -1; e.fireTimer = 0;
+      let shots = 0; const h = { ...hooks, enemyShot: (k: string) => { if (k === 'plasmasalva') shots++; } } as unknown as Hooks;
+      g.update(1 / 120, { moveX: 0, moveY: 0, fire: false }, h);
+      e.theta = theta / RADIUS; e.ib!.state = state; e.ib!.stateT = 5; e.ib!.sx = sx;
+      let vt = 0;
+      for (let i = 0; i < 240; i++) { const ib = e.ib!; if (state === 2) { ib.state = 2; ib.stateT = 5; } g.update(1 / 120, { moveX: 0, moveY: 0, fire: false }, h); const b = g.enemyBullets.find((x) => x.alive && x.kind === 'plasmasalva'); if (b && vt === 0) vt = b.velTheta; }
+      return { shots, vt };
+    };
+    const front = run(37, -1, -1, 2); // spelaren (theta 0) ligger framför nosen (nosen åt −)
+    expect(front.shots).toBeGreaterThan(0);
+    expect(Math.sign(front.vt)).toBe(-1);
+    expect(run(-12, -1, -1, 2).shots).toBe(0); // spelaren är bakom nosen
+    expect(run(37, -1, -1, 0).shots).toBe(0); // inte under Strike (Stalk)
   });
   it('rör sig åt sin riktning', () => {
     const g = new Game(60, true);
