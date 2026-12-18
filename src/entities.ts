@@ -1456,7 +1456,6 @@ export class Game {
         b.acc += dt; b.think -= dt;
         if (b.think <= 0) { b.think = HUN_THINK * (0.9 + 0.2 * b.react); hunThink(b, ship.velTheta * RADIUS, ship.velY, ship.facing, this.aiCloaked); }
         const contact = (ENEMY_DEFS.fat.radius * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
-        if (this.tac.anchors && b.state === HUN_STALK && this.tac.opening && (this.tac.cls === 1 || this.tac.cls === 2)) b.wait = Math.max(b.wait, 1.5); // öppning: en kamrat laddar eller anfaller och binder spelaren, Hunter går direkt till Shadow
         const prev = b.state;
         const U = hunterUnit(), lanceOk = b.lState === 0 && this.time >= b.lReady && this.hunLive + this.hunChg < 2 && this.time + b.lWarn - this.hunLastFire >= 2 && !this.aiCloaked && this.ship.cryoT <= 0; // Predator Lance: redo, kapacitet, 2 s globalt, inte under Cryo (rättvisespärr, ingen AI-information)
         hunSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.hunAtt < 2 && this.time - this.hunLastStart > 2 && !this.aiCloaked, Y_MIN, Y_MAX, lanceOk ? HUN_LANCE_MIN + HUN_MUZZLE_FWD * U + 0.5 : 0, !this.onScreen || this.onScreen(e.theta));
@@ -2113,11 +2112,6 @@ export class Game {
       if (k) t.add(e.cid, e.theta, e.y, k, e.phase, e.dodgeTime > 0 || (e.hp > 0 && e.hp < 1.5 && (k === K_ENF || k === K_HUN)));
     }
     const p = this.perceive(0);
-    { // verklig öppning: en kamrat laddar eller anfaller, eller en pressad (väjer, skadad) kamrat ligger inom 35 enheter från spelaren
-      let o = this.coord.used > 0 || this.intAtt > 0 || this.gemAtt > 0;
-      if (!o) for (const e of this.enemies) { if (!e.alive || e.guard) continue; if ((e.dodgeTime > 0 || (e.hp > 0 && e.hp < 1.5)) && Math.abs(angleDiff(e.theta, p.theta)) * RADIUS < 35) { o = true; break; } }
-      t.opening = o && !this.aiCloaked;
-    }
     t.think(this.time, p.theta, p.y, p.velTheta * RADIUS, p.velY, this.aiCloaked || !p.alive, Y_MIN, Y_MAX);
   }
 

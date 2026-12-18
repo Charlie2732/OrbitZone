@@ -74,15 +74,13 @@ export class Tactics {
   // enhetsdata (fylls av Game var 0,25 s)
   m = 0; private ids: Int16Array; private ex: Float32Array; private ey: Float32Array; private ek: Uint8Array; private etok: Float64Array; private epr: Uint8Array;
   lockTh: Float32Array; lockY: Float32Array; lockW: Float32Array; lockUntil: Float32Array; lockTok: Float64Array; private lockCls: Uint8Array;
-  /** Verklig taktisk öppning (sätts av Game ca 4 Hz): en kamrat anfaller/laddar, eller är pressad nära spelaren. */
-  opening = false;
   private hold = 0; private fleeSince = -1; private lockSince: Float32Array;
   nearDx = 0;
   constructor(n: number) {
     this.ids = new Int16Array(n); this.ex = new Float32Array(n); this.ey = new Float32Array(n); this.ek = new Uint8Array(n); this.etok = new Float64Array(n); this.epr = new Uint8Array(n);
     this.lockTh = new Float32Array(n); this.lockY = new Float32Array(n); this.lockW = new Float32Array(n); this.lockUntil = new Float32Array(n); this.lockTok = new Float64Array(n); this.lockCls = new Uint8Array(n); this.lockSince = new Float32Array(n);
   }
-  reset(): void { this.rn = 0; this.rh = 0; this.cls = CL_FREE; this.candCls = CL_FREE; this.candN = 0; this.nextThink = 0; this.lockW.fill(0); this.lockUntil.fill(0); this.lockTok.fill(-1); this.m = 0; this.hold = 0; this.opening = false; this.lockSince.fill(0); }
+  reset(): void { this.rn = 0; this.rh = 0; this.cls = CL_FREE; this.candCls = CL_FREE; this.candN = 0; this.nextThink = 0; this.lockW.fill(0); this.lockUntil.fill(0); this.lockTok.fill(-1); this.m = 0; this.hold = 0; this.lockSince.fill(0); }
   due(time: number): boolean { return time >= this.nextThink; }
   begin(): void { this.m = 0; }
   add(id: number, theta: number, y: number, kind: number, tok: number, pressed: boolean): void { const k = this.m++; this.ids[k] = id; this.ex[k] = theta; this.ey[k] = y; this.ek[k] = kind; this.etok[k] = tok; this.epr[k] = pressed ? 1 : 0; }

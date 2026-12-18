@@ -43,38 +43,6 @@ describe('Tactics: klassificering och låsta positioner (enhet)', () => {
 });
 
 describe('Coordinator fas B i Mixed Arena (spelaren flyger konstant åt ett håll)', () => {
-  const run = (mix: EnemyKind[], seed: number, anchors: boolean) => withSeed(seed, () => {
-    let starts = 0, shots = 0; const hooks = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot() { shots++; }, enforcerCharge() { starts++; }, hunterCharge() { starts++; }, geminiCharge() { starts++; }, interceptorWarn() { starts++; }, hit() {} } as unknown as Hooks;
-    resetTuning(); const g = new Game(mix.length, true); g.setMix(mix); g.tac.anchors = anchors; g.tac.reset(); g.ship.shield = 99;
-    let samples = 0, trail = 0, cut = 0, front = 0, minDist = 99, maxUsed = 0;
-    for (let i = 0; i < 80 * 60; i++) {
-      g.update(1 / 60, { moveX: 1, moveY: 0, fire: false } as never, hooks);
-      maxUsed = Math.max(maxUsed, g.coord.used);
-      if (i % 15 === 0 && i > 10 * 60) {
-        samples++; let behind = 0, ahead = 0, cutN = 0;
-        for (const e of g.enemies) { if (!e.alive) continue; const dx = angleDiff(e.theta, g.ship.theta) * R * g.ship.facing, dy = Math.abs(e.y - g.ship.y);
-          const dist = Math.hypot(dx, e.y - g.ship.y); minDist = Math.min(minDist, dist);
-          if (dx < 0 && dx > -40) behind++; if (dx > 8 && dx < 60) ahead++; if (dx > 6 && dx < 30 && dy < 6) cutN++; }
-        if (behind >= 3) trail++; front += ahead; cut += cutN > 0 ? 1 : 0;
-      }
-    }
-    return { starts, shots, trailFrac: trail / samples, front: front / samples, cutFrac: cut / samples, maxUsed, cap: g.coord.cap };
-  });
-  // MÅL EJ UPPNÅTT (uppmätt: PÅ gav färre fiender framför spelaren, 1,20 mot 4,02 summerat över tre frön, och oförändrad förföljelse ca 0,97): råden är därför AV som standard (Tactics.anchors = false).
-  it.skip('11 fiender: mindre monoton förföljelse och fler fiender framför än utan råd, aktivitet ≥90 % av fas A', () => {
-    const el: EnemyKind[] = ['skold', 'skold', 'skold', 'spets', 'spets', 'spets', 'tvilling', 'tvilling', 'fat', 'fat', 'fat'];
-    const rows: string[] = [];
-    let onStarts = 0, offStarts = 0, onTrail = 0, offTrail = 0, onFront = 0, offFront = 0;
-    for (const seed of [1, 2, 3]) {
-      const on = run(el, seed, true), off = run(el, seed, false);
-      rows.push(`frö ${seed}: PÅ ${JSON.stringify(on)} | AV ${JSON.stringify(off)}`);
-      expect(on.maxUsed).toBeLessThanOrEqual(3);
-      onStarts += on.starts; offStarts += off.starts; onTrail += on.trailFrac; offTrail += off.trailFrac; onFront += on.front; offFront += off.front;
-    }
-    expect(onStarts).toBeGreaterThanOrEqual(Math.floor(offStarts * 0.9));
-    expect(onTrail).toBeLessThanOrEqual(offTrail); // aldrig mer förföljelse än utan råd
-    expect(onFront).toBeGreaterThanOrEqual(offFront);
-  }, 280000);
   it('Cryo avbryter pågående Enforcer-laddning och Interceptor-salva; redan avfyrade fortsätter; ingen laddningsspam', () => {
     const g = new Game(2, true); resetTuning(); g.setMix(['skold']); g.ship.shield = 99;
     const hooks = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot() {}, enforcerCharge() {}, hit() {} } as unknown as Hooks;
@@ -101,4 +69,26 @@ describe('&tactics=1 (dev-only)', () => {
     t.begin(); en.forEach((e, id) => t.add(id, e.th, e.y, e.k, 100 + id, false)); t.think(4.0, th, 9, -16, 0, false, 3, 16);
     expect(t.cls).toBe(CL_FREE); expect(Array.from(t.lockW).every((w) => w === 0)).toBe(true);
   });
+});
+
+describe('Coordinator fas B: designmålet mätt som verkligt offensivt utfall (ersätter positionsmåttet "fler fiender framför")', () => {
+  it('rak flykt, 11 fiender, frön 1–3: passager och frontala starter minst som utan råd, totala starter ≥ 90 %, förföljelse ≤ utan råd', () => {
+    const el: EnemyKind[] = ['skold', 'skold', 'skold', 'spets', 'spets', 'spets', 'tvilling', 'tvilling', 'fat', 'fat', 'fat'];
+    const charging = (e: Game['enemies'][number]): boolean => e.kind === 'skold' ? (e.eb?.chargeT ?? 0) > 0 && e.eb?.state === 6 : e.kind === 'spets' ? (e.ib?.bState ?? 0) > 0 : e.kind === 'tvilling' ? e.gb?.cState === 1 : (e.hb?.lState ?? 0) === 1;
+    const hk = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot() {}, hit() {} } as unknown as Hooks;
+    const measure = (on: boolean) => { const T = { cross: 0, front: 0, starts: 0, trail: 0, n: 0 };
+      for (const seed of [1, 2, 3]) withSeed(seed, () => {
+        resetTuning(); const g = new Game(11, true); g.setMix(el); g.tac.anchors = on; g.tac.reset(); g.ship.shield = 99;
+        const prev = new Float32Array(20), was = new Uint8Array(20);
+        for (let i = 0; i < 80 * 60; i++) { g.update(1 / 60, { moveX: 1, moveY: 0, fire: false } as never, hk);
+          if (i % 6 !== 0 || i < 600) continue; let behind = 0;
+          for (const e of g.enemies) { if (!e.alive) continue; const dx = angleDiff(e.theta, g.ship.theta) * R * g.ship.facing, dy = Math.abs(e.y - g.ship.y);
+            if (dx < 0 && dx > -40) behind++; if (prev[e.cid] > 0 && dx <= 0 && dy < 8 && prev[e.cid] < 25) T.cross++; prev[e.cid] = dx;
+            const c = charging(e); if (c && !was[e.cid]) { T.starts++; if (dx > 0) T.front++; } was[e.cid] = c ? 1 : 0; }
+          if (behind >= 3) T.trail++; T.n++; } });
+      return { ...T, trailFrac: T.trail / T.n }; };
+    const on = measure(true), off = measure(false); const msg = JSON.stringify({ on, off });
+    expect(on.cross, msg).toBeGreaterThanOrEqual(off.cross); expect(on.front, msg).toBeGreaterThanOrEqual(off.front);
+    expect(on.starts, msg).toBeGreaterThanOrEqual(Math.floor(off.starts * 0.9)); expect(on.trailFrac, msg).toBeLessThanOrEqual(off.trailFrac);
+  }, 280000);
 });

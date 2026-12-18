@@ -326,3 +326,53 @@ Koden: `src/wavedirector.ts` (`WaveDirector`, tabell med 19 vågor, förallokera
 - Svärmen är inte en entré utanför bild (den stiger från golvet som förut); den är undantagen i synlighetstestet men spärrad från vapen i 2,5 s.
 - Vågornas tempo och dramaturgi är bedömda av användaren, inte mätta. Samverkan med koordinatorn är inte mätt; kända brister (Hunters sneda anfall, aktivitet vid täta byten) kvarstår.
 - FPS är inte mätt (Intel HD 520). Ingen detaljerad tidslinje- eller fiendedebug i spelet.
+
+# Final Combat Balance fas C: Hunter-korrigering och omkörning av taktikmätningar
+
+## Hunters öppningsregel borttagen (godkänt)
+- Regeln lät en Hunter hoppa över sin Stalk-väntan (`wait` höjdes till 1,5 s) när en kamrat laddade eller anföll, eller en pressad kamrat låg inom 35 enheter från spelaren, och bara vid flykt eller jakt. Den är **borttagen** (`entities.ts`; fältet `opening` i `Tactics` och beräkningen i `tacticsThink`).
+- **Orsak (uppmätt):** med regeln föll Hunters sneda anfall från 11–15 % till 0–8 % (frö 11: 0 av 36, frö 2: 2,9 %); utan regeln var utfallet identiskt med taktik av. Två begränsade varianter (inte snett, bara mötande) räckte inte (3–6 %). Mekanismen är inte fastställd; tolkningen är att regeln ändrar Hunters vertikala position vid laddning.
+- **Funktionalitet som uteblir:** Hunter ger inte längre tidigare anfall som svar på kamraternas anfall eller pressade kamrater. Hunter får inga positionsråd av Tactics. Den påverkas av taktiken bara via attackbudgeten (`Coordinator`) och kollisionsundvikandet.
+- Testet "varierade anfall" (`hunterattack.test.ts`) körs igen med taktiken på (frö 11, kraven oförändrade).
+
+## Aktivitet vid frekventa riktningsbyten (omätt efter Interceptor-förbättring, Wave Director och Hunter-korrigering)
+- Mixed Arena 3/3/2/3, 70 s, frön 1–3, offensiva starter (laddningar/varningar), taktik PÅ mot AV: byte var 6:e s **131 mot 136 (96 %)**; byte var 2:a s **134 mot 133 (101 %)**. Kravet på minst 90 % är uppfyllt; den tidigare mätningen på 86 % ligger före ändringarna och gäller inte längre.
+- Riktiga bana 1 (Wave Director, blandad bot, 118 s, odödlig, frön 1–2): starter 5/6 (AV) mot 10/6 (PÅ), besegrade fiender 47/48 mot 49/50. Mycket få starter eftersom boten dödar fienderna snabbt; ingen försämring syns, men underlaget är litet (två frön, en bot).
+
+## Det hoppade taktiktestet (körd igen, FALLER, fortfarande hoppat)
+- `tactics.test.ts` "11 fiender: mindre monoton förföljelse…" (rak flykt, 80 s, frön 1–3): starter ≥ 90 % och förföljelse ≤ AV är godkända, men **"fler fiender framför än utan råd" faller: PÅ 2,72 mot AV 3,93**. Kravet är inte sänkt och inget frö är valt; testet är kvar som `it.skip` med mätvärdet i kommentaren.
+- **Orsak ej utredd.** Ej verifierad förklaring: de frontala råden gör att fienderna möter dig tidigare och därmed passerar (avskärningar 40 → 76 i en tidigare mätning), så färre ligger framför vid provtagningen. Det vore en bieffekt av avsikten och inte nödvändigtvis sämre, men det är inte bevisat, och mätvärdet "framför" mäter inte offensivt värde direkt.
+
+## Kvarstående begränsningar
+- Det hoppade testet ovan faller på ett av tre krav och är oförklarat.
+- Hunter-fördelningen (sneda anfall) är bara testad på frö 11 i sviten; frö 1 och 2 mättes tillfälligt (11–15 % med regeln borta).
+- Banmätningen (blandad bot) är liten; ingen mänsklig balans är mätt. FPS är inte mätt.
+
+## Det hoppade taktiktestet: positionsmåttet var missvisande (utrett)
+Rak flykt, 11 fiender (3/3/2/3), 80 s, frön 1–3, taktik AV mot PÅ (samma frön):
+
+| Mått | AV | PÅ |
+|---|---|---|
+| Fiender framför, 8–60 enheter (gamla måttet; summa över frön) | 3,94 | 2,73 |
+| Fiender framför i strid (8–40 enheter, höjd ±8) | 3,89 | 2,28 |
+| Genomförda passager/avskärningar (nära, samma höjd) | 37 | **73** |
+| Frontala starter (laddning/varning med spelaren framför) | 10 | **23** |
+| Bakre starter | 51 | 55 |
+| Totala offensiva starter | 61 | **78 (128 %)** |
+| Interceptor-salvor framifrån / bakifrån | 0 / 3 | **10 / 13** |
+| Förföljelse (≥3 bakom, 0–1) | 0,98 | 0,96 |
+
+- **Slutsats:** färre fiender *framför* beror på att fienderna genomför fler avskärningar och passerar (passagerna fördubblas) och därför ligger bakom spelaren vid provtagningen. Den faktiska offensiva aktiviteten, de frontala startarna och frontala salvor ökar, och förföljelsen minskar svagt. Det är **ett missvisande positionsmått och ingen verklig gameplay-regression** (mätt med en enkel bot, ett flygmönster, tre frön; ingen mänsklig balans).
+- Spelkoden är inte ändrad för att uppfylla positionsmåttet.
+- **Gamla testet** ("fler fiender framför än utan råd") är kvar som `it.skip` med mätvärdet 2,72 mot 3,93 i kommentaren. **Nytt test** (`tactics.test.ts`, "designmålet mätt som verkligt offensivt utfall"): passager ≥, frontala starter ≥, totala starter ≥ 90 % och förföljelse ≤ jämfört med AV, samma frön 1–3; det passerar. Det ersätter den gamla positionsmätningen som kontroll av designmålet men tar bort ingen annan kontroll; ersättningen väntar på användarens godkännande.
+
+## Uppdatering: det hoppade testet är ersatt (godkänt av användaren)
+- Det gamla positionstestet ("11 fiender: mindre monoton förföljelse och fler fiender framför än utan råd, aktivitet ≥90 % av fas A", rak flykt, 80 s, frön 1–3) är **borttaget ur den aktiva sviten** (tidigare `it.skip`). Kravet var: starter ≥ 90 % av AV, förföljelse ≤ AV, fler fiender framför ≥ AV. Dess sista resultat: starter och förföljelse godkända, "framför" PÅ 2,72 mot AV 3,93. Motivering till ersättningen: måttet räknar positioner och missar att fienderna genomför dubbelt så många passager (37 → 73) och därför ligger bakom spelaren; frontala starter 10 → 23 och totala starter 61 → 78 (se tabellen ovan).
+- **Ersättare:** `tactics.test.ts` "designmålet mätt som verkligt offensivt utfall" (passager ≥, frontala starter ≥, totala starter ≥ 90 %, förföljelse ≤, samma frön 1–3). Sviten har därmed inga hoppade tester längre.
+
+## Kvarstående begränsningar (fas C, ärligt)
+- Alla taktik- och balansresultat bygger på ett begränsat antal botkörningar (en enkel bot, få flygmönster, 2–3 fasta frön); ingen mänsklig balans är mätt.
+- **FPS är inte verifierad** för koordinatorn, taktiken, kollisionsundvikandet eller Wave Director (Intel HD 520 ej mätt efter dessa ändringar).
+- Det nya testet kontrollerar inte att fler fiender ligger framför; det mäter avskärningar och offensiva starter.
+- Hunter-fördelningen (sneda anfall) är testad på ett frö i sviten; mekanismen bakom regelns effekt är inte fastställd.
+- Övriga kända brister kvarstår: Interceptor skjuter bara frontalt, instabila boss-tester (`boss1brain`, `boss1intercept`) med ouppklarad orsak, kristallvaktande Gemini obeväpnade.
