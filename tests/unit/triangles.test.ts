@@ -126,7 +126,7 @@ const idle = { moveX: 0, moveY: 0, fire: false };
 const only = (g: Game, ...ids: number[]) => g.enemies.forEach((x, i) => { x.alive = ids.includes(i); });
 
 describe('smarta fiender', () => {
-  const calm = (g: Game, i: number, theta: number, y: number, kind: 'skold' | 'tvilling' = 'skold') => {
+  const calm = (g: Game, i: number, theta: number, y: number, kind: 'skold' | 'tvilling' | 'fat' = 'skold') => {
     const e = g.enemies[i];
     e.kind = kind; e.theta = theta; e.y = y; e.velTheta = 0; e.velY = 0; e.fireTimer = 999; // flockreglerna (roller) gäller Gemini/Hunter; Enforcer på bana 1 har egen hjärna (enforcerai.test.ts) e.speedMul = 1; e.orbit = 0.5; e.wander = 0.5; e.phase = 0;
     return e;
@@ -136,7 +136,7 @@ describe('smarta fiender', () => {
     const g = new Game(3, true);
     only(g, 0, 1, 2);
     g.ship.theta = 0; g.ship.y = 10; g.ship.facing = 1;
-    const [a, b, c] = [0, 1, 2].map((i) => { const e = calm(g, i, 0.5, i === 1 ? 8 : 13, 'tvilling'); e.role = i; return e; });
+    const [a, b, c] = [0, 1, 2].map((i) => { const e = calm(g, i, 0.5, i === 1 ? 8 : 13, 'fat'); e.role = i; return e; });
     for (let i = 0; i < 120 * 15; i++) g.update(1 / 120, idle, hooks);
     expect(a.y).toBeGreaterThan(g.ship.y + 2);
     expect(b.y).toBeLessThan(g.ship.y - 2);
@@ -147,7 +147,7 @@ describe('smarta fiender', () => {
     const g = new Game(1, true);
     only(g, 0);
     g.ship.theta = 0; g.ship.y = 10; g.ship.facing = 1;
-    const e = calm(g, 0, 12 / RADIUS, 10.2, 'tvilling'); e.role = 2;
+    const e = calm(g, 0, 12 / RADIUS, 10.2, 'fat'); e.role = 2;
     for (let i = 0; i < 120; i++) g.update(1 / 120, idle, hooks);
     expect(Math.abs(e.y - 10)).toBeGreaterThan(2);
   });

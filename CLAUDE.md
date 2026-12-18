@@ -93,3 +93,24 @@ Manuellt testad av användaren: flygbeteendet är betydligt bättre, kollisioner
 - **Osäkert:** `triangles.test.ts` "Interceptor byter riktning kontrollerat…" föll på fröna 4–6 före `dirT`-spärren men inte på 1–12 efteråt. Vi vet inte om orsaken var fladder eller tidsgränsen (höjd till 60 s, kravet oförändrat); behöver seedad bekräftelse. "rör sig åt sin riktning" föll en gång (frö 9), ouppklarat.
 - Kända sedan tidigare, finns också före Interceptor: "skjuter dit du är på väg, inte dit du är" och "vaktar en kristall du inte har hämtat" (se teknisk skuld ovan).
 - Ingen full testsvit är körd efter de sista ändringarna. FPS: en enda mätning (11 Interceptors, 25,4 fps) i nivå med tidigare.
+
+# Alien Gemini (bana 1, typ `tvilling`): fas A "Analytikern", manuellt godkänd
+
+Manuellt testad och godkänd av användaren. Koden: `src/geminiai.ts` (hjärnan), `src/entities.ts` (grenen `isGem`, Probe-platser `gemAtt`), `src/enemydebug.ts` (tillståndsnamn). Gäller bara Gemini på bana 1. Befintligt vapen (`fireEnemy`, två långa sidoskott) är oförändrat tills fas B. Enforcer, Interceptor, Hunter, bossar och andra banor är orörda. Ingen ny rendering (samma `writeTriangle`), inga nya draw calls.
+
+## Hjärnan
+- Karaktär: kall, metodisk, strategisk. Vinner genom framförhållning och position, inte fart.
+- Tillstånd: Survey (observerar) → Position (väljer zon) → Hold (kontrollerar området, väntar på tillfälle) → Probe (kontrollerat anfall) eller Disengage (avbryter ett dåligt läge) → Counter (sårbar) → ny Position (60 %) eller Survey. Search vid Cloak.
+- Tider och fart (godkända): Survey 1–2 s, Position 1,5–2,5 s, Hold 1–2,5 s, normal fart 8–14 u/s, ompositionering högst 18 u/s, Probe 12–16 u/s i 0,8–1,2 s, Counter 1,2–1,8 s utan väjning.
+- Observation: ringbuffert (12 samplingar vid ca 5 Hz, ca 2,4 s) över din uppfattade fart: medel, spridning (volatilitet). Prediktion 1,5–2,5 s framåt med individuellt fel 0,5–2 enheter och 15 % felbedömd flyktväg.
+- Zoner efter din observerade tendens: Cutoff (framför färdvägen), Overhead, Underside. Zonen kontrolleras mot höjdgränserna (annars annan zon) och upprepas sällan två gånger i rad. Mål klampas till banans höjd.
+- Probe: mål låst vid förutsagd plats (ingen målföljning efteråt), planerad passage med minst 3,5 enheters marginal i höjd (annars avbryts anfallet), avbryts om din rörelse avviker mer än 6 enheter från prognosen. Högst två samtidiga Probe, minst 1,5 s mellan starter. Mjuka bågar via roterande färdriktning.
+- Säkerhet: en enda förutsägande avböjningssignal (0,8 s framåt, räckvidd kontaktradie × 2 + 1,6); i ett planerat Probe går den åt planerad sida. Ingen avsiktlig ramming; kontaktregler och träffytor oförändrade.
+- Personlighet ur `e.phase`: tålamod, precision, försiktighet, reaktionstid, aggressivitet, bågbredd och -riktning, fart, zonreach. Beslut ca 5 Hz förskjutet per individ, dt-baserad styrning (fps-oberoende), inga allokeringar efter att hjärnan skapats.
+- Cloak och Perfect Cloak: bara `perceive()`. Pågående Probe → Disengage, annars Search; observationen börjar om när du syns igen.
+- Kristallvakt: en Gemini som vaktar en kristall (`e.guard`) behåller den gamla flockregeln. Flocktester som tidigare använde Gemini använder nu Hunter (`fat`).
+
+## Tester och mätning
+- `tests/unit/geminiai.test.ts`: personligheter inom intervallen, tillstånd/fart/marginal/Counter-tid, inga kontakter (11 Gemini, 60 s), högst två Probe och 1,5 s mellan starter, 21/60/120 fps, Cloak.
+- FPS: 11 Gemini, debug av, en körning: 25,6 fps, p95 50,5 ms (nivå med övriga 11-fiendemätningar; ingen mätning av den gamla Gemini att jämföra med).
+- Osäkert: "rätt tillfälle" i Hold bygger på en enkel kvalitetsformel (volatilitet, försiktighet, aggressivitet, slump); vid ett mycket oregelbundet skepp kan Gemini bli mer passiv. Fas B (nytt huvudvapen) och samarbete mellan typer återstår.
