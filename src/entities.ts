@@ -12,13 +12,13 @@ import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, type EnemyKind, type BulletKind } from './enemies';
-import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE } from './enforcerai';
-import { HUN_LANCE_MIN, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT } from './hunterai';
-import { GemBrain, gemRoll, gemThink, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE } from './geminiai';
+import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS } from './enforcerai';
+import { HUN_LANCE_MIN, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT, HUN_STALK, HUN_SHADOW, HUN_DISENGAGE } from './hunterai';
+import { GemBrain, gemRoll, gemThink, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE, GEM_SURVEY, GEM_POSITION, GEM_DISENGAGE } from './geminiai';
 
 /** Cryo Pulse (Geminis vapen): ingen skada. Farten på dina rörelsemål sänks 45 % i 1,5 s (mjuk in- och utgång), därefter 5 s immunitet. Ingen stapling eller förlängning. */
 export const CRYO_TIME = 1.5, CRYO_IMM = 5, CRYO_SLOW = 0.45;
-import { IntBrain, intRoll, intThink, intSteer, intRecovering, intAttacking, intRand, INT_BURST_N, INT_BURST_GAP, INT_BURST_WARN, INT_BURST_MAX_LIVE, INT_THINK, INT_STALK, INT_SETUP, INT_STRIKE } from './interceptorai';
+import { IntBrain, intRoll, intThink, intSteer, intRecovering, intAttacking, intRand, INT_BURST_N, INT_BURST_GAP, INT_BURST_WARN, INT_BURST_MAX_LIVE, INT_THINK, INT_STALK, INT_SETUP, INT_STRIKE, INT_BREAK } from './interceptorai';
 import { PL_FIRE, inPlasma } from './boss1plasma';
 import { BURST_LIFE, BURST_MAX_LIVE } from './boss1burst';
 import { SH_ON, SHIELD_PAD } from './boss1shield';
@@ -70,6 +70,7 @@ const EYE_DAMAGE = 3; // ögat tar mer skada än kroppen (1)
 const BULLET_R = 0.4;
 const DODGE_SPEED = 8; // högsta fart (enheter/s) upp eller ner under en väjning
 const DODGE_TIME = 0.8; // en väjning tar så här lång tid: fart upp, lugn ner, glid ut (en mjuk båge, inte ett ryck)
+const ARMOR_HP = 2; // Enforcer och Hunter (bana 1) tål två normala träffar; Interceptor och Gemini en
 const DODGE_SEE = 0.6; // sekunder före träff som fienden ser skottet
 const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
 export const HUNTER_CHARGE = 1; // sekunder nosen lyser innan spjutskottet går
@@ -219,6 +220,8 @@ export class Enemy {
   warnUntil = 0; shots = 0; nextShot = 0;
   /** Väjning: tid kvar av en väjning, vilket håll (1 = upp, -1 = ner), och vila innan den kan väja igen. */
   dodgeTime = 0; dodgeDir: 1 | -1 = 1; dodgeRest = 0;
+  /** Defensive Intelligence (bara de fyra hjärnfienderna på bana 1): skottet som just nu bedöms, dess livstid (samma skott?), slumpbeslutet, reaktionsnedräkning och väjningens topphastighet (0 = standard). */
+  dfRef: object | null = null; dfLife = 0; dfYes = false; dfT = 0; dodgeSpd = 0;
   /** Uppgift i flocken: 0 = ovanför dig, 1 = under dig, 2 = bakom dig. */
   role = 0;
   /** Kristallen fienden just nu vaktar, om någon. */
@@ -279,6 +282,7 @@ export interface Hooks {
   /** Enforcer laddar sin Heavy Plasma Bolt (laddljud). */
   enforcerCharge?(): void;
   hunterCharge?(): void; // Hunters förvarning före Predator Lance
+  armorHit?(theta: number, y: number): void; // Enforcer/Hunter tar skada utan att förstöras: pansarträff (blixt, gnistor, ljud)
   geminiCharge?(): void; // Geminis förvarning före Cryo Pulse
   cryoHit?(ship: Ship): void; cryoResist?(): void; // Cryo Pulse träffade dig / träffade under immunitet
   interceptorWarn?(): void; // Interceptors förvarning före Rapid Plasma Burst
@@ -375,7 +379,10 @@ export class Game {
   script1 = false;
   /** Testläge (?fiendetyp=): bara den här fiendetypen spawnar på bana 1, utan manus och boss; förstörda fiender återkommer. */
   isoKind: EnemyKind | null = null;
-  setIsolated(kind: EnemyKind): void { this.isoKind = kind; this.script1 = false; this.reset(); }
+  setIsolated(kind: EnemyKind): void { this.isoKind = kind; this.isoList = null; this.script1 = false; this.reset(); }
+  /** Mixed Enemy Test Arena (?enforcer=N&interceptor=N&gemini=N&hunter=N): exakt den här listan av typer på bana 1, utan manus och boss; förstörda fiender återkommer som samma typ. Bara ett utvecklingsverktyg. */
+  isoList: EnemyKind[] | null = null;
+  setMix(list: EnemyKind[]): void { if (list.length === 0) return; this.isoList = list; this.isoKind = list[0]; this.script1 = false; this.targetEnemies = list.length; this.reset(); }
   /** Bana 1:s boss rör sig med hjärnan (boss1movement.ts). Sätts av applyProductionConfig, som både main.ts och testerna använder. Av = den gamla fjäderrörelsen (moveBoss). */
   bossBrain = false;
   /** Bana 1:s filmiska entré (boss1entrance.ts): tillståndet, om den pågår, och att hjärnans första bild av skeppet ska komma ur entréns senast sedda läge (Phantom). contactSafe: ingen krockskada förrän du varit utanför bossen efter entrén. */
@@ -500,7 +507,7 @@ export class Game {
     this.l4Step = L4_ORDER.length - 1; this.l4Timer = 2; this.l4Busy = false; this.l4Round = -1; // bana 4:s vågor börjar om (varv 0 räknas när första vågen kommer) (med en kort paus)
     const n = this.boss.active || (this.level === 1 && this.script1) || this.level === 3 || this.level === 4 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
     // bana 4: först tre UFO:n (skold, tvilling, fat), sedan de nya fienderna (typen spets: snabba skyttar, ritas som fiende4)
-    this.enemies.forEach((e, i) => { e.kind = this.isoKind && this.level === 1 ? this.isoKind : this.homingMissiles && this.level === 1 ? 'skold' : this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : i > L4_HUNTER && i <= L4_HUNTER + L4_DRONES ? 'dronare' : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
+    this.enemies.forEach((e, i) => { e.kind = this.isoList && this.level === 1 ? (this.isoList[i] ?? this.isoList[0]) : this.isoKind && this.level === 1 ? this.isoKind : this.homingMissiles && this.level === 1 ? 'skold' : this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : i > L4_HUNTER && i <= L4_HUNTER + L4_DRONES ? 'dronare' : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
@@ -530,6 +537,7 @@ export class Game {
     e.flipTimer = 4 + Math.random() * 6;
     e.fireTimer = Math.random() * TUNING.enemyFireInterval;
     e.burst = 0; e.warnUntil = 0; e.shots = 0; e.nextShot = 0;
+    e.hp = this.level === 1 && (e.kind === 'skold' || e.kind === 'fat') ? ARMOR_HP : 0; // full tålighet vid ny placering och respawn
     e.guard = null;
     e.charge = 0; e.flee = 0; e.fired = false;
     e.waiting = e.kind === 'jagare';
@@ -1441,12 +1449,13 @@ export class Game {
         wantTheta = e.speedMul * 0.1;
         wantY = 0;
       }
+      if (ship.alive && !fleeing && (isEnf || isInt || isGem || isHun)) wantY += this.lineAvoid(e); // Defensive Intelligence: ut ur din nos-linje när den inte attackerar
       wantY += Math.sin(this.time * 1.7 + e.phase) * (isEnf || (isInt && ship.alive) || (isGem && ship.alive) || (isHun && ship.alive) ? 0 : 2);
-      if (!fleeing) { if (isEnf && e.eb) this.dodge(e, dt, enfRecovering(e.eb) ? 0 : TUNING.enemyDodge * (e.eb.dodgeP / 0.7)); else if (isHun && e.hb && ship.alive) this.dodge(e, dt, hunRecovering(e.hb) || e.hb.state === HUN_HUNT ? 0 : TUNING.enemyDodge * (e.hb.dodgeP / 0.7)); else if (isGem && e.gb && ship.alive) this.dodge(e, dt, gemRecovering(e.gb) || e.gb.state === GEM_PROBE ? 0 : TUNING.enemyDodge * (e.gb.dodgeP / 0.7)); else if (isInt && e.ib && ship.alive) this.dodge(e, dt, intRecovering(e.ib) || e.ib.state === INT_STRIKE ? 0 : TUNING.enemyDodge * (e.ib.dodgeP / 0.7)); else this.dodge(e, dt); } // Interceptor: ingen väjning under Strike eller Recover
+      if (!fleeing) { if (isEnf && e.eb) this.dodgeSmart(e, dt, enfRecovering(e.eb) ? 0 : TUNING.enemyDodge * (e.eb.dodgeP / 0.7), 0.8, 0.18, 0.3, 8.5, 1.4); else if (isHun && e.hb && ship.alive) this.dodgeSmart(e, dt, hunRecovering(e.hb) || e.hb.state === HUN_HUNT ? 0 : TUNING.enemyDodge * (e.hb.dodgeP / 0.7), 0.8, 0.18, 0.3, 8.5, 1.2); else if (isGem && e.gb && ship.alive) this.dodgeSmart(e, dt, gemRecovering(e.gb) || e.gb.state === GEM_PROBE ? 0 : TUNING.enemyDodge * (e.gb.dodgeP / 0.7), 0.8, 0.17, 0.3, 8.5, 1.1); else if (isInt && e.ib && ship.alive) this.dodgeSmart(e, dt, intRecovering(e.ib) || e.ib.state === INT_STRIKE ? 0 : TUNING.enemyDodge * (e.ib.dodgeP / 0.7), 0.7, 0.15, 0.25, 11, 0.9); else this.dodge(e, dt); } // Interceptor: ingen väjning under Strike eller Recover
       e.velTheta = approach(e.velTheta, wantTheta, accT, dt);
       // Under väjningen följer farten en mjuk klockkurva (noll i början och slutet), så rörelsen ser ut som ett styrt undanglid.
       e.velY = e.dodgeTime > 0
-        ? approach(e.velY, e.dodgeDir * DODGE_SPEED * Math.sin(Math.PI * (1 - e.dodgeTime / DODGE_TIME)), 8, dt)
+        ? approach(e.velY, e.dodgeDir * (e.dodgeSpd || DODGE_SPEED) * Math.sin(Math.PI * (1 - e.dodgeTime / DODGE_TIME)), 8, dt)
         : approach(e.velY, wantY, accY, dt);
       e.theta = wrapAngle(e.theta + e.velTheta * dt);
       e.y = Math.min(Y_MAX, Math.max(Y_MIN, e.y + e.velY * dt));
@@ -1975,9 +1984,65 @@ export class Game {
       if (Math.random() >= chance) return;
       e.dodgeDir = dy > 0 || (dy === 0 && e.y < (Y_MIN + Y_MAX) / 2) ? 1 : -1;
       if (e.y > Y_MAX - 2) e.dodgeDir = -1; else if (e.y < Y_MIN + 2) e.dodgeDir = 1; // väjer aldrig ut i taket eller ner i husen
-      e.dodgeTime = DODGE_TIME;
+      e.dodgeTime = DODGE_TIME; e.dodgeSpd = 0;
       return;
     }
+  }
+
+  /**
+   * Defensive Intelligence fas A (bara Enforcer, Interceptor, Gemini och Hunter på bana 1). Skillnader mot dodge():
+   * ett slumpkast per inkommande skott (inte per tidsfönster), individuell reaktionstid, väjningen startas bara om den hinner
+   * flytta fienden ur träffytan före träff, och ett misslyckat kast spärrar bara 0,25 s (en genomförd väjning ger full återhämtning).
+   * Personlighet: see = hur tidigt skottet upptäcks (s), react = reaktionstid (s), spd = väjningens topphastighet, rest = återhämtning efter en genomförd väjning (s).
+   */
+  private dodgeSmart(e: Enemy, dt: number, chance: number, see: number, reactMin: number, reactMax: number, spd: number, rest: number): void {
+    if (e.dodgeTime > 0) e.dodgeTime -= dt;
+    if (e.dodgeRest > 0) { e.dodgeRest -= dt; return; }
+    if (chance <= 0 || e.dodgeTime > 0) { e.dfRef = null; return; }
+    const hit = (ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * TUNING.modelScale;
+    let tb: Bullet | null = null, tAhead = 1e9;
+    for (const b of this.bullets) {
+      if (!b.alive) continue;
+      const ahead = angleDiff(e.theta, b.theta) * RADIUS * Math.sign(b.velTheta);
+      const speed = Math.abs(b.velTheta) * RADIUS;
+      if (ahead < 2 || ahead > speed * see) continue;
+      if (Math.abs(e.y - b.y) > hit + 0.6) continue;
+      if (ahead < tAhead) { tAhead = ahead; tb = b; }
+    }
+    if (!tb) { e.dfRef = null; return; }
+    if (e.dfRef !== tb || tb.life > e.dfLife + 1e-6) { // ett nytt skott: ett enda slumpkast och en individuell reaktionstid
+      e.dfRef = tb; e.dfYes = Math.random() < chance; e.dfT = reactMin + (reactMax - reactMin) * Math.random();
+      if (!e.dfYes) e.dodgeRest = 0.25;
+    }
+    e.dfLife = tb.life;
+    if (!e.dfYes) return;
+    e.dfT -= dt;
+    if (e.dfT > 0) return;
+    const speed = Math.abs(tb.velTheta) * RADIUS, left = tAhead / speed; // tid kvar till träff
+    const dy = e.y - tb.y;
+    const need = hit + 0.15 - Math.abs(dy); // så långt måste den flytta sig i höjd
+    const reach = 0.85 * spd * (DODGE_TIME / Math.PI) * (1 - Math.cos((Math.PI * Math.min(left, DODGE_TIME)) / DODGE_TIME));
+    if (reach < need) return; // fysiskt omöjligt nu: ingen halvhjärtad väjning
+    e.dodgeDir = dy > 0 || (dy === 0 && e.y < (Y_MIN + Y_MAX) / 2) ? 1 : -1;
+    if (e.y > Y_MAX - 2) e.dodgeDir = -1; else if (e.y < Y_MIN + 2) e.dodgeDir = 1;
+    e.dodgeTime = DODGE_TIME; e.dodgeSpd = spd; e.dodgeRest = rest; e.dfRef = null;
+  }
+
+  /** Bara de fyra hjärnfienderna: ligger fienden rakt framför din uppfattade nos på din höjd (och inte i ett anfall) glider den mjukt åt sidan i höjd. Ger en fartkomposant i höjd (u/s). */
+  private lineAvoid(e: Enemy): number {
+    let k = 0, ok = false, band = 2.8;
+    if (e.kind === 'skold' && e.eb) { ok = e.eb.state === ENF_APPROACH || e.eb.state === ENF_FLANK || e.eb.state === ENF_REPOS; k = 0.5; }
+    else if (e.kind === 'spets' && e.ib) { ok = e.ib.state === INT_STALK || e.ib.state === INT_BREAK; k = 0.8; }
+    else if (e.kind === 'tvilling' && e.gb) { ok = (e.gb.state === GEM_SURVEY || e.gb.state === GEM_POSITION || e.gb.state === GEM_HOLD || e.gb.state === GEM_DISENGAGE) && e.gb.cState !== 1; k = 1; band = 3.4; }
+    else if (e.kind === 'fat' && e.hb) { ok = (e.hb.state === HUN_STALK || e.hb.state === HUN_SHADOW || e.hb.state === HUN_DISENGAGE) && e.hb.mode !== 1; k = 0.8; }
+    if (!ok) return 0;
+    const p = this.perceive(e.phase);
+    if (!p.alive) return 0;
+    const ahead = angleDiff(e.theta, p.theta) * RADIUS * p.facing, off = e.y - p.y;
+    if (ahead < 4 || ahead > 32 || Math.abs(off) >= band) return 0;
+    let away = off >= 0 ? 1 : -1;
+    if (e.y > Y_MAX - 2) away = -1; else if (e.y < Y_MIN + 2) away = 1;
+    return away * k * 4 * (1 - Math.abs(off) / band);
   }
 
   private nextInterval(kind: EnemyKind): number {
@@ -2378,6 +2443,10 @@ export class Game {
         if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
           if (b.pierce) b.hits.push(e); else b.alive = false; // pierce: skottet lever vidare genom fienden
           hooks.hit?.(b.theta, b.y, e.kind);
+          if (this.level === 1 && (e.kind === 'skold' || e.kind === 'fat') && !this.homingMissiles) { // Alien Enforcer och Hunter: pansar, två normala träffar (Raptors delade skada räknas i skadepoäng; bomber, chockvåg, stråle och robotar dödar som förut)
+            if (e.hp <= 0) e.hp = ARMOR_HP;
+            if ((e.hp -= (b.pierce ? TUNING.pierceDamage : 1) * b.dmg) > 1e-6) { hooks.armorHit?.(e.theta, e.y); if (b.pierce) continue; break; }
+          }
           if ((e.kind === 'halvmane' || e.kind === 'dronare') && (e.hp -= (b.pierce ? TUNING.pierceDamage : 1) * b.dmg) > 1e-6) { e.hitFlash = 0.25; if (b.pierce) continue; break; } // halvmånen tål två träffar, drönaren fyra
           this.killEnemy(e, hooks);
           if (b.pierce) continue;

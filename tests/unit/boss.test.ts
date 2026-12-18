@@ -23,7 +23,7 @@ const shoot = (g: Game, theta: number, y: number) => {
 /** Skjuter ner en fiende rakt framför skeppet och returnerar var den stod. */
 const killOne = (g: Game, h: Hooks) => {
   const e = g.enemies.find((x) => x.alive)!;
-  e.theta = g.ship.theta + 0.5; e.y = g.ship.y; e.velTheta = 0; e.velY = 0;
+  e.kind = 'spets'; e.theta = g.ship.theta + 0.5; e.y = g.ship.y; e.velTheta = 0; e.velY = 0;
   shoot(g, e.theta, e.y);
   const at = { theta: e.theta, y: e.y };
   g.update(1 / 120, none, h);

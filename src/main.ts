@@ -7,7 +7,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
-import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu } from './hud';
 import { COMBO_MAX } from './score';
@@ -132,6 +132,7 @@ const hooks: Hooks = {
   enforcerCharge() { playEnforcerCharge(); },
   interceptorWarn() { playInterceptorWarn(); },
   geminiCharge() { playGeminiCharge(); },
+  armorHit(theta, y) { particles.emitArmorHit(theta, y, quality.level); playArmorHit(); },
   hunterCharge() { playHunterCharge(); },
   cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },

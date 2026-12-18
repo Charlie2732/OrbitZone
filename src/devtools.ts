@@ -9,6 +9,26 @@ import { makeEnemyDebug } from './enemydebug';
 
 const FIENDETYP: Record<string, EnemyKind> = { enforcer: 'skold', interceptor: 'spets', gemini: 'tvilling', hunter: 'fat' };
 
+/** Mixed Enemy Test Arena: högst så här många fiender totalt i det här utvecklingssteget. */
+export const MIX_MAX = 11;
+const MIX_ORDER: [string, EnemyKind][] = [['enforcer', 'skold'], ['interceptor', 'spets'], ['gemini', 'tvilling'], ['hunter', 'fat']];
+
+/**
+ * ?enforcer=N&interceptor=N&gemini=N&hunter=N (N = 0–11, heltal; andra värden som ?hunter=2048 för texturstorlek ignoreras): listan av typer, i den ordningen, högst MIX_MAX totalt.
+ * Null om ingen av de fyra parametrarna har ett giltigt antal, eller om summan är noll (då gäller ?fiendetyp= eller ordinarie spel).
+ */
+export function parseMix(search: string): EnemyKind[] | null {
+  const q = new URLSearchParams(search);
+  const list: EnemyKind[] = []; let any = false;
+  for (const [name, kind] of MIX_ORDER) {
+    const raw = q.get(name);
+    if (raw === null || !/^\d+$/.test(raw) || Number(raw) > MIX_MAX) continue;
+    any = true;
+    for (let i = 0; i < Number(raw) && list.length < MIX_MAX; i++) list.push(kind);
+  }
+  return any && list.length > 0 ? list : null;
+}
+
 /**
  * ?fiendetyp=enforcer|interceptor|gemini|hunter&fiender=N: bara den typen spawnar på bana 1 (inga vågor, ingen boss, förstörda återkommer).
  * ?enemydebug: typ och AI-tillstånd vid varje fiende. Returnerar uppdateringsfunktionen (eller null om inget är påslaget).
@@ -16,6 +36,8 @@ const FIENDETYP: Record<string, EnemyKind> = { enforcer: 'skold', interceptor: '
 export function installDevTools(game: Game, level: number, search: string, project: (theta: number, y: number, out: { x: number; y: number; ok: boolean }) => void): ((g: Game) => void) | null {
   const q = new URLSearchParams(search);
   const kind = FIENDETYP[q.get('fiendetyp') ?? ''];
-  if (kind && level === 1) game.setIsolated(kind);
+  const mix = parseMix(search);
+  if (mix && level === 1) game.setMix(mix); // blandad arena går före ?fiendetyp=
+  else if (kind && level === 1) game.setIsolated(kind);
   return q.has('enemydebug') ? makeEnemyDebug(project) : null;
 }

@@ -241,3 +241,26 @@ Manuellt provspelad och godkänd av användaren. Koden: `src/hunterai.ts` (lansf
 # Kvarstående: de två instabila boss-testerna (uppdatering)
 
 - `boss1brain.integration.test.ts` ("bot spam") och `boss1intercept.test.ts` ("gemensam spärr") har inte fallit igen i senare fulla körningar. Orsaken är fortfarande inte fastställd; belastning har inte verifierats som orsak. Utred med seedade frön innan något ändras.
+
+# Mixed Enemy Test Arena, Defensive Intelligence fas A och differentierad tålighet (bana 1), manuellt godkända
+
+Koden: `src/devtools.ts` (`parseMix`, `MIX_MAX`), `src/entities.ts` (`setMix`, `isoList`, `dodgeSmart`, `lineAvoid`, `ARMOR_HP`, `armorHit`), `src/particles.ts` (`emitArmorHit`), `src/audio.ts` (`playArmorHit`), `src/main.ts` (hook). Tester: `mixarena.test.ts`, `armor.test.ts`; `hunterattack`, `triangles`, `pierce`, `boss` anpassade (se nedan).
+
+## Mixed Enemy Test Arena (bara dev-bygget)
+- `?enforcer=N&interceptor=N&gemini=N&hunter=N` (N 0–11, högst 11 totalt; ogiltiga värden och `?hunter=2048` (texturstorlek) ignoreras). Går före `?fiendetyp=`, som är oförändrad. Ingen manus, ingen boss, förstörda fiender återkommer som samma typ. Phantom/Raptor med `&skepp=`.
+- Sex färdiga scenarier (Grundtest 1/1/1/1, Medelstrid 2/2/1/1, Intensiv 3/3/2/2, Full belastning 3/3/2/3, Kontrolltest 1/2/3/1, Jaktstyrka 1/3/1/3). Ingen koordinering mellan typer ännu (Alien Tactical Coordinator).
+
+## Defensive Intelligence fas A (Enforcer, Interceptor, Gemini, Hunter på bana 1)
+- `dodgeSmart` ersätter `dodge` för dessa fyra (andra fiender oförändrade): ett slumpkast per skott, individuell reaktionstid (0,15–0,35 s), väjning startas bara om den fysiskt hinner ut ur träffytan, misslyckat kast spärrar 0,25 s, genomförd väjning ger full återhämtning (0,9–1,4 s). Sikt/fart per typ: Enforcer 0,8 s/8,5, Interceptor 0,7 s/11, Gemini 0,8 s/8,5, Hunter 0,8 s/8,5.
+- `lineAvoid`: i ej attackerande tillstånd glider fienden ur din uppfattade nos-linje (via `perceive()`); Charge/Setup/Strike/Commit/Hunt, Hunters mötande läge och Geminis laddning är undantagna.
+- Mätning (enkel bot, 4 frön × 60 s, ej slutgiltig): träffar/min Enforcer 37→34,5, Interceptor 30,3→11,5, Gemini 16,3→14,3, Hunter 28,8→24,0.
+
+## Differentierad tålighet
+- Enforcer och Hunter tål två normala träffar (`e.hp`, `ARMOR_HP`), Interceptor och Gemini en. Bara bana 1 (ej `?robot`). Full tålighet vid varje placering/respawn. Ingen dödsbelöning före själva förstörelsen.
+- Raptors delade skada (1/1,5 per skott) ger tre skott på Enforcer, samma skada per sekund som Phantom. Pierce (dubbel skada) fäller på en träff. Bomb, chockvåg, stråle, robotar och plasmastorm anropar `killEnemy` direkt och dödar som förut (ej provat i spel per vapen). Kristallvaktande Enforcer/Hunter får också två liv (obeprövat i spel).
+- Träffrespons (`armorHit`): blixt och gnistor via befintlig partikelpool, metalliskt ljud. Skrovet självt blinkar inte (kräver nytt shaderattribut; ej gjort).
+
+## Testorsaker (denna omgång)
+- `hunterattack` "flyger runt": föll slumpmässigt (även med `lineAvoid` avstängt, samma utfall 5,6,3); nu fasta frön, sex faser, kravet (≥5 skott/150 s) oförändrat.
+- `triangles` "väjer alltid när chansen är 1": gamla uppställningen (19 enheter) saknade fysiskt möjlig väjning efter reaktionstiden; fienden står nu 0,68 rad bort, kravet oförändrat.
+- `pierce` och `boss` använder Interceptor (en träff) där de tidigare förutsatte att Enforcer dog på en träff.

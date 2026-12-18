@@ -17,7 +17,7 @@ function row(g: Game): void {
   const R = 48;
   for (let i = 0; i < 3; i++) {
     const e = g.enemies[i];
-    e.alive = true; e.waiting = false; e.kind = 'skold'; e.y = g.ship.y;
+    e.alive = true; e.waiting = false; e.kind = 'spets'; e.y = g.ship.y; // Interceptor: en träff (Enforcer har pansar och tål två, se armor.test.ts)
     e.theta = g.ship.theta + g.ship.facing * (7 + i * 5) / R;
   }
 }

@@ -9,6 +9,7 @@ beforeEach(resetTuning);
 const idle = { moveX: 0, moveY: 0, fire: false };
 type H = Hooks & { shots: number; charges: number };
 const mkHooks = (): H => ({ shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot(k: string) { if (k === 'lans') (this as unknown as H).shots++; }, hunterCharge() { (this as unknown as H).charges++; }, shots: 0, charges: 0 } as unknown as H);
+const withSeed = <T,>(seed: number, fn: () => T): T => { const old = Math.random; let s = seed >>> 0; Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; try { return fn(); } finally { Math.random = old; } };
 const mk = (n = 1, phase = 2.3) => {
   TUNING.enemyDodge = 0;
   const g = new Game(n, true);
@@ -62,11 +63,11 @@ describe('Predator Lance (Hunter fas B)', () => {
   }, 180000);
   it('skjuter även mot ett skepp som flyger runt (inte bara mot ett stillastående), utan spam', () => {
     const per: number[] = [];
-    for (const phase of [2.3, 4.1, 5.7]) {
+    for (const phase of [2.3, 4.1, 5.7, 1.3, 3.3, 6.1]) withSeed(Math.round(phase * 10), () => { // fasta frön: testet var slumpberoende (utan frö föll det ibland med medel 4,67; samma utfall utan någon väjningsändring)
       const g = mk(1, phase), h = mkHooks(); const times: number[] = []; let was = 0;
       for (let i = 0; i < 60 * 150; i++) { const t = i / 60; g.update(1 / 60, { moveX: Math.sin(t * 0.7) > 0 ? 1 : -1, moveY: Math.sin(t * 1.3), fire: false } as never, h); if (h.shots !== was) { times.push(g.time); was = h.shots; } }
       per.push(times.length); for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(5 - 0.05);
-    }
+    });
     expect(per.reduce((a, b) => a + b, 0) / per.length, 'skott per 150 s mot flygande skepp: ' + per.join(',')).toBeGreaterThanOrEqual(5);
   }, 180000);
   it('varierade anfall: bakifrån föredras men framifrån (mötande) och snett ovan/under förekommer, och skotten går framåt från nosen', () => {

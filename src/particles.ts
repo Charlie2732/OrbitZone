@@ -91,6 +91,15 @@ export class Particles {
     this.emitSparks(theta, y, Math.max(2, Math.round(7 * quality * weight)), false, 0.55 * Math.sqrt(weight)); // tunga fiender ger fler och kraftigare gnistor
   }
 
+  /** Pansarträff (Enforcer, Hunter): en kort intensiv blixt på skrovet och ett fåtal metalliska gnistor. Samma partikelpool, ingen ny draw call. */
+  emitArmorHit(theta: number, y: number, quality: number): void {
+    this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
+    toWorld(theta, y, this.centre);
+    const c = this.centre;
+    this.emit(c[0], c[1], c[2], 0, 0, 0, 4.2, 3.6, 3, 0.1, 1.5); // blixten
+    this.emitSparks(theta, y, Math.max(3, Math.round(5 * quality)), false, 0.7);
+  }
+
   private emitSparks(theta: number, y: number, count: number, green = false, speedMul = 1): void {
     toWorld(theta, y, this.centre);
     const c = this.centre;

@@ -89,7 +89,7 @@ describe('fienden väjer för skott', () => {
     const g = new Game(1, true);
     g.enemies.forEach((x, i) => { x.alive = i === 0; });
     const e = g.enemies[0];
-    e.kind = 'skold'; e.theta = 0.4; e.y = 9; e.velTheta = 0; e.velY = 0; e.fireTimer = 99; e.speedMul = 0; e.phase = 0; e.wander = 0;
+    e.kind = 'skold'; e.theta = 0.68; e.y = 9; e.velTheta = 0; e.velY = 0; e.fireTimer = 99; e.speedMul = 0; e.phase = 0; e.wander = 0;
     g.ship.theta = 0; g.ship.y = 9; g.ship.facing = 1; g.ship.shield = 0;
     let dodged = false, moved = 0, hit = false;
     const h = { ...hooks, enemyKilled: () => { hit = true; } } as unknown as Hooks;

@@ -177,6 +177,16 @@ export function playInterceptorShot(): void {
   mk('sine', 3900, 1300, 0.07);
 }
 
+/** Ett energiskott som slår i pansar (Enforcer, Hunter) utan att bryta igenom: kort metallisk smäll med ring. */
+export function playArmorHit(): void {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.11, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.16); g.connect(master);
+  for (const [f0, f1, type, len] of [[2100, 650, 'square', 0.06], [940, 880, 'triangle', 0.16], [310, 120, 'sine', 0.1]] as const) {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len); o.connect(g); o.start(t); o.stop(t + len + 0.02);
+  }
+}
+
 /** Geminis förvarning (0,9 s): ett glasartat, stigande skimmer med ljusa övertoner och kristallklick. */
 export function playGeminiCharge(): void {
   if (!ctx) return;
