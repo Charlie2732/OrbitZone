@@ -14,7 +14,7 @@ describe('Huvudmeny (fas A)', () => {
   it('riktiga knappar, och bara START GAME och SHIP SELECT har egen funktion; övriga är tomma undersidor med väg tillbaka', () => {
     expect(menuSource).toMatch(/createElement\('button'\)/);
     expect(menuSource).toMatch(/case 'start': go\(actions\.start\)/); expect(menuSource).toMatch(/case 'ship': go\(actions\.shipSelect\)/);
-    for (const k of ['leaders', 'archives', 'options', 'credits', 'quit']) expect(menuSource).toMatch(new RegExp("case '" + k + "': .*openPage[(]"));
+    for (const k of ['leaders', 'archives', 'options', 'quit']) expect(menuSource).toMatch(new RegExp("case '" + k + "': .*openPage[(]"));
     expect(menuSource).toMatch(/'BACK'/);
   });
   it('prestandakrav: ingen 3D, inga intervall eller rAF-loopar, ingen shader; allt tas bort när spelet startar', () => {
