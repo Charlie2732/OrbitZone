@@ -5,6 +5,12 @@ import { TRIANGLE_KINDS } from '../../src/enemies';
 import { angleDiff, RADIUS } from '../../src/world';
 
 beforeEach(resetTuning);
+/** Lokalt, reproducerbart slumpfrö för ett enskilt test (återställer Math.random efteråt). Påverkar inga andra tester. */
+const withSeed = <T,>(seed: number, fn: () => T): T => {
+  const old = Math.random; let s = seed >>> 0;
+  Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  try { return fn(); } finally { Math.random = old; }
+};
 const hooks: Hooks = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot() {} } as unknown as Hooks;
 
 describe('trianglar', () => {
@@ -146,31 +152,54 @@ describe('smarta fiender', () => {
     expect(Math.abs(e.y - 10)).toBeGreaterThan(2);
   });
   it('vaktar en kristall du inte har hämtat', () => {
-    const g = new Game(1, true);
-    only(g, 0);
-    g.ship.theta = 3; g.ship.y = 10;
-    const e = calm(g, 0, 0.3, 14);
-    const c = g.crystals[0]; c.alive = true; c.life = 20; c.theta = 0; c.y = 8; c.velTheta = 0; c.velY = 0;
-    for (let i = 0; i < 120 * 6; i++) g.update(1 / 120, idle, hooks);
-    expect(e.guard).toBe(c);
-    expect(Math.abs(angleDiff(e.theta, c.theta)) * RADIUS).toBeLessThan(3);
-    expect(Math.abs(e.y - c.y)).toBeLessThan(3);
+    // Orsak till det gamla felet: vakten svävar medvetet (roll +1,2, vågrörelse ±1,2 och en farvåg), så avståndet i höjd pendlar upp till ca 3,3 enheter beroende på slumpad fas.
+    // Ett enda ögonblicksprov mot 3 föll därför för ca en tredjedel av faserna. Nu mäts sista 3 s över flera fasta frön (inklusive de som föll): sidled alltid inom 3,
+    // medelavståndet i höjd under 3 och aldrig över 3,6 (vakten lämnar aldrig kristallens närhet).
+    for (const seed of [1, 3, 7, 17, 47, 53, 5, 12]) withSeed(seed, () => {
+      resetTuning();
+      const g = new Game(1, true);
+      only(g, 0);
+      g.ship.theta = 3; g.ship.y = 10;
+      const e = calm(g, 0, 0.3, 14);
+      const c = g.crystals[0]; c.alive = true; c.life = 20; c.theta = 0; c.y = 8; c.velTheta = 0; c.velY = 0;
+      let sum = 0, n = 0, maxDy = 0, maxDx = 0;
+      for (let i = 0; i < 120 * 6; i++) {
+        g.update(1 / 120, idle, hooks);
+        if (i >= 120 * 3) { const dy = Math.abs(e.y - c.y); sum += dy; n++; maxDy = Math.max(maxDy, dy); maxDx = Math.max(maxDx, Math.abs(angleDiff(e.theta, c.theta)) * RADIUS); }
+      }
+      expect(e.guard, 'frö ' + seed).toBe(c);
+      expect(maxDx, 'frö ' + seed + ' sidled').toBeLessThan(3);
+      expect(sum / n, 'frö ' + seed + ' medel i höjd').toBeLessThan(3);
+      expect(maxDy, 'frö ' + seed + ' största avstånd i höjd').toBeLessThan(3.6);
+    });
   });
   it('skjuter dit du är på väg, inte dit du är', () => {
-    const g = new Game(1, true);
-    only(g, 0);
-    g.ship.theta = 0; g.ship.y = 8;
-    const e = calm(g, 0, 14 / RADIUS, 8); e.fireTimer = 0; TUNING.enemySpeed = 0;
-    let vy = -99; const seen = new Set<unknown>();
-    // Enforcerns Heavy Plasma Bolt (kind 'tung') siktar prediktivt: den ledar uppåt när du flyger uppåt. Några anfall, eftersom en av åtta bedömer fel med flit.
-    for (let i = 0; i < 120 * 90 && seen.size < 4; i++) {
-      g.ship.velY = 8; g.ship.y = 8;
-      g.update(1 / 120, { moveX: 0, moveY: 1, fire: false }, hooks);
-      for (const b of g.enemyBullets) if (b.alive && b.kind === 'tung' && !seen.has(b)) { seen.add(b); vy = Math.max(vy, b.velY); }
-    }
-    expect(seen.size).toBeGreaterThan(0);
-    expect(vy).toBeGreaterThan(1.5); // siktar uppåt, dit du flyger
-  });
+    // Heavy Plasma Bolt siktar prediktivt med personlig ledfaktor, litet felsikte och 12 % avsiktlig felbedömning (siktar utan ledning). Orsak till det gamla felet:
+    // testet höll en mängd av skottobjekt och skottpoolen återanvänder samma objekt, så bara ETT skott mättes; föll det på en felbedömning eller felsikte föll testet (ca 1 av 8).
+    // Nu mäts varje avfyrat skott via hooken. Mått: hur mycket skottets uppåtfart överstiger den fart ett skott utan ledning (rakt mot var du är) skulle ha. Minst hälften av
+    // minst sex skott ska leda uppåt (tillåter felbedömningarna), med flera fasta frön inklusive de som tidigare föll (2, 6, 11, 14).
+    for (const seed of [1, 2, 6, 11, 14, 21]) withSeed(seed, () => {
+      resetTuning();
+      const g = new Game(1, true);
+      only(g, 0);
+      g.ship.theta = 0; g.ship.y = 8;
+      const e = calm(g, 0, 14 / RADIUS, 8); e.fireTimer = 0; TUNING.enemySpeed = 0;
+      const deltas: number[] = [];
+      const h = { ...hooks, enemyShot: (k: string) => {
+        if (k !== 'tung') return;
+        const b = g.enemyBullets.find((x) => x.alive && x.kind === 'tung' && x.age === 0); if (!b) return; // det nyss avfyrade skottet
+        const dy = g.ship.y - b.y, dx = angleDiff(g.ship.theta, b.theta) * RADIUS, v = Math.hypot(b.velTheta * RADIUS, b.velY);
+        deltas.push(b.velY - (v * dy) / Math.hypot(dx, dy)); // uppåtfart utöver "dit du är"
+      } } as unknown as Hooks;
+      for (let i = 0; i < 120 * 150 && deltas.length < 6; i++) {
+        g.ship.velY = 8; g.ship.y = 8;
+        g.update(1 / 120, { moveX: 0, moveY: 1, fire: false }, h);
+      }
+      expect(deltas.length, 'frö ' + seed + ' antal skott').toBeGreaterThanOrEqual(6);
+      const led = deltas.filter((d) => d > 1.5).length;
+      expect(led, 'frö ' + seed + ' skott som leder uppåt: ' + deltas.map((d) => d.toFixed(1)).join(' ')).toBeGreaterThanOrEqual(Math.ceil(deltas.length / 2));
+    });
+  }, 120000);
 });
 
 describe('svårare att träffa och samla', () => {

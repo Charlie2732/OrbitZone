@@ -4,6 +4,12 @@ import { resetTuning, TUNING } from '../../src/tuning';
 import { RADIUS } from '../../src/world';
 
 const none = { moveX: 0, moveY: 0, fire: false };
+/** Lokalt, reproducerbart slumpfrö för ett enskilt test (återställer Math.random efteråt). Påverkar inga andra tester. */
+const withSeed = <T,>(seed: number, fn: () => T): T => {
+  const old = Math.random; let s = seed >>> 0;
+  Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  try { return fn(); } finally { Math.random = old; }
+};
 const hooks: Hooks = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() {} };
 beforeEach(() => resetTuning());
 const ships = (g: Game) => g.enemies.filter((e) => e.alive && e.kind === 'krigsskepp');
@@ -110,17 +116,22 @@ describe('jägaren blir smartare med fasen', () => {
 
 describe('sandstormens vindbyar och sköldskytten', () => {
   const skold = (g: Game) => g.enemies.filter((e) => e.alive && e.kind === 'skold');
-  it('skytten kommer först efter 30 s, och två i sista fasen', () => {
-    const g0 = new Game(1, true); g0.startLevel(2); g0.stageTime = 0;
-    for (let i = 0; i < 25 * 120; i++) g0.update(1 / 120, none, hooks);
-    expect(skold(g0).length).toBe(0);
-    const g1 = new Game(1, true); g1.startLevel(2); g1.stageTime = 60;
-    for (let i = 0; i < 20 * 120; i++) g1.update(1 / 120, none, hooks);
-    expect(skold(g1).length).toBe(1);
-    const g2 = new Game(1, true); g2.startLevel(2); g2.stageTime = 120;
-    for (let i = 0; i < 40 * 120; i++) g2.update(1 / 120, none, hooks);
-    expect(skold(g2).length).toBe(2);
-  });
+  it('skytten kommer först efter 30 s, och två i sista fasen (oberoende av var slumpen ligger)', () => {
+    // Orsak till det gamla felet: skytten flyger in i det stillastående, odödliga skeppet och försvinner (kontakt dödar fienden), så antalet vid mättillfället
+    // berodde på slumpad startsida och höjd. Testet mäter därför hur många som finns SAMTIDIGT under tiden (manusets tak), med flera fasta frön
+    // inklusive de som tidigare föll (10, 12, 17, 19, 3, 5).
+    const peak = (stageTime: number, secs: number): number => {
+      const g = new Game(1, true); g.startLevel(2); g.stageTime = stageTime;
+      let max = 0;
+      for (let i = 0; i < secs * 120; i++) { g.update(1 / 120, none, hooks); max = Math.max(max, skold(g).length); }
+      return max;
+    };
+    for (const seed of [10, 12, 17, 19, 3, 5, 1, 2]) withSeed(seed, () => {
+      expect(peak(0, 25), 'frö ' + seed + ': ingen skytt före 30 s').toBe(0);
+      expect(peak(60, 20), 'frö ' + seed + ': en skytt').toBe(1);
+      expect(peak(120, 40), 'frö ' + seed + ': två i sista fasen').toBe(2);
+    });
+  }, 120000);
   it('vindbyarna knuffar planet upp och ner men aldrig ur banan, och går att stänga av', () => {
     const run = (push: number): number[] => {
       TUNING.stormPush = push;
