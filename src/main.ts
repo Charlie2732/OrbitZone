@@ -41,6 +41,7 @@ if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs
 if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); }
 { const bf = Number(new URLSearchParams(window.location.search).get('bfas')); if (params.boss && params.level === 1 && bf >= 2) game.boss.hp = Math.round(game.boss.maxHp * (bf >= 3 ? 0.3 : 0.6)); } // ?bfas=2 / ?bfas=3: bossen startar med HP i fas 2 (60 %) eller fas 3 (30 %) och fasbytet visas direkt; bara nuvarande HP ändras, aldrig max-HP // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, startShip);
+game.viewArc = () => renderer.viewHalfArc; // Wave Director lägger entréer utanför verkligt kamerasynfält
 game.onScreen = (theta) => renderer.isVisibleTheta(theta); // Hunters Predator Lance laddar och avfyras bara när förvarningen syns i bild
 
 if (params.level === 1) renderer.preloadDrone(); // bana 1:s topp har en tung drönare

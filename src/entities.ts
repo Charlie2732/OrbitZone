@@ -13,6 +13,7 @@ import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
 import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, type EnemyKind, type BulletKind } from './enemies';
 import { avoidVector } from './collision';
+import { WaveDirector, WD_ALERT, WD_SWARM, WD_HEAVY, WD_QUIET, WD_WARNING, WD_BOSS, WD_MAX_ALIVE } from './wavedirector';
 import { Coordinator, Tactics, ANCHOR_CAP, K_ENF, K_INT, K_GEM, K_HUN, W_ENF, W_INT, W_GEM, W_HUN } from './coordinator';
 import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS } from './enforcerai';
 import { HUN_LANCE_MIN, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT, HUN_STALK, HUN_SHADOW, HUN_DISENGAGE } from './hunterai';
@@ -236,6 +237,8 @@ export class Enemy {
   flee = 0;
   /** Jägaren: väntar utom bild på sin tur, respektive har skjutit under det här besöket. */
   waiting = false; fired = false;
+  /** Wave Director: tid kvar av entrén; under den startar inga vapen (en rättvis aktivering, inget generellt förbud utanför bild). */
+  entryT = 0;
   /** Jägaren: spjut kvar i salvan, och sekunder till nästa. */
   volley = 0; volleyT = 0;
   /** Krigsskeppet: flugen sträcka, höjden det kommer in på och höjden det svänger till. */
@@ -381,6 +384,10 @@ export class Game {
   l1Flee = false; cityAlert = 0;
   /** Bana 1 följer manuset (runLevel1). Sätts av main.ts i riktigt spel; testerna kör bana 1 utan manus som förut. */
   script1 = false;
+  /** Wave Director (bana 1, riktigt spel): när den finns styr den vågorna i stället för det gamla antalsmålet (applyProductionConfig). Null i tester och arenor. */
+  wd: WaveDirector | null = null; wdSeed: number | null = null;
+  /** Sätts av renderaren: halva synliga bågen i radianer (entréer läggs utanför den). */
+  viewArc: (() => number) | null = null;
   /** Testläge (?fiendetyp=): bara den här fiendetypen spawnar på bana 1, utan manus och boss; förstörda fiender återkommer. */
   isoKind: EnemyKind | null = null;
   setIsolated(kind: EnemyKind): void { this.isoKind = kind; this.isoList = null; this.script1 = false; this.reset(); }
@@ -479,6 +486,7 @@ export class Game {
     this.stageTime = 0; this.fleetCount = 0; // bana 2:s manus börjar om
     this.score = 0; this.combo = 1; this.comboT = 0; this.bestCombo = 1; this.kills = 0; this.runTime = 0; this.bombSum = 0; this.bombSumT = 0;
     this.roulette.t = -1; this.roulette.stopped = false; this.weaponT = 0;
+    this.wd?.reset(this.wdSeed ?? ((Math.random() * 4294967296) >>> 0));
     this.l1 = { alert: false, swarm: false, heavy: false, peak: false, quiet: false, warning: false, side: 1, timer: 0, n: 0 }; this.l1Flee = false; this.cityAlert = 0;
     for (const c of this.crystals) c.alive = false;
     this.reset();
@@ -546,6 +554,7 @@ export class Game {
     e.hp = this.level === 1 && (e.kind === 'skold' || e.kind === 'fat') ? ARMOR_HP : 0; // full tålighet vid ny placering och respawn
     e.guard = null;
     e.charge = 0; e.flee = 0; e.fired = false;
+    e.entryT = 0;
     e.waiting = e.kind === 'jagare';
     if (e.waiting) this.hunterPause = Math.max(this.hunterPause, HUNTER_PAUSE);
     e.alive = true;
@@ -930,7 +939,7 @@ export class Game {
   /** Hoppar till en tidpunkt i bana 1:s manus (test, ?manus=sekunder): händelser före den räknas som redan skedda. */
   skipStage1(t: number): void {
     const T = TUNING, alertEnd = T.l1AlertAt + T.l1AlertLen, peakEnd = T.l1PeakAt + T.l1PeakLen;
-    this.stageTime = t;
+    this.stageTime = t; if (this.wd) { this.wd.skipTo(t); Object.assign(this.l1, { alert: t > WD_ALERT, swarm: t > WD_SWARM, heavy: t > WD_HEAVY, peak: t > 100, quiet: t > WD_QUIET, warning: t > WD_WARNING }); return; }
     Object.assign(this.l1, { alert: t > T.l1AlertAt, swarm: t > alertEnd, heavy: t > T.l1PeakAt - 3, peak: t > T.l1PeakAt, quiet: t > peakEnd, warning: t > peakEnd + T.l1QuietLen * 0.4 });
   }
 
@@ -951,6 +960,7 @@ export class Game {
       if (y !== undefined) e.y = Math.min(Y_MAX, Math.max(Y_MIN, y));
       return e;
     };
+    if (this.wd) { this.runDirector(dt, hooks, spawn); return; }
     // händelser (varningar först, sedan själva vågen)
     if (!f.alert && t >= T.l1AlertAt) { f.alert = true; hooks.l1Event?.('alert'); }
     if (t >= T.l1AlertAt && t < alertEnd) this.cityAlert = Math.floor((t - T.l1AlertAt) * 8) % 2 === 0 ? 1 : 0; // fönstren blinkar rött
@@ -985,6 +995,39 @@ export class Game {
     f.side = f.side === 1 ? -1 : 1;
     const base = ship.theta + f.side * (1.7 + Math.random() * 0.9), y0 = Y_MIN + Math.random() * (Y_MAX - Y_MIN);
     for (let i = 0; i < Math.min(group, want - alive); i++) spawn(kinds[f.n++ % kinds.length], base + f.side * i * 0.12, y0 + (Math.random() - 0.5) * 3);
+  }
+
+  /** Bana 1 med Wave Director: händelserna (röd varning, svärm, tystnad, boss) har fasta tider; vanliga vågor kommer ur direktörens tabell, utanför synfältet. */
+  private runDirector(dt: number, hooks: Hooks, spawn: (kind: EnemyKind, theta: number, y?: number) => Enemy | null): void {
+    const wd = this.wd!, f = this.l1, ship = this.ship, t = this.stageTime;
+    const KINDS: EnemyKind[] = ['skold', 'spets', 'tvilling', 'fat'];
+    for (const e of this.enemies) if (e.entryT > 0) e.entryT -= dt;
+    if (!f.alert && t >= WD_ALERT) { f.alert = true; hooks.l1Event?.('alert'); }
+    if (t >= WD_ALERT && t < WD_SWARM) this.cityAlert = Math.floor((t - WD_ALERT) * 8) % 2 === 0 ? 1 : 0;
+    let alive = 0; for (const x of this.enemies) if (x.alive && x.kind !== 'dronare') alive++;
+    const cap = Math.min(WD_MAX_ALIVE, this.targetEnemies);
+    const arc = this.viewArc ? this.viewArc() : 0.8;
+    const place = (kind: EnemyKind, dirSign: number, extra: number, y: number): Enemy | null => { // utanför synfältet, verifierat mot kameran
+      let off = arc + 0.3 + extra; const base = ship.theta + dirSign * ship.facing * off;
+      let th = base, g = 0;
+      while (this.onScreen && this.onScreen(th) && g++ < 16) { off += 0.1; th = ship.theta + dirSign * ship.facing * off; }
+      const e = spawn(kind, th, y); if (e) e.entryT = 2.5; return e;
+    };
+    if (!f.swarm && t >= WD_SWARM) { // svärmen kommer upp bakom husen (befintligt), men aldrig över 11 samtidiga
+      f.swarm = true; const kinds: EnemyKind[] = ['skold', 'tvilling', 'spets'], nS = Math.min(wd.swarmN, cap - alive);
+      for (let i = 0; i < nS; i++) { const e = spawn(kinds[i % kinds.length], ship.theta + ship.facing * (0.35 + ((i + 0.5) / Math.max(1, nS)) * 1.5), Y_MIN); if (e) { e.velY = 9; e.entryT = 2.5; } }
+    }
+    if (!f.heavy && t >= WD_HEAVY) { f.heavy = true; hooks.l1Event?.('heavy'); }
+    if (!f.peak && t >= 100) f.peak = true;
+    if (!f.quiet && t >= WD_QUIET) { f.quiet = true; this.l1Flee = true; hooks.l1Event?.('quiet'); }
+    if (!f.warning && t >= WD_WARNING) { f.warning = true; hooks.l1Event?.('warning'); }
+    if (t >= WD_BOSS) { this.l1Flee = false; this.startBoss(hooks); return; }
+    if (t >= WD_QUIET || cap <= 0) return;
+    const n = wd.update(t, alive, cap);
+    for (let i = 0; i < n; i++) {
+      const dirS = wd.outEntry[i], yy = ship.y + wd.outY + (i - (n - 1) / 2) * 3.5 * wd.outSide;
+      place(KINDS[wd.outKind[i]], dirS, 0.14 * i, Math.min(Y_MAX - 1, Math.max(Y_MIN + 1, yy)));
+    }
   }
 
   /** Bossen är på väg: skott och kristaller försvinner, fienderna flyr, och sedan möter du bara bossen. */
@@ -1355,7 +1398,7 @@ export class Game {
         if (b.think <= 0) {
           b.think = ENF_THINK * (0.85 + 0.3 * b.aggr);
           const dxu = angleDiff(ship.theta, e.theta) * RADIUS;
-          const canAttack = this.enfAtt < (this.enfAlive >= 8 ? 2 : 1) && this.time - this.enfLastRelease > 0.9 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_ENF, this.ship.cryoT > 0, b.cool <= 0); // attackplatser: en åt gången (två när många Enforcers är ute), minst 0,9 s mellan avfyringar
+          const canAttack = this.enfAtt < (this.enfAlive >= 8 ? 2 : 1) && this.time - this.enfLastRelease > 0.9 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_ENF, this.ship.cryoT > 0 || e.entryT > 0, b.cool <= 0); // attackplatser: en åt gången (två när många Enforcers är ute), minst 0,9 s mellan avfyringar
           enfThink(b, Math.abs(dxu), ship.velTheta * RADIUS, ship.velY, e.y, ship.y, angleDiff(e.theta, ship.theta) * RADIUS * ship.facing, this.aiCloaked, Y_MIN, Y_MAX, canAttack);
           if (b.justCharged) { b.justCharged = false; this.coord.reserve(); this.enfAtt++; if (this.enfAtt <= 2) hooks.enforcerCharge?.(); } // tar en plats och ger laddljudet (högst två åt gången)
         }
@@ -1400,7 +1443,7 @@ export class Game {
         const prev = b.state, wasChg = b.cState === 1;
         if (wasChg) this.coord.hold();
         gemSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.gemAtt < 2 && this.time - this.gemLastStart > 1.5 && !this.aiCloaked, Y_MIN, Y_MAX,
-          this.time >= b.cReady && this.cryoLive + this.cryoChg < 2 && this.time + b.cWarn - this.cryoLastFire >= 2.5 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_GEM, false, this.time >= b.cReady));
+          this.time >= b.cReady && this.cryoLive + this.cryoChg < 2 && this.time + b.cWarn - this.cryoLastFire >= 2.5 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_GEM, e.entryT > 0, this.time >= b.cReady));
         if (b.cState === 1) { this.cryoChgNext++; if (!wasChg) { this.coord.reserve(); this.cryoChg++; this.cryoLastFire = this.time + b.cWarn; hooks.geminiCharge?.(); } } // laddningen reserverar plats och tid
         if (b.cFire) { b.cFire = false; this.fireCryo(e, b, hooks); }
         if (prev === GEM_HOLD && b.state === GEM_PROBE) { this.gemAtt++; this.gemLastStart = this.time; } // en Probe-plats tas (högst två, aldrig samtidig start)
@@ -2147,7 +2190,7 @@ export class Game {
       for (const x of this.enemyBullets) if (x.alive && x.kind === 'plasmasalva') load++;
       for (const x of this.enemies) if (x.alive && x.ib && x.ib.bState > 0) load += INT_BURST_N - x.ib.bN;
       if (load + INT_BURST_N > INT_BURST_MAX_LIVE) return;
-      if (!this.coord.canStart(e.cid, this.time, W_INT, this.ship.cryoT > 0)) return;
+      if (!this.coord.canStart(e.cid, this.time, W_INT, this.ship.cryoT > 0 || e.entryT > 0)) return;
       this.coord.reserve();
       b.bState = 1; b.bT = INT_BURST_WARN; b.bN = 0; this.intBurstLast = this.time;
       hooks.interceptorWarn?.();
@@ -2210,7 +2253,7 @@ export class Game {
     const ok = (tt: number, ty: number, side: number, cap = true): boolean => { const m = mz(side), dx = angleDiff(tt, m.th) * RADIUS * b.dir, dy = ty - m.y; return dx > 0 && Math.abs(dy) <= 0.7 * dx && Math.hypot(dx, dy) >= HUN_LANCE_MIN && (!cap || Math.hypot(dx, dy) <= HUN_LANCE_MAX + 2); }; // minst 20 enheter från mynningen, och inom synlig förvarning (högst ca 26)
     if (b.lState === 1) this.coord.hold();
     if (b.lState === 0) {
-      if (prev !== HUN_COMMIT && b.state === HUN_COMMIT && canStart && ok(s.theta, s.y, nextSide) && vis() && this.coord.canStart(e.cid, this.time, W_HUN, this.ship.cryoT > 0)) {
+      if (prev !== HUN_COMMIT && b.state === HUN_COMMIT && canStart && ok(s.theta, s.y, nextSide) && vis() && this.coord.canStart(e.cid, this.time, W_HUN, this.ship.cryoT > 0 || e.entryT > 0)) {
         this.coord.reserve();
         b.lState = 1; b.lT = b.lWarn; b.lLocked = false; b.lSide = nextSide; b.stateT = Math.max(b.stateT, b.lWarn); // Commit förlängs högst 0,3 s för förvarningen
         this.hunChg++; this.hunChgNext++; this.hunLastFire = this.time + b.lWarn; hooks.hunterCharge?.();
@@ -2580,6 +2623,7 @@ export class Game {
 
 /** Spelets riktiga inställningar (main.ts och integrationstesterna använder samma): bana 1 följer manuset och bana 1:s boss har hjärnan. */
 export function applyProductionConfig(g: Game): void {
+  g.wd = new WaveDirector(); g.wd.reset(g.wdSeed ?? ((Math.random() * 4294967296) >>> 0)); // Wave Director styr bana 1:s vågor (wavedirector.ts)
   g.script1 = true; // bana 1 följer manuset (se runLevel1)
   g.bossBrain = true; // bana 1:s boss rör sig med hjärnan (boss1movement.ts)
 }

@@ -304,3 +304,25 @@ Koden: `src/coordinator.ts` (`Coordinator`, `Tactics`), `src/collision.ts` (`avo
 
 ## Verifiering vid publicering
 - `tsc` ren, 72 testfiler, 753 godkända och 1 hoppat. Produktionsbygget (`vite build`) innehåller ingen `fiendetyp`, `enemydebug`, COORD-rad, `parseMix` eller `intLegacy`; `&tactics=0` finns bara i dev (ordet `tactics` förekommer i bygget bara som metodnamnet `tacticsThink`).
+
+# Wave Director fas A (bana 1), manuellt godkänd
+
+Koden: `src/wavedirector.ts` (`WaveDirector`, tabell med 19 vågor, förallokerad), `src/entities.ts` (`runDirector`, `wd`, `wdSeed`, `viewArc`, `Enemy.entryT`, `skipStage1`), `src/main.ts` (`game.viewArc`). Tester: `tests/unit/wavedirector.test.ts` (8). Aktiveras bara av `applyProductionConfig` (det riktiga spelet). Mixed Arena, `?fiendetyp`, andra banor och bossen är orörda; koordinatorn, hjärnorna, vapnen, poäng och kristaller är oförändrade.
+
+## Tidslinje (preliminära balansvärden)
+0–12 s Enforcer (1–3), 12–28 Interceptor (3–5), 28–45 Gemini (4–6), 45–62 Hunter (4–6; först ensam bakifrån), 62–66 andningspaus, 66 röd varning och 67 svärm (6–8, seedat, befintlig uppstigning från golvet), 80–100 kombinationer (5–8), 100–120 slutoffensiv (8–11), 120 tystnad och flykt, 122,4 varning, 126 UFO-bossen (oförändrad). Händelserna (`l1Event` alert, heavy vid 97, quiet, warning) har fasta tider i `wavedirector.ts`; de gamla `l1*`-tuningvärdena styr inte längre bana 1 i det riktiga spelet.
+
+## Regler
+- Varje våg har nominell tid, tidigaste tid och tak. Snabb spelare: nästa våg startar vid tidigaste tiden om högst en fiende lever. Trångt: efter 6 s startas en mindre grupp (aldrig över taket), efter 10 s släpps vågen. Efter 118,5 s startas inga vågor. Aldrig fler än 11 samtidiga vanliga fiender.
+- Seedad variation (ur `wdSeed` eller slump): tidsjitter ±0,8 s, sida, höjd, svärmens storlek och alternativ entrévariant i senare vågor. Typer och antal är alltid desamma. Ingen svårighetsjustering efter spelarens liv.
+- Entréer läggs utanför det verkliga kamerasynfältet (`Renderer.viewHalfArc` via `game.viewArc`, kontrollerat mot `onScreen`; reserv 0,8 rad i tester). Frontala entréer i de tidiga akterna, bakifrån och delade från Hunter-akten.
+- Rättvis aktivering: en nyskapad fiende får inte starta något vapen under 2,5 s (`entryT`, via `blocked` i `coord.canStart`). Det är en spawn-regel och inget generellt avfyrningsförbud utanför bild.
+
+## Verifiering
+`tsc` ren, 73 testfiler, 761 godkända och 1 hoppat (samma hoppade test som tidigare, se avsnittet ovan). Produktionsbygget innehåller inga dev-verktyg (`fiendetyp`, `enemydebug`, COORD, `parseMix`).
+
+## Kvarstående begränsningar
+- En mycket snabb spelare kan få upp till ca 7,6 s utan fiender (aktgränserna hålls); testet tillåter 8 s.
+- Svärmen är inte en entré utanför bild (den stiger från golvet som förut); den är undantagen i synlighetstestet men spärrad från vapen i 2,5 s.
+- Vågornas tempo och dramaturgi är bedömda av användaren, inte mätta. Samverkan med koordinatorn är inte mätt; kända brister (Hunters sneda anfall, aktivitet vid täta byten) kvarstår.
+- FPS är inte mätt (Intel HD 520). Ingen detaljerad tidslinje- eller fiendedebug i spelet.
