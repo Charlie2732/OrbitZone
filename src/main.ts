@@ -122,7 +122,7 @@ const hooks: Hooks = {
     const nz = nose(ship, TUNING.shipScale, game.noseDrop); // Phantom skjuter ett skott ur nosen: blixten sitter där, som skottet startar
     const tips = game.burst ? [{ along: s.facing * nz.dx * modelUnit(), up: (nz.dx * Math.sin(s.pitch) + nz.dy * Math.cos(s.pitch)) * modelUnit(), out: 0 }] : gunTips(ship, s.facing, s.pitch, s.roll);
     const sep = renderer.gunSepDir(s.y, (tips[0]?.up ?? 0) - (tips[1]?.up ?? 0), (tips[0]?.out ?? 0) - (tips[1]?.out ?? 0));
-    particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep);
+    particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep, game.burst);
   },
   enemyShot(kind) { if (kind !== 'burst') playEnemyShot(kind); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },

@@ -2045,7 +2045,7 @@ export class Renderer {
         sm[o + 4] = sx * wd; sm[o + 5] = sy * wd; sm[o + 6] = sz * wd; sm[o + 7] = 0;
         sm[o + 8] = view[0]; sm[o + 9] = view[1]; sm[o + 10] = view[2]; sm[o + 11] = 0;
         sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
-        if (sprite) { sc[s * 3] = 1; sc[s * 3 + 1] = 1; sc[s * 3 + 2] = 1; } else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
+        if (sprite) { const od = !isRaptor && game.burstT > 0; sc[s * 3] = od ? 1.9 : 1; sc[s * 3 + 1] = od ? 1.25 : 1; sc[s * 3 + 2] = od ? 2.1 : 1; } // Phantom i Overdrive: samma bild, intensivare energisken (färgmultiplikatorn, inga extra partiklar) else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
         s++;
         if (sprite && !b.pierce) continue; // bilden har sin egen glöd (V/pierce får en blå glöd i spetsen så de syns): ingen extra spets eller glöd ovanpå
         n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, ...(b.pierce ? [0.5, 1.3, 3.2] : [1.5, 0.6, 0.1]) as [number, number, number]); // varm glöd runt spetsen
