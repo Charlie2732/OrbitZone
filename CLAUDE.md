@@ -39,3 +39,28 @@ Använd dessa verktyg vid all utveckling av fiendernas AI, flygbeteenden och att
 - Flera enhetstester använder `Math.random` utan eget fast slumpfrö, så utfallet beror på var slumpströmmen ligger (hur många `Math.random`-anrop tidigare tester i samma fil har gjort). Kända instabila tester: `tests/unit/stage2.test.ts` ("skytten kommer först efter 30 s, och två i sista fasen") och `tests/unit/triangles.test.ts` ("vaktar en kristall du inte har hämtat", höjdkontrollen `Math.abs(e.y - c.y) < 3` har liten marginal: nominellt ca 2,86 mot gränsen 3). Dessutom föll en gång "byter flygriktning (eller spawnar om) bara när de är utom bild", ej reproducerat.
 - Undersökt 2026-12-18 med seedad `Math.random` mot före-Enforcer-versionen (`acb7401`) och nuvarande: stage2-felet finns också före Enforcers AI (frö 10). Kristallvaktstestet passerar ensamt men föll på 3 av 22 fröer i hela filen i nuvarande version; i de fallen är hjärnan aldrig aktiv och banan är identisk med före-versionen, så Enforcers AI är inte orsaken. Slumpkällan som flyttar höjden är inte funnen.
 - Åtgärd senare: ge varje test oberoende och reproducerbara slumpfrön (till exempel en seedad `Math.random` i en vitest-setup per test) innan testernas toleranser ses över. Ändra inte toleranser eller spelkod för att få testerna att passera utan att först ha den orsaken klarlagd.
+
+# Alien Enforcer (bana 1, typ `skold`): godkänd design och spelmekanik
+
+Manuellt testad och godkänd av användaren. Koden: `src/enforcerai.ts` (hjärnan), `src/entities.ts` (grenen `isEnf`, `releaseBolt`, attackplatser), `src/render.ts` (skott, laddning, mynningsblixt) och `src/audio.ts` (ljud). Gäller bara Enforcer på bana 1; Interceptor, Gemini, Hunter, bossar och andra banor är orörda (`skold` på bana 2 och 4 och i `?robot` använder fortfarande det gamla skottet).
+
+## Hjärnan (steg A)
+- Tillstånd: Approach, Flank, Engage, **Charge**, Recover, Reposition, Search. Beslut ca 5 Hz (0,2 s), förskjutna per individ; rörelsen räknas fram varje bildruta. Inga allokeringar efter att hjärnan skapats.
+- Personlighet slumpas en gång per individ (seed = `e.phase`): aggressivitet, tålamod, vikt (tröghet), försiktighet, träffsäkerhet och boltens fart. Samma seed ger samma individ.
+- Taktik: skär av din färdriktning, trycker på framför nosen eller följer vid sidan (aldrig samma anfallssätt två gånger i rad). Tung acceleration och mjuk inbromsning, tyngre lutning och girning i renderingen (`heavy`-flaggan i `writeTriangle`).
+- Cloak: hjärnan läser bara `Game.perceive()`, aldrig skeppets verkliga läge, väjningsskydd eller Raptors immunitet. Osynlig: Search (loiter kring senast sedda). Laddningen avbryts, eller en redan laddad bolt avfyras mot senast KÄNDA läge, aldrig mot det dolda. Cloak och Perfect Cloak bevaras.
+- Kristallvakt: vaktar en Enforcer en kristall gäller den gamla flockregeln.
+
+## Heavy Plasma Bolt (steg B)
+- Enforcer har en enda karakteristisk attack; variationen kommer från position, timing, precision och personlighet.
+- Förlopp: Engage (position 10–26 enheter, höjdskillnad högst 9, personlig nedkylning 3–10 s) → **Charge 0,7–0,9 s** (saktar in, glödande pipor, laddljud) → **ett skott** från vänster eller höger pipa (alternerar, mynningsblixt, avfyrningsljud) → **Recover 1,2–1,8 s sårbar, utan väjning** → Reposition.
+- Skottet: ny skottsort `tung`, fart 11–13 enheter/s (individuell), träffradie 0,3 = den synliga kärnan (inte glöden), en träff som övriga skott. Ritas med befintliga `puff()`-partiklar: skarp vitvarm kärna, kontrollerad rödglöd, tät tapererad svans och korta bågar. Ingen ny mesh, draw call eller ljuskälla.
+- Sikte: prediktivt (din uppfattade fart gånger flygtid, högst 1,2 s) med personlig ledfaktor 0,6–1,0. Målet låses ca 0,25 s före avfyring (en tydlig kursändring ger miss), litet felsikte (0,35–1,55 enheter) och 12 % av skotten bedöms fel med flit (siktar på låst läge utan ledning).
+- Vapenpositioner (modellens normaliserade enhet, `ENF_MUZZLE_FWD` 0,44 och `ENF_MUZZLE_UP` 0,22 i `enemies.ts`): två pipor uppe och nere på nosen, skala `enforcerScale()`.
+- Rättvisa med flera: attackplatser (en Enforcer laddar åt gången, två när 8 eller fler lever), minst 0,9 s mellan avfyringar, högst 3 bolter samtidigt (annars väntar laddningen). Väntande Enforcers fortsätter manövrera taktiskt.
+- Ljud (procedurellt i `audio.ts`): `playEnforcerCharge` (0,8 s stigande såg med sub och öppnande filter, via hooken `enforcerCharge`, högst två åt gången) och `playEnforcerFire` (tung låg smäll med fallande vinande).
+- Tester: `tests/unit/enforcerai.test.ts` (hjärnan) och `tests/unit/enforcerattack.test.ts` (laddtid, ett skott, Recover, fart, Cloak); `ship.test.ts` och `triangles.test.ts` anpassade till laddningen.
+
+## Mätning
+- Användarens Intel HD 520 ger ca 21 fps i spelet (mätt av användaren efter fas B). Headless A/B med 11 Enforcers (`ab.mjs`, ±1–1,5 fps brus) visade ingen försämring mot före fas B. Spelet är GPU-bundet (CPU ca 30 %).
+- Teknik att använda vid fortsatt arbete: Enemy Test Arena (`?fiendetyp=enforcer&fiender=N&enemydebug`, se avsnittet ovan).
