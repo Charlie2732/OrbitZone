@@ -11,10 +11,10 @@ export interface PadState {
   left: boolean; right: boolean; fire: boolean;
   bomb: boolean; dodge: boolean; start: boolean;
   power: boolean; // X-knappen: Phantoms överdrift
-  ok: boolean; nav: -1 | 0 | 1; // menyer: välj, och upp/ner
+  ok: boolean; nav: -1 | 0 | 1; back: boolean; // menyer: välj, upp/ner, och B (tillbaka)
 }
 
-export const NO_PAD: PadState = { moveX: 0, moveY: 0, left: false, right: false, fire: false, bomb: false, dodge: false, power: false, start: false, ok: false, nav: 0 };
+export const NO_PAD: PadState = { moveX: 0, moveY: 0, left: false, right: false, fire: false, bomb: false, dodge: false, power: false, start: false, ok: false, nav: 0, back: false };
 
 export function mapPad(pad: { axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }): PadState {
   const b = (i: number) => !!pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.3);
@@ -29,7 +29,7 @@ export function mapPad(pad: { axes: readonly number[]; buttons: readonly { press
     moveX: x, moveY: y,
     left: aim < -AIM, right: aim > AIM, fire: b(7),
     bomb: b(0), dodge: b(6), power: b(2), start: b(9),
-    ok: b(0), nav: y > 0.5 ? -1 : y < -0.5 ? 1 : 0,
+    ok: b(0), back: b(1), nav: y > 0.5 ? -1 : y < -0.5 ? 1 : 0,
   };
 }
 

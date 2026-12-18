@@ -376,3 +376,28 @@ Rak flykt, 11 fiender (3/3/2/3), 80 s, frön 1–3, taktik AV mot PÅ (samma fr�
 - Det nya testet kontrollerar inte att fler fiender ligger framför; det mäter avskärningar och offensiva starter.
 - Hunter-fördelningen (sneda anfall) är testad på ett frö i sviten; mekanismen bakom regelns effekt är inte fastställd.
 - Övriga kända brister kvarstår: Interceptor skjuter bara frontalt, instabila boss-tester (`boss1brain`, `boss1intercept`) med ouppklarad orsak, kristallvaktande Gemini obeväpnade.
+
+# Permanent grafik- och prestandastandard för hela Phantom Strike
+
+Gäller allt framtida arbete (dokumenterad standard; det fulla grafiksystemet är inte implementerat ännu).
+
+- Spelet utvecklas med modern konsol- och PC-kvalitet som ambition. **Svag hårdvara sätter aldrig det grafiska taket** för kraftfullare datorer.
+- Stöd för **720p, 1080p, 1440p och 4K**. Skalbara grafikinställningar: **Low, Medium, High och Ultra**.
+- Anpassningsbar renderingsupplösning, texturkvalitet, ljussättning, bloom, partiklar, atmosfär, skuggor och andra visuella effekter. Kraftfull hårdvara ska kunna utnyttjas för högre bildkvalitet och bildfrekvens.
+- **Intel HD 520 är vår lågnivåreferens för prestanda, inte vår visuella målbild.**
+- Målsättning på modern hårdvara: stabila **60 FPS**, och **120 FPS eller högre** på kraftfullare system.
+- Prioritera stabila frametider, responsiva kontroller och frånvaro av mikrostutter.
+- **Grafikinställningar får aldrig påverka AI, träffytor, spelmekanik eller svårighetsgrad.**
+- Gränssnittet är upplösningsoberoende och förberett för högupplösta grafikresurser (huvudmenyn mäter allt i enheten `--u`, en procent av bredden på en 16:9-yta).
+- Konsekvens för nya funktioner: bygg dem så att kvaliteten kan skalas upp och ner utan att spelregler ändras. Sänk aldrig befintlig grafik utan att fråga (se Arbetsregler).
+
+# Huvudmeny (fas A), korrigerad efter första granskningen
+
+Koden: `src/mainmenu.ts` (menyn), `src/titlescreen.ts` (flödet och skeppsvalet), `src/main.ts` (tangentbord och handkontroll), `src/audio.ts` (tre menyljud), `public/menu/` (`menu-background.webp`, `menu-logo.png`), `tests/unit/mainmenu.test.ts`.
+- **Flöde:** studiointro, direkt huvudmenyn (PRESS START-skärmen är borttagen), sedan spelet. Menyn byggs under introt och tonas fram när det är slut (`revealMenu`).
+- **Val:** START GAME (startar direkt med valt skepp), SHIP SELECT (det befintliga skeppsvalet, med BACK: knapp uppe till vänster, Escape/Backspace eller B), samt LEADERBOARDS, ALIEN ARCHIVES, OPTIONS, CREDITS och QUIT GAME som **tomma undersidor** (rubrik och BACK, inget innehåll, inga nya system). QUIT GAME använder inte `window.close()` i webbversionen.
+- **Styrning:** mus (hover och klick), W/S eller upp/ner, Enter eller mellanslag, Escape/Backspace tillbaka, handkontroll (upp/ner, A/Start väljer, B tillbaka; `back` är nytt i `PadState`/`PadPress`).
+- **Orsaken till att CSS-stilen inte syntes:** menyknapparna skapades utan klassen `pm-btn`, så ingen regel gällde och webbläsarens vita standardknappar visades. Rättat och verifierat i webbläsaren (transparenta knappar, lila neontext, större bokstavsavstånd, gyllene markering och understrykning för aktivt val).
+- **Städning:** SHIP SELECT är DOM och CSS (inga WebGL-resurser). När man går tillbaka tas lyssnare (`resize`), animationer och alla element bort och menyn byggs om. Mätt i webbläsaren: efter tre besök är antalet DOM-element (1889), aktiva animationer (9) och bilder (1) identiska med första menyvisningen. När spelet startar tas menyns DOM, CSS och timer bort.
+- **Prestanda:** ingen 3D-scen, inga shaders, inga partikelsystem, inga intervall eller rAF-loopar; animationerna är CSS (opacity och transform) och stängs av vid `prefers-reduced-motion`. `menu-reference.png` ligger i `referens/` (inte i `public/`) och ingår därför inte i produktionsbygget.
+- **Kända begränsningar:** ingen webbfont är inbäddad (fallback till systemets sans-serif, så bokstavsformen skiljer sig från referensbilden); studionamnet i sidfoten är "DUTCH GAME STUDIOS" som i introt (referensbilden säger "DUTCH GAMING STUDIOS"); logotypen är en 405 KB PNG (inte vidare komprimerad); ljuden och handkontrollen är inte provade av mig; FPS är inte mätt; intron i en långsam headless-webbläsare tar längre än i verkligt spel eftersom den räknas i bildrutor.

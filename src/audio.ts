@@ -77,6 +77,18 @@ export function playPickup(): void {
   o.start(t); o.stop(t + 0.2);
 }
 
+/** Menyljud: ett kort klick vid navigering, ett högre vid val och ett lägre vid tillbaka. */
+function menuBlip(f0: number, f1: number, vol: number, len: number): void {
+  if (!ctx) return;
+  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len * 0.8);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.02);
+}
+export function playMenuMove(): void { menuBlip(660, 880, 0.05, 0.07); }
+export function playMenuSelect(): void { menuBlip(520, 1180, 0.08, 0.16); }
+export function playMenuBack(): void { menuBlip(520, 330, 0.06, 0.12); }
+
 export function playShot(): void {
   if (!ctx) return;
   const t = ctx.currentTime;

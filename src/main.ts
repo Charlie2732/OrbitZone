@@ -17,7 +17,7 @@ import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { showStageIntro, STAGE_TOTAL } from './stageintro';
-import { titleVisible, titleStage, advanceTitle, dismissTitle, setShipPicker, cycleShip } from './titlescreen';
+import { titleVisible, titleStage, dismissTitle, setShipPicker, cycleShip, menuMove, menuActivate, menuBack, revealMenu, selectBack } from './titlescreen';
 import { PICKABLE, savedShip, saveShip } from './shipchoice';
 import type { ShipModelId } from './shipmodel';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
@@ -106,12 +106,16 @@ startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och in
 for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { unlockMenuMusic(); if (introVisible()) return; initAudio(); startMenuMusic(); if (musicOn) startMusic(); });
 window.addEventListener('keydown', (e) => { // namnbilden: valfri tangent går vidare. Skeppsvalet: vänster/höger (och A/D) byter skepp, Enter bekräftar
   if (introVisible()) return;
-  if (titleStage() === 'title') { advanceTitle(); return; }
-  if (e.code === 'ArrowLeft' || e.code === 'KeyA') cycleShip(-1);
+  if (titleStage() === 'menu') { // huvudmenyn: upp/ner (W/S), Enter eller mellanslag väljer, Escape går tillbaka från en undersida
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') menuMove(-1); else if (e.code === 'ArrowDown' || e.code === 'KeyS') menuMove(1);
+    else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') menuActivate(); else if (e.code === 'Escape' || e.code === 'Backspace') menuBack();
+    return;
+  }
+  if (e.code === 'Escape' || e.code === 'Backspace') selectBack(); // skeppsvalet: tillbaka till huvudmenyn
+  else if (e.code === 'ArrowLeft' || e.code === 'KeyA') cycleShip(-1);
   else if (e.code === 'ArrowRight' || e.code === 'KeyD') cycleShip(1);
   else if (e.code === 'Enter' || e.code === 'NumpadEnter') dismissTitle();
 });
-window.addEventListener('pointerup', () => { if (!introVisible()) advanceTitle(); }); // klick på namnbilden går vidare (i skeppsvalet gör det inget) // startbilden: tangent, klick eller tryck
 window.addEventListener('pointerup', () => { if (!introVisible()) tryLandscape(); }); // helskärm godkänns bara när fingret släpps, inte när det trycks ner
 addFullscreenButton();
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
@@ -243,7 +247,7 @@ function frame(now: number): void {
   quality.update(dt);
   const intro = updateIntro(dt);
   const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
-  if (title && !intro) startMenuMusic(); // musiken börjar så fort startsidan kommer, efter studiobilden
+  if (title && !intro) { startMenuMusic(); revealMenu(); } // musiken börjar så fort startsidan kommer, efter studiobilden
   if (!title) stopMenuMusic(); // banan har börjat: menymusiken tonas ut och banmusiken tar över
   if (!title && !entered) { entered = true; game.ship.arrive = ARRIVE_TIME; }
   const holding = intro || title || needsRotate(); // spelet står still under studiobilden och startbilden, och när telefonen är stående
@@ -267,8 +271,8 @@ function frame(now: number): void {
   if (pad.start && !introVisible() && !title) toggleMusic();
   padMenu(pad.nav, pad.ok);
   if (title && !introVisible()) { // handkontrollen: valfri knapp på namnbilden; i skeppsvalet byter vänster/höger skepp och Start/A bekräftar
-    if (titleStage() === 'title') { if (pad.any) advanceTitle(); }
-    else { if (pad.side) cycleShip(pad.side); if (pad.start || pad.ok) { dismissTitle(); input.bomb = false; } }
+    if (titleStage() === 'menu') { if (pad.nav) menuMove(pad.nav); if (pad.ok || pad.start) menuActivate(); if (pad.back) menuBack(); }
+    else { if (pad.back) selectBack(); if (pad.side) cycleShip(pad.side); if (pad.start || pad.ok) { dismissTitle(); input.bomb = false; } }
   }
   // slow motion vid en riktig räddning: nästan stillastående, glider mjukt in och ännu mjukare ut
   if (game.ship.saves !== saves) {

@@ -2,13 +2,17 @@
 // 1. Bara spelets namn, PHANTOM STRIKE. Valfri tangent, klick eller handkontrollsknapp går vidare till skeppsvalet.
 // 2. Skeppsvalet: det valda skeppet stort med namnet under. Vänster/höger byter, Enter eller Start/A på handkontrollen bekräftar och startar spelet.
 // Spelet syns inte förrän skeppet är bekräftat.
-import { pixelText, pixelWidth, INTRO } from './studiointro';
+import { pixelText, pixelWidth } from './studiointro';
 import { makeTitlePlane, planeInsets } from './titleplane';
 import { buildShipCards } from './shipinfo';
+import { buildMainMenu, type MainMenu } from './mainmenu';
 
 let el: HTMLDivElement | null = null;
 let done = false;
-let stage: 'title' | 'select' = 'title';
+let stage: 'menu' | 'select' = 'menu';
+let leaveSelect: (() => void) | null = null; // städar skeppsvalet (lyssnare, animationer, element) när man går tillbaka till menyn
+let menu: MainMenu | null = null;
+const GRADIENT = 'radial-gradient(ellipse at 50% 42%, #10204a 0%, #070b1e 45%, #02030a 100%)';
 let planeSetShip: ((id: string) => void) | null = null; // byter skeppet som visas i skeppsvalet
 let headerSet: ((id: string) => void) | null = null; // byter rubriken (namn, linje, undertext) i skeppsvalet
 
@@ -80,20 +84,13 @@ function build(): HTMLDivElement {
   const d = document.createElement('div');
   Object.assign(d.style, {
     position: 'fixed', inset: '0', zIndex: '25', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-    gap: '5vh', background: 'radial-gradient(ellipse at 50% 42%, #10204a 0%, #070b1e 45%, #02030a 100%)', pointerEvents: 'none',
+    gap: '5vh', background: '#06020f', pointerEvents: 'none',
   });
-  const name = line('PHANTOM STRIKE', 0.8, 11, '#e9d4ff', '#9b3dff');
-  name.style.opacity = '0';
-  name.style.transition = 'opacity 0.4s';
-  const prompt = line('PRESS START', 0.3, 4, '#ffffff', '#9b3dff');
-  prompt.style.opacity = '0';
-  d.append(stars(), name, prompt);
-  requestAnimationFrame(() => { name.style.opacity = '1'; });
-  // PRESS START kommer en stund efter namnet (när studiobilden har tonat bort) och blinkar sedan, som i riktiga spel
-  const introLeft = (INTRO.splash + INTRO.fade) * 1000;
-  prompt.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: introLeft + 800, fill: 'forwards' })
-    .finished.then(() => prompt.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], { duration: 1500, iterations: Infinity }));
+  const st = stars(); st.style.display = 'none'; // stjärnorna hör till skeppsvalet
+  d.append(st);
   document.body.appendChild(d);
+  el = d;
+  showMenu(0);
   return d;
 }
 
@@ -101,6 +98,10 @@ function build(): HTMLDivElement {
 function showSelect(): void {
   if (!el) return;
   stage = 'select';
+  menu?.destroy(); menu = null;
+  const root = el;
+  el.style.background = GRADIENT;
+  for (const child of [...el.children]) if (child instanceof HTMLCanvasElement && child.style.zIndex === '-1') child.style.display = ''; // stjärnorna tillbaka i skeppsvalet
   for (const child of [...el.children]) if (!(child instanceof HTMLCanvasElement && child.style.zIndex === '-1')) child.remove(); // stjärnorna står kvar
   const cur = picker?.current ?? 'klinga';
   const w = Math.round(Math.min(window.innerWidth * 0.96, window.innerHeight * 2.6, 1700));
@@ -134,6 +135,10 @@ function showSelect(): void {
   };
   plane.el.style.opacity = '0';
   el.append(slot, plane.el, arrow('\u25C0', -1), arrow('\u25B6', 1));
+  const back = document.createElement('div'); back.textContent = '\u25C0 BACK'; // tillbaka till huvudmenyn (\u00E4ven Escape eller B p\u00E5 handkontrollen)
+  Object.assign(back.style, { position: 'absolute', top: '2vh', left: '2vw', font: 'bold 18px monospace', letterSpacing: '0.2em', color: '#c79bff', textShadow: '0 0 10px #9b3dff', cursor: 'pointer', userSelect: 'none', pointerEvents: 'auto', padding: '10px' });
+  back.addEventListener('pointerup', (e) => { e.stopPropagation(); selectBack(); });
+  el.append(back);
   // Planets egna sida under det: tre kort, styrkor och begränsningar. Byts (tonas ut och in) när man bläddrar, tillsammans med rubriken.
   const cardsSlot = document.createElement('div');
   Object.assign(cardsSlot.style, { position: 'absolute', bottom: '2.5vh', left: '50%', transform: 'translateX(-50%)', width: 'min(1280px, calc(100vw - 230px))', pointerEvents: 'none' });
@@ -178,6 +183,12 @@ function showSelect(): void {
   fit();
   void document.fonts?.ready.then(fit);
   window.addEventListener('resize', fit);
+  leaveSelect = (): void => { // tillbaka till menyn: inga kvarglömda lyssnare, animationer eller element, så att upprepade besök inte läcker
+    window.removeEventListener('resize', fit);
+    for (const a of root.getAnimations({ subtree: true })) a.cancel();
+    for (const child of [...root.children]) if (!(child instanceof HTMLCanvasElement && child.style.zIndex === '-1')) child.remove();
+    planeSetShip = null; headerSet = null; root.style.paddingBottom = ''; leaveSelect = null;
+  };
   const baseHeaderSet = headerSet;
   let cardSwap = 0;
   headerSet = (id: string): void => {
@@ -194,6 +205,30 @@ function showSelect(): void {
   void plane.ready.then(() => { for (const p of [plane.el, slot, cardsSlot]) { p.style.transition = 'opacity 0.4s'; p.style.opacity = '1'; } });
 }
 
+/** Huvudmenyn (direkt efter studiointrot): statisk bild och riktiga knappar, se mainmenu.ts. START GAME startar med det skepp som är valt, SHIP SELECT öppnar skeppsvalet (och BACK därifrån kommer hit). */
+function showMenu(initial: number): void {
+  if (!el) return;
+  stage = 'menu';
+  for (const child of [...el.children]) {
+    if (child instanceof HTMLCanvasElement && child.style.zIndex === '-1') child.style.display = 'none'; else child.remove();
+  }
+  el.style.background = '#06020f';
+  menu = buildMainMenu(el, {
+    start: () => { if (done) return; done = true; menu?.destroy(); menu = null; el?.remove(); }, // allt menyrelaterat (DOM, CSS, timers) tas bort när spelet börjar
+    shipSelect: () => showSelect(),
+  }, initial, revealed);
+}
+let revealed = false;
+/** Visar menyn (anropas av main.ts när studiointrot är över). Menyn ligger redan byggd under det. */
+export function revealMenu(): void { if (revealed) return; revealed = true; menu?.reveal(); }
+/** BACK i skeppsvalet (Escape eller B): städar skeppsvalet och visar menyn igen med SHIP SELECT markerat. */
+export function selectBack(): void { if (stage !== 'select' || done || !leaveSelect) return; leaveSelect(); showMenu(1); }
+
+/** Menyns tangentbord och handkontroll (bara i menysteget). */
+export function menuMove(dir: -1 | 1): void { if (stage === 'menu') menu?.move(dir); }
+export function menuActivate(): void { if (stage === 'menu') menu?.activate(); }
+export function menuBack(): void { if (stage === 'menu') menu?.back(); }
+
 /** Sant så länge startsidan ligger uppe (då står spelet still). Anropas varje bildruta; sidan ligger under studiobilden från början. */
 export function titleVisible(): boolean {
   if (done) return false;
@@ -201,18 +236,12 @@ export function titleVisible(): boolean {
   return true;
 }
 
-/** Vilket steg startsidan är i: spelets namn eller skeppsvalet. */
-export function titleStage(): 'title' | 'select' { return stage; }
-
-/** Valfri tangent, klick eller knapp på namnbilden: vidare till skeppsvalet. Gör inget i skeppsvalet. */
-export function advanceTitle(): void {
-  if (!el || done || stage !== 'title') return;
-  showSelect();
-}
+/** Vilket steg startsidan är i: huvudmenyn eller skeppsvalet. */
+export function titleStage(): 'menu' | 'select' { return stage; }
 
 /** Bekräftar skeppet i skeppsvalet och tar bort startsidan. Gör inget på namnbilden. */
 export function dismissTitle(): void {
   if (!el || done || stage !== 'select') return;
   done = true;
-  el.remove();
+  leaveSelect?.(); el.remove();
 }
