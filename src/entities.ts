@@ -347,6 +347,9 @@ export class Game {
   l1Flee = false; cityAlert = 0;
   /** Bana 1 följer manuset (runLevel1). Sätts av main.ts i riktigt spel; testerna kör bana 1 utan manus som förut. */
   script1 = false;
+  /** Testläge (?fiendetyp=): bara den här fiendetypen spawnar på bana 1, utan manus och boss; förstörda fiender återkommer. */
+  isoKind: EnemyKind | null = null;
+  setIsolated(kind: EnemyKind): void { this.isoKind = kind; this.script1 = false; this.reset(); }
   /** Bana 1:s boss rör sig med hjärnan (boss1movement.ts). Sätts av applyProductionConfig, som både main.ts och testerna använder. Av = den gamla fjäderrörelsen (moveBoss). */
   bossBrain = false;
   /** Bana 1:s filmiska entré (boss1entrance.ts): tillståndet, om den pågår, och att hjärnans första bild av skeppet ska komma ur entréns senast sedda läge (Phantom). contactSafe: ingen krockskada förrän du varit utanför bossen efter entrén. */
@@ -471,7 +474,7 @@ export class Game {
     this.l4Step = L4_ORDER.length - 1; this.l4Timer = 2; this.l4Busy = false; this.l4Round = -1; // bana 4:s vågor börjar om (varv 0 räknas när första vågen kommer) (med en kort paus)
     const n = this.boss.active || (this.level === 1 && this.script1) || this.level === 3 || this.level === 4 ? 0 : Math.min(this.targetEnemies, this.level === 2 ? Math.round(TUNING.hunterCount) : this.level === 4 ? L4_FIGHTERS + L4_UFOS.length : MAX_ENEMIES); // bana 4: 6 nya fiender och 3 UFO:n
     // bana 4: först tre UFO:n (skold, tvilling, fat), sedan de nya fienderna (typen spets: snabba skyttar, ritas som fiende4)
-    this.enemies.forEach((e, i) => { e.kind = this.homingMissiles && this.level === 1 ? 'skold' : this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : i > L4_HUNTER && i <= L4_HUNTER + L4_DRONES ? 'dronare' : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
+    this.enemies.forEach((e, i) => { e.kind = this.isoKind && this.level === 1 ? this.isoKind : this.homingMissiles && this.level === 1 ? 'skold' : this.level === 2 ? 'jagare' : this.level === 4 ? (i < L4_UFOS.length ? L4_UFOS[i] : i > L4_HUNTER && i <= L4_HUNTER + L4_DRONES ? 'dronare' : 'spets') : ENEMY_KINDS[i % ENEMY_KINDS.length]; });
     // Var och en får en egen plats någonstans runt cylindern (utom närmast skeppet), inte i grupper.
     this.enemies.forEach((e) => { e.alive = false; });
     for (let i = 0; i < n; i++) this.placeEnemy(this.enemies[i], 0.9 + Math.random() * (Math.PI * 2 - 1.8));
@@ -853,7 +856,7 @@ export class Game {
           this.rail.left = Math.min(MAX_BOMBS, this.rail.left + 1); // skepp 2: railgunen fylls på som bomberna
           this.crystalPoints = this.fills < FILLS_TO_BOSS ? 0 : FILL_GOAL;
           hooks.weapon?.(this.fills);
-          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3) { this.startBoss(hooks); return; }
+          if (this.fills >= FILLS_TO_BOSS && !this.boss.active && !this.bossDone && this.level !== 3 && !this.isoKind) { this.startBoss(hooks); return; }
         }
       } else if (d < TUNING.crystalMagnet) { // skeppet drar kristallen till sig
         const pull = (1 - d / TUNING.crystalMagnet) * 20 * dt;

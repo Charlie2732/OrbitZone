@@ -1,0 +1,35 @@
+/**
+ * ?enemydebug: visar varje levande fiendes typ och aktuella AI-tillstånd som text vid fienden. Skapas bara när parametern finns
+ * (main.ts), så vanligt spel har varken DOM-element, projiceringar eller kostnad per bildruta.
+ */
+import type { Game } from './entities';
+
+const KIND_NAME: Record<string, string> = { skold: 'ENFORCER', spets: 'INTERCEPTOR', tvilling: 'GEMINI', fat: 'HUNTER' };
+
+export function makeEnemyDebug(project: (theta: number, y: number, out: { x: number; y: number; ok: boolean }) => void): (game: Game) => void {
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:50;overflow:hidden';
+  document.body.appendChild(root);
+  const labels: HTMLDivElement[] = [], last: string[] = [];
+  const p = { x: 0, y: 0, ok: false };
+  return (game: Game): void => {
+    let n = 0;
+    for (const e of game.enemies) {
+      if (!e.alive) continue;
+      project(e.theta, e.y, p);
+      if (!p.ok) continue;
+      let el = labels[n];
+      if (!el) {
+        el = document.createElement('div');
+        el.style.cssText = 'position:absolute;font:11px/1.2 monospace;color:#ffe9a8;background:rgba(0,0,0,0.55);padding:1px 4px;border-radius:2px;white-space:nowrap;transform:translate(-50%,-170%)';
+        root.appendChild(el); labels.push(el); last.push('');
+      }
+      const st = e.dodgeTime > 0 ? 'dodge' : 'standard AI';
+      const txt = (KIND_NAME[e.kind] ?? e.kind) + ': ' + st;
+      if (last[n] !== txt) { el.textContent = txt; last[n] = txt; }
+      el.style.left = p.x.toFixed(0) + 'px'; el.style.top = p.y.toFixed(0) + 'px'; el.style.display = 'block';
+      n++;
+    }
+    for (let i = n; i < labels.length; i++) labels[i].style.display = 'none';
+  };
+}

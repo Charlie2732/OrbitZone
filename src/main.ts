@@ -1,6 +1,7 @@
 // Startpunkt: kopplar ihop allt och kör spelloopen.
 import { Game, ARRIVE_TIME, STAGE2, applyProductionConfig, type Hooks } from './entities';
 import { Renderer, IS_MOBILE } from './render';
+import { installDevTools } from './devtools';
 import { Particles } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
@@ -33,6 +34,8 @@ const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
 applyProductionConfig(game); // bana 1 följer manuset, och bana 1:s boss har hjärnan (se entities.ts)
+let enemyDebug: ((g: typeof game) => void) | null = null; // testlägen (?fiendetyp=, ?enemydebug) finns bara i dev-bygget, se devtools.ts
+if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') enemyDebug = installDevTools(game, params.level, window.location.search, (t, y, o) => renderer.project(t, y, o));
 if (params.shipModel === 'skepp2') { game.skepp2 = true; game.rail.left = Math.max(0, Math.round(TUNING.railCount)); } // ?skepp=2: railgun på Shift/LT
 if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
 if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); }
@@ -288,6 +291,7 @@ function frame(now: number): void {
   renderer.draw(dt * scale, game, particles, quality.level);
   updateHud(game, () => goToLevel(2));
   pops.update(dt);
+  if (enemyDebug) enemyDebug(game);
   if (renderer.storm > 0 !== stormOn) { stormOn = renderer.storm > 0; if (stormOn) { announce('SANDSTORM'); playWind(); } }
 
   statTimer += dt;
