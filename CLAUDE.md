@@ -33,3 +33,9 @@ Använd dessa verktyg vid all utveckling av fiendernas AI, flygbeteenden och att
 - Fiender-AI utvecklas och testas först i arenan innan den testas i ordinarie bana.
 - Mät fps med arenan som med `?debug`: en fiendetyp, samma antal före och efter.
 - Rapportera att debugvisningen och testläget inte får finnas kvar i produktionsbygget, och kontrollera det med ett produktionsbygge (`npx vite build --outDir <tillfällig mapp>`) när verktygen ändras.
+
+# Teknisk skuld: slumpberoende tester
+
+- Flera enhetstester använder `Math.random` utan eget fast slumpfrö, så utfallet beror på var slumpströmmen ligger (hur många `Math.random`-anrop tidigare tester i samma fil har gjort). Kända instabila tester: `tests/unit/stage2.test.ts` ("skytten kommer först efter 30 s, och två i sista fasen") och `tests/unit/triangles.test.ts` ("vaktar en kristall du inte har hämtat", höjdkontrollen `Math.abs(e.y - c.y) < 3` har liten marginal: nominellt ca 2,86 mot gränsen 3). Dessutom föll en gång "byter flygriktning (eller spawnar om) bara när de är utom bild", ej reproducerat.
+- Undersökt 2026-12-18 med seedad `Math.random` mot före-Enforcer-versionen (`acb7401`) och nuvarande: stage2-felet finns också före Enforcers AI (frö 10). Kristallvaktstestet passerar ensamt men föll på 3 av 22 fröer i hela filen i nuvarande version; i de fallen är hjärnan aldrig aktiv och banan är identisk med före-versionen, så Enforcers AI är inte orsaken. Slumpkällan som flyttar höjden är inte funnen.
+- Åtgärd senare: ge varje test oberoende och reproducerbara slumpfrön (till exempel en seedad `Math.random` i en vitest-setup per test) innan testernas toleranser ses över. Ändra inte toleranser eller spelkod för att få testerna att passera utan att först ha den orsaken klarlagd.
