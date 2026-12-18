@@ -7,6 +7,7 @@ import { ENF_NAMES } from './enforcerai';
 import { INT_NAMES } from './interceptorai';
 import { GEM_NAMES } from './geminiai';
 import { HUN_NAMES } from './hunterai';
+import { CL_NAMES } from './coordinator';
 
 
 const KIND_NAME: Record<string, string> = { skold: 'ENFORCER', spets: 'INTERCEPTOR', tvilling: 'GEMINI', fat: 'HUNTER' };
@@ -15,9 +16,13 @@ export function makeEnemyDebug(project: (theta: number, y: number, out: { x: num
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:50;overflow:hidden';
   document.body.appendChild(root);
+  const stat = document.createElement('div');
+  stat.style.cssText = 'position:absolute;left:8px;top:8px;font:12px/1.3 monospace;color:#9fe;background:rgba(0,0,0,0.6);padding:2px 6px;border-radius:2px';
+  root.appendChild(stat);
   const labels: HTMLDivElement[] = [], last: string[] = [];
   const p = { x: 0, y: 0, ok: false };
   return (game: Game): void => {
+    { const c = game.coord; const t = `COORD attacker ${c.used}/${c.cap}  luftlast ${c.air.toFixed(1)}/${c.airCap}  levande ${c.alive}  nekade ${c.denied}  lage ${CL_NAMES[game.tac.cls]}`; if (stat.textContent !== t) stat.textContent = t; }
     let n = 0;
     for (const e of game.enemies) {
       if (!e.alive) continue;

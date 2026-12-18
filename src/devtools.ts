@@ -36,6 +36,7 @@ export function parseMix(search: string): EnemyKind[] | null {
 export function installDevTools(game: Game, level: number, search: string, project: (theta: number, y: number, out: { x: number; y: number; ok: boolean }) => void): ((g: Game) => void) | null {
   const q = new URLSearchParams(search);
   const kind = FIENDETYP[q.get('fiendetyp') ?? ''];
+  if (q.get('tactics') === '0') game.tac.anchors = false; // &tactics=0: stänger av gemensam taktik (A/B-jämförelse); standard är på
   const mix = parseMix(search);
   if (mix && level === 1) game.setMix(mix); // blandad arena går före ?fiendetyp=
   else if (kind && level === 1) game.setIsolated(kind);
