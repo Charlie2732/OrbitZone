@@ -252,6 +252,7 @@ export interface Tuning {
   maxLives: number; // flest liv man kan ha (EXTRA LIFE)
   pierceTime: number; // Raptor: så länge pansarbrytande skott varar (s)
   pierceCooldown: number; // Raptor: laddtid (s)
+  raptorWuRate: number; // Raptor WEAPON UP (testvariant): skott/s medan WEAPON UP är aktiv. standard 9; 0 = av (gamla beteendet, raptorFireMul). Skadan per skott är oförändrad.
   raptorFireMul: number; // Raptor: eldhastighet (gånger); skadan per skott delas med samma tal, så totala styrkan är densamma
   vaporWidth: number; // Raptors ångstrimmor: bandets bredd som andel av planets längd
   raptorDodge: number; // Raptors väjning: 1 = Hollywood (hård kräng mot kameran, svep ut mot bilden, ångstrimmor från vingspetsarna, full efterbrännare), 2 = enkel vridning. Båda behåller din höjdstyrning
@@ -544,6 +545,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'burstCooldown', group: 'Phantom', label: 'Överdrift: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
   { key: 'pierceTime', group: 'Raptor', label: 'Pierce: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
   { key: 'pierceCooldown', group: 'Raptor', label: 'Pierce: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
+  { key: 'raptorWuRate', group: 'Roulett', label: 'WEAPON UP Raptor: skott/s (9 = standard, 0 = gamla 6/s)', min: 0, max: 14, step: 1, value: 9 },
   { key: 'raptorFireMul', group: 'Raptor', label: 'Snabbeld (x), skadan per skott delas med samma', min: 1, max: 3, step: 0.1, value: 1.5 },
   { key: 'vaporWidth', group: 'Raptor', label: 'Ångstrimma: bredd (andel av längden)', min: 0.01, max: 0.8, step: 0.01, value: 0.4 },
   { key: 'raptorDodge', group: 'Raptor', label: 'Väjning: 1 = Hollywood, 2 = enkel vridning', min: 1, max: 2, step: 1, value: 1 },

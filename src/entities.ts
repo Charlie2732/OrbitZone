@@ -1374,7 +1374,7 @@ export class Game {
       if (input.fire && ship.fireCooldown <= 0 && ship.turning <= 0) {
         this.spawnBullet();
         hooks.shot();
-        ship.fireCooldown += 1 / (TUNING.fireRate * (this.burst && this.burstT > 0 ? TUNING.burstMul : 1) * (this.raptor ? TUNING.raptorFireMul : 1));
+        ship.fireCooldown += 1 / (this.raptor && this.weaponT > 0 && TUNING.raptorWuRate > 0 ? TUNING.raptorWuRate : TUNING.fireRate * (this.burst && this.burstT > 0 ? TUNING.burstMul : 1) * (this.raptor ? TUNING.raptorFireMul : 1)); // Raptor WEAPON UP-testvariant: egen takt (raptorWuRate), annars som förut
         if (ship.fireCooldown < 0) ship.fireCooldown = 0;
       } else if (!input.fire && ship.fireCooldown < 0) {
         ship.fireCooldown = 0;

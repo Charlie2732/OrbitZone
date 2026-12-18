@@ -41,7 +41,12 @@ export function installDevTools(game: Game, level: number, search: string, proje
   const mix = parseMix(search);
   if (mix && level === 1) game.setMix(mix); // blandad arena går före ?fiendetyp=
   else if (kind && level === 1) game.setIsolated(kind);
-  const dbg = q.has('enemydebug') ? makeEnemyDebug(project) : null;
+  // Raptor WEAPON UP-test (bara dev): ?raptorwu=9 sätter takten (0/saknas = nuvarande 6/s), &wu håller WEAPON UP på, &pierceon håller Pierce på
+  const rw = q.get('raptorwu'); if (rw !== null && /^[0-9]{1,2}$/.test(rw)) TUNING.raptorWuRate = Number(rw);
+  const keepWu = q.has('wu'), keepPierce = q.has('pierceon');
+  const keep = keepWu || keepPierce ? (g: Game) => { if (keepWu) g.weaponT = TUNING.weaponUpTime; if (keepPierce && g.pierce) g.burstT = TUNING.pierceTime; } : null;
+  const dbg0 = q.has('enemydebug') ? makeEnemyDebug(project) : null;
+  const dbg = keep ? (g: Game) => { dbg0?.(g); keep(g); } : dbg0;
   if (q.has('belonings')) { // ?belonings: snabb kontroll av belöningspresentationen. POWER startar på 250 och en kristall läggs vid skeppet varje 1,5 s (bara dev)
     game.crystalPoints = 250; let last = 0;
     return (g: Game) => {

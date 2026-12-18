@@ -7,7 +7,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
-import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playCrystal, playPerfectPower, playRewardSfx, playBossBeam, playRift, playWind, muffle } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playShotUp, playCrystal, playPerfectPower, playRewardSfx, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu } from './hud';
 import { COMBO_MAX } from './score';
@@ -125,7 +125,7 @@ window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic()
 
 const hooks: Hooks = {
   shot() {
-    playShot();
+    if (game.raptor && game.weaponT > 0 && TUNING.raptorWuRate > 0) playShotUp(); else playShot();
     rumble(0, 0.25, 40, TUNING.rumble); // lätt puls i kontrollen
     renderer.kick(); // rekyl
     const s = game.ship;

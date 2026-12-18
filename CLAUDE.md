@@ -543,3 +543,22 @@ Koden: `src/entities.ts` (`FIRST_FILL_GOAL` 300, `firstFillDone`, `fillGoal()`, 
 
 ## Raptors WEAPON UP och progression
 Inget implementerat. Förslaget (eldhastighet ×1,3–1,5 med tredje kanonen först, därefter tät fokuserad spridning) står i fas A2-avsnittet och väntar på granskning. Framtida standard för fem banor: totalpoäng genom alla banor, banrekord kvar, liv och intjänad POWER följer med, påsen fortsätter över banor, bomber och vapenuppgraderingar balanseras över hela spelet, och den snabba första fyllningen gäller en gång per spelomgång.
+
+# Raptor Weapon Upgrade, fas B: testvariant 9 skott/s (under manuell granskning, produktionsbalansen oförändrad)
+
+Koden: `src/tuning.ts` (`raptorWuRate`, standard **0 = av**), `src/entities.ts` (eldtakten i skjutloopen), `src/render.ts` (svagt blåare skottfärg, ingen extra glöd), `src/audio.ts` (`playShotUp`), `src/main.ts` (väljer ljudet), `src/devtools.ts` (länkparametrar, bara dev). Test: `tests/unit/raptorwu.test.ts` (7).
+- **Variant:** när `raptorWuRate` > 0 och Raptor har WEAPON UP är takten det värdet (test: 9/s, nuvarande 6/s) i stället för `fireRate × raptorFireMul`. Skadan per skott är oförändrad (grund 0,667; WEAPON UP ×1,5 = 1,0; Pierce ×2), tredje kanonen, 10 s och Pierce är orörda. WEAPON UP + Pierce = 2,0 per skott: Enforcer och Hunter (2 skadepoäng) dör på en träff (testat).
+- **Produktion:** `raptorWuRate` = 0, så spelet beter sig exakt som förut (testat: 6 skott/s). Variantens ljud och färg kräver också flaggan.
+- **Dev-länkar** (port 5199, Raptor = `skepp=3`; `&wu` håller WEAPON UP på, `&pierceon` håller Pierce på när V tryckts en gång, annars tryck V):
+  - Nuvarande: `http://localhost:5199/?skepp=3&ododlig&wu&pierceon`
+  - Ny (9/s): `http://localhost:5199/?skepp=3&ododlig&wu&pierceon&raptorwu=9`
+  - Utan evig Pierce: ta bort `&pierceon`. Fler fiender: `&fiender=N`.
+- **Verifierat (test):** Overdrive: ×2,9 (`burstMul`) skott/s (2,6–3,2× mätt över 3 s). Interceptor och Gemini dör på ett skott även med skada 0,667 (de har ingen pansarräkning; testat med skottet lagt direkt på fienden), Enforcer/Hunter kräver 3/2/1 skott (grund / WEAPON UP / WEAPON UP + Pierce). Pool: högst 8 levande skott vid 9/s + Pierce (pool 128). Bossfördelning (150 liv, alla skott i kroppen, ögat ×3 ej räknat): 6/s 25 s, 9/s 16,7 s, 6/s + Pierce 12,5 s, 9/s + Pierce 8,3 s. Det är kortast möjliga tid; den faktiska är längre eftersom bossen väjer och inte alla skott träffar. Ingen mätning av riktig bosskamp.
+- **Jämförelse (fasta frön 1–4, 40 s, en enkel bot, 11 fiender som återkommer):** kills 182 → 198 (+9 %) utan Pierce, 168 → 185 (+10 %) med Pierce; skott 960 → 1333. Kills begränsas av att fienderna måste spawna och nå boten, därför mycket mindre än +50 % skott. En körning, ett botmönster: inte slutgiltig balans; skillnaden ligger nära brusnivå (en tidigare körning med trasig bot gav helt andra tal).
+- **Ej mätt:** FPS, känslan av ljud och färg, ljudöverlapp (ett oscillatorljud per skott: 9/s i stället för 6/s, mindre än Phantoms Overdrive 11,6/s). Ingen ny render-loop, shader eller allokering per bildruta. Skottljudet saknar eget tak.
+
+## Beslut: 9 skott/s är nu standard för Raptors WEAPON UP
+- `raptorWuRate` är **9 som standard** (var 0 under testfasen). Skadebonus ×1,5 (1,0 per skott), tredje kanonen, 10 s, de blåare skotten och det anpassade skottljudet är oförändrade; grundvapnet, Pierce och Phantom är orörda. WEAPON UP + Pierce fäller fortfarande Enforcer och Hunter på en träff (testat).
+- **A/B kvar (bara dev):** `&raptorwu=0` ger gamla 6/s, `&raptorwu=9` den nya. Länkar: `http://localhost:5199/?skepp=3&ododlig&wu&pierceon` (nu 9/s) och med `&raptorwu=0` (gamla). Inställningen finns även som reglage i dev-panelen (grupp Roulett). Parametrarna `raptorwu`, `wu` och `pierceon` ingår inte i produktionsbygget (kontrollerat); reglaget och själva värdet finns i bygget.
+- **Skeppsvalets information:** nämner inte WEAPON UP och är därför oförändrad.
+- **Mätresultat** (se avsnittet ovan): kills +9–10 % och skott +39 % över fasta frön 1–4 med en enkel bot; kortast möjliga bosstid 25 s → 16,7 s (utan Pierce) och 12,5 s → 8,3 s (med Pierce). **Kvarstående osäkerheter:** ingen mänsklig balans, ingen FPS-mätning (Intel HD 520), ljud och färg ej provlyssnade/-sedda av mig, skottljudet saknar eget tak, och bosskampens faktiska längd är inte mätt. Slutbalansen avgörs efter din provspelning.
