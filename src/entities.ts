@@ -912,11 +912,7 @@ export class Game {
       }
     }
     if (!f.heavy && t >= T.l1PeakAt - 3) { f.heavy = true; hooks.l1Event?.('heavy'); }
-    if (!f.peak && t >= T.l1PeakAt) { // toppen: en tung drönare i mitten av bilden
-      f.peak = true;
-      const h = spawn('dronare', ship.theta + ship.facing * 0.5, (Y_MIN + Y_MAX) / 2);
-      if (h) { h.hp = L4_DRONE_HP; h.speedMul = 0.45; h.role = 0; }
-    }
+    if (!f.peak && t >= T.l1PeakAt) f.peak = true; // toppen: bara de ordinarie fienderna (ingen tung drönare)
     if (!f.quiet && t >= peakEnd) { f.quiet = true; this.l1Flee = true; hooks.l1Event?.('quiet'); } // tyst: fienderna lämnar bild
     if (!f.warning && t >= peakEnd + T.l1QuietLen * 0.4) { f.warning = true; hooks.l1Event?.('warning'); }
     if (t >= bossAt) { this.l1Flee = false; this.startBoss(hooks); return; }
