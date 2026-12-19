@@ -481,6 +481,7 @@ export class Renderer {
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.ground = makeCityGround(RADIUS);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, this.ground, this.citySky.mesh];
+    this.shock.setTurquoise(this.shipModel === 'klinga'); // Phantom: turkos gravitationsvåg i stället för eldvågen
     this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.carry, this.shock.mesh, this.plasmaStorm.mesh, this.rift.mesh, this.sand.group);
 
     // Ljuset sitter på kameran så att kuberna alltid har tydliga ljusa och mörka sidor.

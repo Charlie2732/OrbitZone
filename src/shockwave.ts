@@ -5,16 +5,16 @@ import { TUNING } from './tuning';
 import { HEIGHT } from './world';
 import { BOMB_TIME, type Game } from './entities';
 
-export function makeShockwave(radius: number): { mesh: THREE.Mesh; update(wave: Game['wave']): void } {
+export function makeShockwave(radius: number): { mesh: THREE.Mesh; update(wave: Game['wave']): void; setTurquoise(on: boolean): void } {
   const uniforms = {
     uTheta: { value: 0 }, uY: { value: 0 }, uR: { value: 0 }, uT: { value: 0 }, uK: { value: 0 },
-    uRadius: { value: radius }, uHalf: { value: HEIGHT / 2 },
+    uRadius: { value: radius }, uHalf: { value: HEIGHT / 2 }, uPal: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `varying vec3 vP;
       void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform float uTheta, uY, uR, uT, uK, uRadius, uHalf; varying vec3 vP;
+    fragmentShader: `uniform float uTheta, uY, uR, uT, uK, uRadius, uHalf, uPal; varying vec3 vP;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -32,6 +32,18 @@ export function makeShockwave(radius: number): { mesh: THREE.Mesh; update(wave: 
         vec2 p = vec2(a * uRadius, vP.y - uY);
         float d = length(p);
         vec2 dir = p / max(d, 0.001);
+        if (uPal > 0.5) { // Phantom (D3.4): turkos gravitationsvåg: skarp cyanfärgad framkant, avtagande turkos glöd bakom; bara två brusuppslag (billigare än eldvågen), inget vitt
+          vec2 gq = p * 0.5 - dir * uT * 6.0;
+          float gn = noise(gq * 1.3) * 0.6 + noise(gq * 3.1 + uT * 3.0) * 0.4;
+          float ge = d - uR + (gn - 0.5) * 1.1;
+          float front = exp(-ge * ge / 0.3);
+          float trail = ge < 0.0 ? exp(ge / (2.0 + uR * 0.09)) * (0.5 + 0.5 * gn) : 0.0;
+          float fade = pow(1.0 - uK, 1.2);
+          vec3 gc = vec3(0.02, 0.5, 0.5) * trail * 0.9 + vec3(0.3, 0.9, 1.0) * front * 0.85;
+          float gedge = smoothstep(0.0, 2.5, uHalf - abs(vP.y));
+          gl_FragColor = vec4(gc * gedge * fade, 1.0);
+          return;
+        }
         // lågorna virvlar: bruset följer med utåt och vrids av ett andra brus
         vec2 q = p * 0.55 - dir * uT * 9.0;
         q += vec2(fbm(q + uT * 4.0), fbm(q + 5.2 - uT * 3.0)) * 1.8;
@@ -55,6 +67,7 @@ export function makeShockwave(radius: number): { mesh: THREE.Mesh; update(wave: 
   mesh.frustumCulled = false;
   return {
     mesh,
+    setTurquoise(on) { uniforms.uPal.value = on ? 1 : 0; },
     update(wave) {
       mesh.visible = wave.active;
       if (!wave.active) return;

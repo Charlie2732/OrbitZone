@@ -156,7 +156,8 @@ const hooks: Hooks = {
   bomb(s) {
     rumble(0.9, 0.6, 350, TUNING.rumble);
     renderer.addTrauma(0.3);
-    renderer.addExplosionLight(s.theta, s.y, 24);
+    if (game.burst) renderer.addExplosionLight(s.theta, s.y, 12, 0x2fe8ff); // Phantom: svagare, turkos blixt (ingen stor vit/orange blixt)
+    else renderer.addExplosionLight(s.theta, s.y, 24);
     playExplosion(true);
   },
   enemyKilled(e, byBomb) {
