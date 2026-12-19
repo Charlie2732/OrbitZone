@@ -28,21 +28,25 @@ export function buildCoreMask(geo: THREE.BufferGeometry): THREE.CanvasTexture {
   for (let t = 0; t < n; t += 3) {
     const a = idx ? idx.getX(t) : t, b = idx ? idx.getX(t + 1) : t + 1, d = idx ? idx.getX(t + 2) : t + 2;
     const x = (p.getX(a) + p.getX(b) + p.getX(d)) / 3, y = (p.getY(a) + p.getY(b) + p.getY(d)) / 3, z = Math.abs(p.getZ(a) + p.getZ(b) + p.getZ(d)) / 3;
-    if (x < CORE_BOX.x0 || x > CORE_BOX.x1 || z < CORE_BOX.z0 || z > CORE_BOX.z1 || y < CORE_BOX.y0 || y > CORE_BOX.y1) continue;
+    const core = !(x < CORE_BOX.x0 || x > CORE_BOX.x1 || z < CORE_BOX.z0 || z > CORE_BOX.z1 || y < CORE_BOX.y0 || y > CORE_BOX.y1);
+    const nose = x < NOSE_BOX.x1 && z < NOSE_BOX.z1; // C7.2: nosens kanaler i maskens gröna kanal (kärnor i röda)
+    if (!core && !nose) continue;
+    g.fillStyle = g.strokeStyle = core ? '#f00' : '#0f0';
     g.beginPath(); g.moveTo(uv.getX(a) * S, uv.getY(a) * S); g.lineTo(uv.getX(b) * S, uv.getY(b) * S); g.lineTo(uv.getX(d) * S, uv.getY(d) * S); g.closePath(); g.fill(); g.stroke();
   }
   const tex = new THREE.CanvasTexture(c); tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; // GLTF-UV: flipY av
   return tex;
 }
+export const NOSE_BOX = { x1: -0.4, z1: 0.2 };
 export const CORE_BOX = { x0: 0.3, x1: 0.72, z0: 0.04, z1: 0.26, y0: -0.16, y1: 0.12 };
 
 /** Delar för Mark II:s kärnpuls: lägger till kärnans emissive (maskerad) som ett extra, per bildruta styrt värde i det befintliga materialet. */
-export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture, u: { value: number }): void {
+export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture, uChan: { value: number }, uCore: { value: number }, uNose: { value: number }, uGlow: { value: number }, uNoseGlow: { value: number }): void {
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     prev.call(m, shader, r);
-    shader.uniforms.uCoreMask = { value: mask }; shader.uniforms.uCorePulse = u;
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uCoreMask; uniform float uCorePulse;\nvoid main() {').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += texture2D(emissiveMap, vEmissiveMapUv).rgb * texture2D(uCoreMask, vEmissiveMapUv).r * uCorePulse;');
+    shader.uniforms.uCoreMask = { value: mask }; shader.uniforms.uChan = uChan; shader.uniforms.uCorePulse = uCore; shader.uniforms.uNose = uNose; shader.uniforms.uCoreGlow = uGlow; shader.uniforms.uNoseGlow = uNoseGlow;
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uCoreMask; uniform float uCorePulse; uniform float uChan; uniform float uNose; uniform float uCoreGlow; uniform float uNoseGlow;\nvoid main() {').replace('#include <opaque_fragment>', '{ vec2 mk = texture2D(uCoreMask, vEmissiveMapUv).rg; float cm = mk.r; float cl = dot(texture2D(emissiveMap, vEmissiveMapUv).rgb, vec3(0.33)); vec3 cc = vec3(0.02, 0.85, 0.78) * (1.0 + 1.6 * cl); float gate = smoothstep(0.02, 0.14, cl); outgoingLight = mix(outgoingLight, cc * uCoreGlow, clamp(cm, 0.0, 1.0) * gate); outgoingLight = mix(outgoingLight, cc * uNoseGlow, clamp(mk.g, 0.0, 1.0) * smoothstep(0.1, 0.35, cl)); }\n#include <opaque_fragment>').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance = totalEmissiveRadiance * uChan + texture2D(emissiveMap, vEmissiveMapUv).rgb * texture2D(uCoreMask, vEmissiveMapUv).r * uCorePulse + texture2D(emissiveMap, vEmissiveMapUv).rgb * texture2D(uCoreMask, vEmissiveMapUv).g * uNose;');
   };
   m.customProgramCacheKey = () => 'phantomwraith-core';
 }

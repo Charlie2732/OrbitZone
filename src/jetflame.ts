@@ -154,16 +154,17 @@ export class JetFlames {
   }
 
   /** `thrust` 0–1 = hur fort planet flyger. */
-  private thPrev = 0;
-  update(time: number, dt: number, thrust: number, boost = false, gravity = 0, alien = false): void {
+  private thPrev = 0; private accS = 0;
+  update(time: number, dt: number, thrust: number, boost = false, gravity = 0, _alien = false): void {
     if (this.opts.teal) { // mjukt: egen långsam utjämning (snabbare upp än ner), ingen blinkning, bara en långsam sinuspuls
       const dT = dt > 0 ? (thrust - this.thPrev) / dt : 0; this.thPrev = thrust;
-      const bump = alien ? Math.max(-0.25, Math.min(0.35, dT / 5)) + 0.45 * gravity : 0; // Alien: energin följer faktisk acceleration/inbromsning och ger ett kort påslag vid riktningsbyte
-      const target = (boost ? 1.25 : 0.4 + 0.45 * thrust) + bump, rate = target > this.eNow ? 3.5 : 1.8;
+      this.accS += (Math.max(0, Math.min(1, dT / 4)) - this.accS) * (1 - Math.exp(-dt * 8)); // jämnad acceleration (inbromsning ger 0 och energin avtar mjukt)
+      // C7.1: relativa intensiteter: stilla 40 %, normal flygning 75 %, full acceleration 100 %, riktningsbyte kort puls 110 %, Overdrive 150 %
+      const target = boost ? 1.5 : Math.min(1.1, 0.4 + 0.35 * thrust + 0.25 * this.accS + 0.35 * gravity), rate = target > this.eNow ? 3.5 : 1.8;
       this.eNow += (target - this.eNow) * Math.min(1, dt * rate);
       const pulse = 0.5 + 0.5 * Math.sin(time * 1.9), idle = 1 - Math.min(1, thrust * 2.5); // pulsen märks mest i stillhet
-      const k = this.eNow * (1 + 0.14 * idle * (pulse - 0.5) * 2) * TUNING.mkEnergy;
-      this.energy = k; // 0,4 stilla … ca 0,85 flygning … 1,25 Overdrive (+ påslag vid acceleration/vändning)
+      const k = this.eNow * (1 + 0.08 * idle * (pulse - 0.5) * 2) * TUNING.mkEnergy;
+      this.energy = k; // relativ intensitet 0,4 … 1,5 (se ovan)
       return;
     }
     this.speed += (thrust - this.speed) * Math.min(1, dt * 10); // gasen svarar snabbt men hoppar inte

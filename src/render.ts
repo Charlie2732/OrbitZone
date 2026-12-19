@@ -89,6 +89,15 @@ const STREAKS = 384; // högst så många spårljusstreck samtidigt (128 skott x
 
 const BODY_CAPACITY = 40000;
 const TURN_TIME = 0.55; // så länge tar den branta svängen
+const E_PTS = [0.4, 0.75, 1.0, 1.1, 1.5];   // relativ energi: stilla, flygning, acceleration, riktningsbyte, Overdrive
+const CH_LUT = [1.05, 1.25, 1.4, 1.45, 1.64]; // alla energikanaler (multiplikator på skrovets emissive)
+const CORE_GLOW = [0.3, 1.0, 1.25, 1.3, 1.6]; // självlysande turkos i kärnmasken (blandas över belyst färg i shadern, oberoende av bloom)
+const CORE_TOT = [0.7, 2.4, 3.2, 3.4, 4.2]; // kärnornas totala emissive-multiplikator mot energin (C7.3)
+function lut(e: number, y: number[]): number {
+  if (e <= E_PTS[0]) return y[0];
+  for (let i = 1; i < E_PTS.length; i++) if (e <= E_PTS[i]) { const t = (e - E_PTS[i - 1]) / (E_PTS[i] - E_PTS[i - 1]); return y[i - 1] + (y[i] - y[i - 1]) * t; }
+  return y[y.length - 1];
+}
 const TURN_BANK = 1.3;  // så brant kränger planet (radianer, nästan på högkant)
 const TURN_ARC = 2.4;   // så långt ut mot kameran svänger det (bara i bilden)
 const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -816,7 +825,7 @@ export class Renderer {
     return p; // Gravity Pivot: fjädern ger redan mjuk start och slut
   }
   private mkTiltNow = 15; // Mark II: jämnad visuell lutning i grader (före spegling åt höger/vänster)
-  private coreU = { value: 0 }; // Mark II (C7): kärnpulsens extra emissive (0 = oförändrat skrov)
+  private coreG = { value: 0 }; private noseG = { value: 1 }; private noseU = { value: 0 }; private chanU = { value: 1 }; private coreU = { value: 0 }; // Mark II: emissive-multiplikator för alla energikanaler (1 = oförändrat) och extra för kärnorna (maskerat)
   private markii = false; // dev: Phantom Mark II (?markii / ?markiihigh)
   private wraithOn = false; // dev: Phantom Wraith visas (?wraith); lutningen följer reglaget varje bildruta
   private loadShip(): void {
@@ -834,7 +843,7 @@ export class Renderer {
     loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length, THREE.MathUtils.degToRad(def.tilt ?? 0), def.rot).then((g) => {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
-      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.coreU); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
+      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.chanU, this.coreU, this.noseU, this.coreG, this.noseG); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
       else if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
       else if (def.magenta) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowMagenta(m); }); // phantom4: borstat metallskrov (grå plåtar i texturen) och lila energikanaler som lyser
       else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
@@ -1859,7 +1868,11 @@ export class Renderer {
             if (on) tiltDeg += -4 * this.mkAccY * Math.max(0, 1 - (tiltDeg - TUNING.mkTilt) / 30); // motroll
           }
           const a = THREE.MathUtils.degToRad(tiltDeg) * mir; /* lutningen mot kameran speglas när skeppet vänds 180° (annars visas ovansidan olika åt höger och vänster) */ (this.shipMesh.userData.wrap as THREE.Object3D).rotation.set(a, sy, sp); this.jets!.group.rotation.set(a, sy, sp); for (const m of this.wraithMats) { const wantEnv = mk && TUNING.mkEnvNew >= 1 ? (this.studioEnv ??= this.makeStudioEnv()) : this.scene.environment; if (m.envMap !== wantEnv) { m.envMap = wantEnv; m.needsUpdate = true; } /* three r187: envMapIntensity gäller bara med eget envMap */ m.metalness = mk ? TUNING.mkMetal : TUNING.wraithMetal; m.roughness = mk ? TUNING.mkRough : TUNING.wraithRough; m.envMapIntensity = mk ? TUNING.mkEnv : TUNING.wraithEnv; const ns = mk ? TUNING.mkNormal : TUNING.wraithNormal; m.normalScale.set(ns, ns); m.emissiveIntensity = mk ? TUNING.mkEmis : TUNING.wraithEmis; m.color.set(mk ? WRAITH_TUNE.mkTint : WRAITH_TUNE.tint); } } // absolut vinkel ur modellens ursprungliga orientering, motorlågorna följer med; påverkar inget annat
-        if (this.markii) this.coreU.value = (Math.max(0.45, Math.min(3, 1 + (this.jets!.energy - 0.85) * 1.6)) - 1) * TUNING.mkEmis; // C7: kärnornas puls följer energin
+        if (this.markii) { // C7.1: kanaler och kärnor följer energin (relativ 0,4–1,5); kärnornas Overdrive-nivå (1,64) är oförändrad mot C7 så att V-effekten bevaras
+          const e = this.jets!.energy, ch = lut(e, CH_LUT); // vertikal manöver höjer kärnorna något
+          this.chanU.value = ch; this.coreG.value = lut(e, CORE_GLOW); this.coreU.value = lut(e, CORE_TOT) + 0.5 * Math.min(1, Math.abs(ship.velY) / 11.5) - ch; // C7.3: kärnornas totala multiplikator direkt (stilla 0,7, flygning 2,4, acceleration 3,2, Overdrive 4,2): tydlig skillnad mellan stilla och flygning
+          const wOd = Math.max(0, Math.min(1, (e - 1.1) / 0.4)); this.noseU.value = (1.25 + wOd * (ch - 1.25)) - ch; this.noseG.value = this.coreG.value; /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
+        }
         this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship), game.burstT > 0, (this.pivOn() ? Math.sin(Math.PI * this.shipTurn) * TUNING.alrEnergy : 0), this.pivOn()); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);
     }
@@ -2049,7 +2062,7 @@ export class Renderer {
     n = this.writeBurstFlare(n, m, col, e, game);
     n = this.writePhaseFx(n, m, col, e, game);
     this.updateBeam(game);
-    if (game.ship.arrive <= 0) n = this.writeBlinker(n, m, col, e, game);
+    if (game.ship.arrive <= 0 && !this.markii) n = this.writeBlinker(n, m, col, e, game); // Mark II har ingen röd blinkande lampa (bara dekoration)
     else n = this.writeArrivalStreaks(n, m, col, e, game);
     n = this.writeTracers(n, m, col, e, game);
     n = this.writeMissiles(n, m, col, e, game);
