@@ -83,6 +83,8 @@ const EYE_DAMAGE = 3; // ögat tar mer skada än kroppen (1)
 const BULLET_R = 0.4;
 const DODGE_SPEED = 8; // högsta fart (enheter/s) upp eller ner under en väjning
 const DODGE_TIME = 0.8; // en väjning tar så här lång tid: fart upp, lugn ner, glid ut (en mjuk båge, inte ett ryck)
+export const HIT_FLASH = 0.1; // s: träffreaktionen på skrovet (bara utseende)
+export const HIT_FLASH_GAP = 0.15; // s: minsta uppehåll innan nästa, så kontinuerlig eld inte blir stroboskop
 const ARMOR_HP = 2; // Enforcer och Hunter (bana 1) tål två normala träffar; Interceptor och Gemini en
 const DODGE_SEE = 0.6; // sekunder före träff som fienden ser skottet
 const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
@@ -254,7 +256,7 @@ export class Enemy {
   /** Krigsskeppet: flugen sträcka, höjden det kommer in på och höjden det svänger till. */
   travel = 0; fromY = 0; toY = 0;
   /** Halvmånen (bana 3): träffar kvar och blänk efter en träff (s). */
-  hp = 0; hitFlash = 0;
+  hp = 0; hitFlash = 0; flashGap = 0;
   /** Bana 1:s Enforcer: egen hjärna (skapas första gången den behövs, aldrig per bildruta). */
   eb: EnfBrain | null = null;
   /** Bana 1:s Interceptor: egen hjärna (interceptorai.ts). */
@@ -956,6 +958,8 @@ export class Game {
 
   /** Första fyllningen i en spelomgång (bana 1–2) kräver FIRST_FILL_GOAL och ger alltid WEAPON UP; sedan FILL_GOAL. Sätts först av den första fyllningen, och en död återaktiverar den inte. */
   firstFillDone = false;
+  /** Stridseffekter på bana 1 (träffreaktion och egna explosioner). Bara utseende; dev-länken &fxgammal stänger av dem för före/efter-jämförelse. */
+  visualFx = true;
   fillGoal(): number { return (this.level === 1 || this.level === 2) && !this.firstFillDone ? FIRST_FILL_GOAL : FILL_GOAL; }
   /** Antal Perfect-bonusar (HUD visar +25 POWER när den ökar). */
   perfectCount = 0;
@@ -1411,6 +1415,7 @@ export class Game {
     this.gemAtt = this.gemAttNext; this.gemAttNext = 0; this.intAtt = this.intAttNext; this.intAttNext = 0; this.enfAtt = this.enfAttNext; this.enfAlive = this.enfAliveNext; this.enfAttNext = 0; this.enfAliveNext = 0; // Enforcers attackplatser (en bildruta i släp)
     for (const e of this.enemies) {
       if (!e.alive) continue;
+      if (e.flashGap > 0 && (e.kind === 'skold' || e.kind === 'spets' || e.kind === 'tvilling' || e.kind === 'fat')) { e.flashGap -= dt; e.hitFlash = Math.max(0, e.hitFlash - dt); } // nedräkning av träffreaktionen och uppehållet
       if (e.kind === 'jagare') { this.updateHunter(e, dt, hooks); continue; }
       if (e.kind === 'halvmane') { this.updateMoon(e, dt); continue; }
       if (e.kind === 'tefat') { this.updateTefat(e, dt); continue; }
@@ -1661,7 +1666,7 @@ export class Game {
     const e = this.enemies.find((x) => !x.alive);
     if (!e) return;
     this.shooterPause = 5 + Math.random() * 4;
-    e.kind = 'skold'; e.hitFlash = 0; e.dodgeTime = 0;
+    e.kind = 'skold'; e.hitFlash = 0; e.flashGap = 0; e.dodgeTime = 0;
     this.placeEnemy(e, this.ship.theta + (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 0.5)); // en bit bort, ur bild
     e.role = Math.random() < 0.5 ? 0 : 1; // ovanför eller under dig, aldrig bakom
   }
@@ -1763,7 +1768,7 @@ export class Game {
     const put = (e: Enemy, side: 1 | -1, extra: number): void => {
       this.placeEnemy(e, ship.theta + (side * (L4_ENTER + extra)) / RADIUS);
       e.y = Math.min(Y_MAX - 0.5, Math.max(Y_MIN + 0.5, ship.y + (Math.random() - 0.5) * 8));
-      e.hitFlash = 0; e.dodgeTime = 0; e.guard = null;
+      e.hitFlash = 0; e.flashGap = 0; e.dodgeTime = 0; e.guard = null;
       e.fireTimer = 2.5 + Math.random() * 1.5; // ingen skjuter första stunden efter att de kommit in
     };
     const firstSide: 1 | -1 = ship.facing; // alla kommer in framifrån, åt det håll du flyger
@@ -2622,6 +2627,7 @@ export class Game {
         if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
           if (b.pierce) b.hits.push(e); else b.alive = false; // pierce: skottet lever vidare genom fienden
           hooks.hit?.(b.theta, b.y, e.kind);
+          if (this.level === 1 && this.visualFx && e.flashGap <= 0 && (e.kind === 'skold' || e.kind === 'spets' || e.kind === 'tvilling' || e.kind === 'fat')) { e.hitFlash = HIT_FLASH; e.flashGap = HIT_FLASH + HIT_FLASH_GAP; } // bara utseende: kort skrovreaktion, högst en per HIT_FLASH + HIT_FLASH_GAP s
           if (this.level === 1 && (e.kind === 'skold' || e.kind === 'fat') && !this.homingMissiles) { // Alien Enforcer och Hunter: pansar, två normala träffar (Raptors delade skada räknas i skadepoäng; bomber, chockvåg, stråle och robotar dödar som förut)
             if (e.hp <= 0) e.hp = ARMOR_HP;
             if ((e.hp -= (b.pierce ? TUNING.pierceDamage : 1) * b.dmg) > 1e-6) { hooks.armorHit?.(e.theta, e.y); if (b.pierce) continue; break; }

@@ -6,6 +6,22 @@ import type { VoxelModel } from './voxels';
 import { GUN_SEPARATION, onTrack, type GunTip } from './guns';
 
 export const MAX_PARTICLES = 6000;
+
+/** Explosionsprofil per fiendetyp (bana 1). Skillnaden ligger i färg, fart, spridning, storlek och riktning, inte i antalet partiklar. Fasta konstanter, inget skapas under spel. */
+export interface ExplosionFx {
+  hot: readonly number[]; body: readonly number[]; spark: readonly number[]; // färger (över 1 så att bloom tar dem)
+  alt?: readonly number[]; altEvery?: number; // en andra fragmentfärg (metall, teal) på vart n:te fragment
+  speed: number; size: number; life: number; // fart-, storleks- och livstidsmultiplikator
+  sparks: number; sparkSpeed: number; // gnistor (högst som den gamla röda explosionen: 40)
+  along: number; across: number; // riktad spridning: fragmentfart längs respektive tvärs mot färdriktningen (1 = jämn sfär)
+  inherit: number; // hur mycket av fiendens fart fragmenten ärver (gamla värdet 0,5)
+}
+export const EXPLOSION_FX: Record<string, ExplosionFx> = {
+  skold: { hot: [3.4, 1.3, 0.4], body: [2.3, 0.14, 0.04], spark: [3.4, 0.5, 0.25], alt: [0.75, 0.78, 0.9], altEvery: 4, speed: 0.8, size: 1.35, life: 1.15, sparks: 40, sparkSpeed: 0.8, along: 1, across: 1, inherit: 0.4 }, // Enforcer: tung, röda energignistor och metallfragment
+  spets: { hot: [1.6, 3.4, 1.0], body: [0.3, 2.1, 0.5], spark: [0.7, 3.4, 0.9], speed: 1.5, size: 0.7, life: 0.8, sparks: 30, sparkSpeed: 1.4, along: 1.7, across: 0.55, inherit: 1.1 }, // Interceptor: snabb och koncentrerad, riktade grönaktiga fragment
+  tvilling: { hot: [1.9, 3.0, 3.8], body: [0.35, 1.2, 2.7], spark: [1.2, 2.4, 3.8], speed: 0.65, size: 0.9, life: 0.95, sparks: 32, sparkSpeed: 0.7, along: 1, across: 1, inherit: 0.3 }, // Gemini: kompakt isblå energiexplosion
+  fat: { hot: [3.6, 2.0, 0.4], body: [2.5, 0.95, 0.08], spark: [3.6, 1.6, 0.3], alt: [0.1, 1.7, 1.4], altEvery: 4, speed: 1.3, size: 1.0, life: 1.0, sparks: 40, sparkSpeed: 1.5, along: 1, across: 1, inherit: 0.5 }, // Hunter: intensiv energipuls, bärnstenspuls och tealkanaler, aggressiv spridning
+};
 const DRAG = 1.2;
 
 export class Particles {
@@ -43,14 +59,15 @@ export class Particles {
    * Spränger ett objekt: fragmenten startar där modellens egna kuber satt och flyger utåt,
    * med en kort ljusblixt i mitten. `amount` multiplicerar antalet (skeppet exploderar större).
    */
-  spawnExplosion(model: VoxelModel, theta: number, y: number, facing: number, velTheta: number, quality: number, amount = 1, red: boolean | 'green' = false): void {
+  spawnExplosion(model: VoxelModel, theta: number, y: number, facing: number, velTheta: number, quality: number, amount = 1, red: boolean | 'green' = false, fx?: ExplosionFx): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
     toWorld(theta, y, this.centre);
     const c = this.centre;
     // Ingen stor blixt-kub: ljuset kommer från explosionslampan och bloom, annars ser det ut som en vit kloss.
 
     const n = Math.round(TUNING.explosionCubes * quality * amount);
-    const inherit = velTheta * RADIUS * 0.5;
+    const inherit = velTheta * RADIUS * (fx ? fx.inherit : 0.5);
+    const dl = Math.hypot(Math.cos(theta), Math.sin(theta)) || 1, dirX = Math.cos(theta) / dl * Math.sign(velTheta || 1), dirZ = -Math.sin(theta) / dl * Math.sign(velTheta || 1); // färdriktningen i planet (för riktade fragment)
     const tx = Math.cos(theta) * inherit;
     const tz = -Math.sin(theta) * inherit;
     for (let k = 0; k < n; k++) {
@@ -61,11 +78,17 @@ export class Particles {
       let oy = this.tmp[1] - c[1] + (Math.random() - 0.5) * 0.8;
       let oz = this.tmp[2] - c[2] + (Math.random() - 0.5) * 0.8;
       const len = Math.hypot(ox, oy, oz) || 1;
-      const speed = TUNING.explosionSpeed * (0.3 + Math.random() * 0.9);
+      const speed = TUNING.explosionSpeed * (0.3 + Math.random() * 0.9) * (fx ? fx.speed : 1);
       ox = (ox / len) * speed; oy = (oy / len) * speed; oz = (oz / len) * speed;
+      if (fx && fx.along !== 1) { const d = ox * dirX + oz * dirZ; const k = fx.along - fx.across; ox = ox * fx.across + dirX * d * k / 1; oz = oz * fx.across + dirZ * d * k / 1; oy *= fx.across; } // riktad spridning: förstärk längs färdriktningen, dämpa tvärs
       // Var tredje fragment är glödande orangevitt, resten behåller objektets färg.
       const hot = k % 3 === 0;
       const h = 0.6 + Math.random() * 0.8;
+      if (fx) { // egen profil: färger, storlek och livstid per fiendetyp
+        const alt = fx.alt && k % (fx.altEvery ?? 4) === 1, c = alt ? fx.alt! : hot ? fx.hot : fx.body;
+        this.emit(this.tmp[0], this.tmp[1], this.tmp[2], ox + tx, oy, oz + tz, c[0] * h, c[1] * h, c[2] * h, TUNING.explosionLife * fx.life * (0.5 + Math.random() * 0.5), (0.4 + Math.random() * 0.7) * fx.size);
+        continue;
+      }
       if (red === 'green') {
         this.emit(this.tmp[0], this.tmp[1], this.tmp[2], ox + tx, oy, oz + tz,
           hot ? 1.5 * h : 0.12 * h, hot ? 3.4 * h : 2.0 * h, hot ? 0.7 * h : 0.12 * h,
@@ -81,7 +104,8 @@ export class Particles {
         TUNING.explosionLife * (0.5 + Math.random() * 0.5), 0.4 + Math.random() * 0.7,
       );
     }
-    if (red) this.emitSparks(theta, y, Math.round((red === 'green' ? 70 : 40) * quality * Math.sqrt(amount)), red === 'green');
+    if (fx) this.emitSparks(theta, y, Math.round(fx.sparks * quality * Math.sqrt(amount)), false, fx.sparkSpeed, fx.spark);
+    else if (red) this.emitSparks(theta, y, Math.round((red === 'green' ? 70 : 40) * quality * Math.sqrt(amount)), red === 'green');
   }
 
   /** Snabba, små, ljusa gnistor som sprutar åt alla håll. Används för röda och gröna explosioner. */
@@ -100,14 +124,14 @@ export class Particles {
     this.emitSparks(theta, y, Math.max(3, Math.round(5 * quality)), false, 0.7);
   }
 
-  private emitSparks(theta: number, y: number, count: number, green = false, speedMul = 1): void {
+  private emitSparks(theta: number, y: number, count: number, green = false, speedMul = 1, col?: readonly number[]): void {
     toWorld(theta, y, this.centre);
     const c = this.centre;
     for (let k = 0; k < count; k++) {
       const dir = [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5];
       const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
       const sp = TUNING.explosionSpeed * speedMul * (1.2 + Math.random() * 1.6) / len;
-      this.emit(c[0], c[1], c[2], dir[0] * sp, dir[1] * sp, dir[2] * sp, green ? 0.9 : 3.2, green ? 3.4 : 1.1 + Math.random() * 0.8, green ? 0.4 + Math.random() * 0.6 : 0.25, 0.25 + Math.random() * 0.35, 0.18 + Math.random() * 0.16);
+      this.emit(c[0], c[1], c[2], dir[0] * sp, dir[1] * sp, dir[2] * sp, col ? col[0] : green ? 0.9 : 3.2, col ? col[1] * (0.7 + Math.random() * 0.6) : green ? 3.4 : 1.1 + Math.random() * 0.8, col ? col[2] : green ? 0.4 + Math.random() * 0.6 : 0.25, 0.25 + Math.random() * 0.35, 0.18 + Math.random() * 0.16);
     }
   }
 

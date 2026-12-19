@@ -4,6 +4,8 @@
  * Inget här har några top-level-effekter; allt sker först när installDevTools anropas.
  */
 import { TUNING } from './tuning';
+import { HIT_FLASH, HIT_FLASH_GAP } from './entities';
+import { RADIUS } from './world';
 import type { Game } from './entities';
 import type { EnemyKind } from './enemies';
 import { makeEnemyDebug } from './enemydebug';
@@ -43,8 +45,17 @@ export function installDevTools(game: Game, level: number, search: string, proje
   else if (kind && level === 1) game.setIsolated(kind);
   // Raptor WEAPON UP-test (bara dev): ?raptorwu=9 sätter takten (0/saknas = nuvarande 6/s), &wu håller WEAPON UP på, &pierceon håller Pierce på
   const rw = q.get('raptorwu'); if (rw !== null && /^[0-9]{1,2}$/.test(rw)) TUNING.raptorWuRate = Number(rw);
+  if (q.has('fxgammal')) game.visualFx = false; // &fxgammal: de gamla stridseffekterna (före/efter)
   const keepWu = q.has('wu'), keepPierce = q.has('pierceon');
   const keep = keepWu || keepPierce ? (g: Game) => { if (keepWu) g.weaponT = TUNING.weaponUpTime; if (keepPierce && g.pierce) g.burstT = TUNING.pierceTime; } : null;
+  if (q.has('fxtest') && level === 1) { // ?fxtest: en av varje typ står stilla framför skeppet inom skotträckvidd (9–24 enheter) (träffreaktion, explosioner, intensiv eld); i konsolen: __fxFlash() blinkar alla fyra
+    game.setMix(['skold', 'spets', 'tvilling', 'fat']);
+    (window as unknown as { __fxFlash: () => void }).__fxFlash = () => { for (const e of game.enemies) if (e.alive) { e.hitFlash = HIT_FLASH; e.flashGap = HIT_FLASH + HIT_FLASH_GAP; } };
+    return (g: Game) => {
+      let i = 0; const hold = (window as unknown as { __fxHold?: boolean }).__fxHold === true; // __fxHold = true håller träffreaktionen på (för skärmbild)
+      for (const e of g.enemies) { if (!e.alive) continue; if (hold) e.hitFlash = HIT_FLASH; e.waiting = false; e.velTheta = 0; e.velY = 0; e.theta = g.ship.theta + g.ship.facing * (9 + (i % 4) * 5) / RADIUS; e.y = g.ship.y + (i % 2 ? 0.9 : -0.9); i++; }
+    };
+  }
   const dbg0 = q.has('enemydebug') ? makeEnemyDebug(project) : null;
   const dbg = keep ? (g: Game) => { dbg0?.(g); keep(g); } : dbg0;
   if (q.has('belonings')) { // ?belonings: snabb kontroll av belöningspresentationen. POWER startar på 250 och en kristall läggs vid skeppet varje 1,5 s (bara dev)

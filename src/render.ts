@@ -52,7 +52,7 @@ import { makeCitySky } from './citysky';
 import type { ShipDef } from './ships';
 import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP } from './enemies';
 import { ENF_CHARGE } from './enforcerai';
-import { CRYO_TIME, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
+import { CRYO_TIME, HIT_FLASH, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
 import { JetFlames } from './jetflame';
 import { VaporTrails } from './vapor';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP } from './enemies';
@@ -1192,6 +1192,7 @@ export class Renderer {
       }
       const mesh = new THREE.InstancedMesh(geometry, m, MAX_ENEMIES);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_ENEMIES * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage); // träffreaktion: vit (1) = oförändrat skrov, se hullFlash
       mesh.frustumCulled = false;
       mesh.count = 0;
       hideLines(mesh);
@@ -1467,6 +1468,12 @@ export class Renderer {
    * En triangel: nosen pekar dit den flyger (vänder mjukt när riktningen byts), nosen lutar upp eller ner med
    * höjdfarten och den rullar i svängarna. Inget snurrande.
    */
+  /** Träffreaktion på skrovet: skrovets färg multipliceras med högst 2,0 under HIT_FLASH s (färg, textur och material oförändrade). Återanvänder instansfärgen, inget nytt pass eller material. */
+  private hullFlash(mesh: THREE.InstancedMesh, i: number, flash: number): void {
+    const k = 1 + 1.0 * Math.min(1, flash / HIT_FLASH), c = mesh.instanceColor!.array as Float32Array;
+    c[i * 3] = k; c[i * 3 + 1] = k; c[i * 3 + 2] = k;
+  }
+
   private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false, heavy = false, agile = false): void {
     const m = mesh.instanceMatrix.array as Float32Array;
     const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // samma diameter som UFO:t
@@ -1798,15 +1805,15 @@ export class Renderer {
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
       if (en.kind === 'tefat') { if (this.tefat) this.writeTefat(tf++, en); continue; }
-      if (this.icp && game.level === 1 && en.kind === 'spets') { this.writeTriangle(ni++, en, e, dt, this.icp, true, false, true);
+      if (this.icp && game.level === 1 && en.kind === 'spets') { this.writeTriangle(ni++, en, e, dt, this.icp, true, false, true); this.hullFlash(this.icp, ni - 1, en.hitFlash);
         { const ib = en.ib; if (ib && (ib.bState === 1 || ib.flashT > 0) && this.intFxN < this.intFx.length) { const fx = this.intFx[this.intFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.dir; fx.warn = ib.bState === 1 ? Math.max(0, Math.min(1, 1 - ib.bT / 0.5)) : -1; fx.flash = ib.flashT > 0 ? ib.flashT / 0.1 : 0; } }
         continue; } // bana 1: Interceptor; laddas den inte ritas triangeln (aldrig osynlig men träffbar)
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
-      if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); nh++;
+      if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); this.hullFlash(this.hunt, nh, en.hitFlash); nh++;
         { const hb = en.hb; if (hb && (hb.lState === 1 || hb.flashT > 0) && this.hunFxN < this.hunFx.length) { const fx = this.hunFx[this.hunFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = hb.lState === 1 ? Math.max(0, Math.min(1, 1 - hb.lT / hb.lWarn)) : -1; fx.flash = hb.flashT > 0 ? hb.flashT / 0.1 : 0; fx.side = hb.lSide; } } // Predator Lance: uppladdning och mynningsflamma vid klornas spetsar (ritas som puffar i writeShots)
         continue; } // bana 1: Hunter; annars det gamla fatet
-      if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); ng++; { const gb = en.gb; if (gb && gb.cState === 1 && this.gemFxN < this.gemFx.length) { const fx = this.gemFx[this.gemFxN++]; fx.theta = en.theta; fx.y = en.y; fx.prog = Math.max(0, Math.min(1, 1 - gb.cT / gb.cWarn)); } } continue; } // bana 1: Gemini; annars det lila tefatet
-      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); ne++;
+      if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); this.hullFlash(this.gem, ng, en.hitFlash); ng++; { const gb = en.gb; if (gb && gb.cState === 1 && this.gemFxN < this.gemFx.length) { const fx = this.gemFx[this.gemFxN++]; fx.theta = en.theta; fx.y = en.y; fx.prog = Math.max(0, Math.min(1, 1 - gb.cT / gb.cWarn)); } } continue; } // bana 1: Gemini; annars det lila tefatet
+      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); this.hullFlash(this.enf, ne, en.hitFlash); ne++;
         const eb = en.eb; if (eb && (eb.state === ENF_CHARGE || eb.flashT > 0) && this.enfFxN < this.enfFx.length) { const fx = this.enfFx[this.enfFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = eb.state === ENF_CHARGE ? Math.max(0, Math.min(1, 1 - eb.chargeT / 0.8)) : -1; fx.flash = eb.flashT > 0 ? eb.flashT / 0.16 : 0; fx.side = eb.state === ENF_CHARGE ? 0 : eb.flashSide; } // laddning och mynningsblixt vid de två vapenpiporna (ritas som puffar i writeShots)
         continue; }
       const saucer = this.ufos?.get(en.kind);
@@ -1816,10 +1823,10 @@ export class Renderer {
     }
     for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
-    if (this.icp) { this.icp.count = ni; this.icp.instanceMatrix.needsUpdate = true; }
-    if (this.hunt) { this.hunt.count = nh; this.hunt.instanceMatrix.needsUpdate = true; }
-    if (this.gem) { this.gem.count = ng; this.gem.instanceMatrix.needsUpdate = true; }
-    if (this.enf) { this.enf.count = ne; this.enf.instanceMatrix.needsUpdate = true; }
+    if (this.icp) { this.icp.count = ni; this.icp.instanceMatrix.needsUpdate = true; this.icp.instanceColor!.needsUpdate = true; }
+    if (this.hunt) { this.hunt.count = nh; this.hunt.instanceMatrix.needsUpdate = true; this.hunt.instanceColor!.needsUpdate = true; }
+    if (this.gem) { this.gem.count = ng; this.gem.instanceMatrix.needsUpdate = true; this.gem.instanceColor!.needsUpdate = true; }
+    if (this.enf) { this.enf.count = ne; this.enf.instanceMatrix.needsUpdate = true; this.enf.instanceColor!.needsUpdate = true; }
     if (this.drones) { this.drones.count = dr; this.drones.instanceMatrix.needsUpdate = true; this.droneGlow!.needsUpdate = true; }
     if (this.f4) { this.f4.count = f4; this.f4.instanceMatrix.needsUpdate = true; this.f4Glow!.needsUpdate = true; }
     if (this.warships) { this.warships.count = w; this.warships.instanceMatrix.needsUpdate = true; }

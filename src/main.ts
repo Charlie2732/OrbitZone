@@ -2,7 +2,7 @@
 import { Game, ARRIVE_TIME, STAGE2, applyProductionConfig, type Hooks } from './entities';
 import { Renderer, IS_MOBILE } from './render';
 import { installDevTools } from './devtools';
-import { Particles } from './particles';
+import { Particles, EXPLOSION_FX } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
@@ -123,6 +123,8 @@ window.addEventListener('pointerup', () => { if (!introVisible()) tryLandscape()
 addFullscreenButton();
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
 
+/** [ljusstyrka, ljusfärg, blixtstorlek] per fiendetyp på bana 1 (befintlig explosionslampa och addBlast; ingen ny ljuskälla). */
+const EXPLOSION_LIGHT: Record<string, [number, number, number]> = { skold: [10, 0xff5a30, 5.5], spets: [7, 0x60ff70, 3.4], tvilling: [7, 0x70c8ff, 4.0], fat: [9, 0xffa030, 5.0] };
 const hooks: Hooks = {
   shot() {
     if (game.raptor && game.weaponT > 0 && TUNING.raptorWuRate > 0) playShotUp(); else playShot();
@@ -162,10 +164,11 @@ const hooks: Hooks = {
     rumble(0.35 * w, 0.5 * w, 130, TUNING.rumble);
     const green = e.kind === 'jagare';
     // krigsskeppet är tungt: större eldexplosion
-    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, (e.kind === 'krigsskepp' ? 1.6 : 1) * boost, green ? 'green' : e.kind !== 'krigsskepp');
+    const efx = game.level === 1 && game.visualFx ? EXPLOSION_FX[e.kind] : undefined; // bana 1: egen explosionsprofil för Enforcer, Interceptor, Gemini och Hunter
+    particles.spawnExplosion(getEnemyModel(e.kind), e.theta, e.y, e.facing, e.velTheta, quality.level, (e.kind === 'krigsskepp' ? 1.6 : 1) * boost, green ? 'green' : e.kind !== 'krigsskepp', efx);
     if (!byBomb) renderer.addTrauma(0.35 * w * boost); // bomben skakar en gång, inte en gång per fiende
-    renderer.addExplosionLight(e.theta, e.y, 8, green ? 0x50ff40 : undefined);
-    if (!byBomb) renderer.addBlast(e.theta, e.y, (e.kind === 'krigsskepp' ? 7 : 4.5) * boost, game.level, green); // träffblixt i två lager (bomben har sin egen stora effekt)
+    renderer.addExplosionLight(e.theta, e.y, efx ? EXPLOSION_LIGHT[e.kind][0] : 8, efx ? EXPLOSION_LIGHT[e.kind][1] : green ? 0x50ff40 : undefined);
+    if (!byBomb) renderer.addBlast(e.theta, e.y, (efx ? EXPLOSION_LIGHT[e.kind][2] : e.kind === 'krigsskepp' ? 7 : 4.5) * boost, game.level, green); // träffblixt i två lager (bomben har sin egen stora effekt)
     playExplosion();
   },
   scored(points, combo, theta, y, kind) { pops.add(points, combo, theta, y, kind); },
@@ -227,6 +230,12 @@ const hooks: Hooks = {
     }
   },
 };
+
+// Dev: upprepa en explosionsprofil utan att döda något (?fxtest). __fxBoom('skold'|'spets'|'tvilling'|'fat', gammal?), __fxBoomAll(gammal?): gammal = true ger de gamla effekterna (utan profil).
+if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') {
+  const boom = (kind: string, old = false): void => { const e = game.enemies.find((x) => x.alive && x.kind === kind); if (!e) return; const was = game.visualFx; game.visualFx = !old; hooks.enemyKilled?.(e, false); game.visualFx = was; };
+  Object.assign(window, { __fxBoom: boom, __fxBoomAll: (old = false) => { for (const k of ['skold', 'spets', 'tvilling', 'fat']) boom(k, old); } });
+}
 
 let last = performance.now();
 let stormOn = false;

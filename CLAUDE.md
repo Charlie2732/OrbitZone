@@ -562,3 +562,34 @@ Koden: `src/tuning.ts` (`raptorWuRate`, standard **0 = av**), `src/entities.ts` 
 - **A/B kvar (bara dev):** `&raptorwu=0` ger gamla 6/s, `&raptorwu=9` den nya. Länkar: `http://localhost:5199/?skepp=3&ododlig&wu&pierceon` (nu 9/s) och med `&raptorwu=0` (gamla). Inställningen finns även som reglage i dev-panelen (grupp Roulett). Parametrarna `raptorwu`, `wu` och `pierceon` ingår inte i produktionsbygget (kontrollerat); reglaget och själva värdet finns i bygget.
 - **Skeppsvalets information:** nämner inte WEAPON UP och är därför oförändrad.
 - **Mätresultat** (se avsnittet ovan): kills +9–10 % och skott +39 % över fasta frön 1–4 med en enkel bot; kortast möjliga bosstid 25 s → 16,7 s (utan Pierce) och 12,5 s → 8,3 s (med Pierce). **Kvarstående osäkerheter:** ingen mänsklig balans, ingen FPS-mätning (Intel HD 520), ljud och färg ej provlyssnade/-sedda av mig, skottljudet saknar eget tak, och bosskampens faktiska längd är inte mätt. Slutbalansen avgörs efter din provspelning.
+
+# Combat Feedback & Visual Polish, fas B (bana 1; under manuell granskning)
+
+Koden: `src/entities.ts` (`HIT_FLASH` 0,1 s, `HIT_FLASH_GAP` 0,15 s, `Enemy.flashGap`, `Game.visualFx`), `src/render.ts` (`hullFlash`, instansfärg på de fyra alien-meshen), `src/particles.ts` (`EXPLOSION_FX`, `ExplosionFx`, `spawnExplosion(..., fx)`), `src/main.ts` (`EXPLOSION_LIGHT`, val av profil), `src/devtools.ts` (`?fxtest`, `&fxgammal`). Test: `tests/unit/combatfx.test.ts`. Gäller bara bana 1 och bara Enforcer (`skold`), Interceptor (`spets`), Gemini (`tvilling`) och Hunter (`fat`). Spelmekanik, träffytor, skada, AI, vapen, bossar och belöningar är orörda.
+
+## Träffreaktion
+- Återanvänder instansfärgen (`instanceColor`, vit = oförändrat) på de fyra befintliga meshen: skrovets färg multipliceras med högst 2,0 under 0,1 s och avtar linjärt. Samma material, textur och shader, inget nytt pass, ingen ny ljuskälla, inga allokeringar per bildruta. Samma attributtyp som den gamla `hitFlash`-tekniken (halvmåne och drönare använder `aGlow`; den kunde inte återanvändas direkt eftersom de fyra aliens har egna shaders utan sådant attribut).
+- **Begränsning:** högst en reaktion per 0,25 s per fiende (0,1 s reaktion + 0,15 s uppehåll), så kontinuerlig eld ger ca 4 Hz och aldrig stroboskop. Attackförvarningar är egna effekter (partiklar och ringar) och påverkas inte.
+- `hitFlash` sätts i träffkoden (`collide`), bara som utseende; ingenting i spelreglerna läser det.
+
+## Explosionsprofiler (befintlig partikelpool, `spawnExplosion`, `addBlast` och explosionslampan)
+Samma antal fragment (`explosionCubes` × kvalitet × combo) och samma tak (6000); gnistorna är ≤ 40 (gamla röda: 40). Skillnaden är färg, fart, storlek, livstid, riktning och ljus:
+- **Enforcer:** tung (fart ×0,8, storlek ×1,35, livstid ×1,15), röda energignistor och var fjärde fragment i metallgrått; röd-orange ljus, störst blixt (5,5).
+- **Interceptor:** snabb och koncentrerad (fart ×1,5, storlek ×0,7, livstid ×0,8), riktade fragment (längs färdriktningen ×1,7, tvärs ×0,55), grönt ljus; minst blixt (3,4).
+- **Gemini:** kompakt isblå energiexplosion (fart ×0,65, storlek ×0,9), blått ljus.
+- **Hunter:** intensiv bärnstenspuls (fart ×1,3, gnistfart ×1,5) med tealfärgade fragment, bärnstensfärgat ljus.
+- Färgerna är valda efter de verkliga modellernas energifärger (Enforcer röd, Interceptor grön, Gemini isblå, Hunter bärnsten/teal) enligt `loadAlien`; **inte uppmätta ur texturerna**.
+
+## Dev-verktyg (bara dev, finns inte i produktionsbygget: kontrollerat)
+- `http://localhost:5199/?fxtest&ododlig`: en av varje typ står stilla framför skeppet; håll högerpil för att skjuta. Konsolen: `__fxFlash()` blinkar alla en gång, `__fxHold = true` håller träffreaktionen på för skärmbild.
+- `&fxgammal` stänger av reaktionen och profilerna (före/efter). Kombinera med `?fiendetyp=enforcer&fiender=5&ododlig`.
+
+## Verifierat och ej verifierat
+- `tsc` ren, 79 filer och 812 tester godkända, produktionsbygget går igenom utan `fxtest`, `fxgammal` och `__fx`.
+- **Visuellt (skärmbilder, headless):** träffreaktionen syns tydligt på Enforcer och Interceptor och skrovets färger och detaljer bevaras (inga helvita skrov), jämfört med vilobild. En första version med faktor 1,5 var för svag och höjdes till 2,0. **Explosionerna har jag inte fått på en skärmbild** (stillbild vid slumpmässigt ögonblick; fiender i `?fxtest` stod för långt bort för att träffas under körningen), så de fyra profilerna är **inte visuellt granskade**. Inga jämförbara före/efter-bilder av explosioner finns.
+- **Sköldträffen är inte implementerad** (tidsbudgeten överskreds; lämnas till nästa steg).
+- **FPS ej mätt** (ingen representativ mätning möjlig headless; Intel HD 520 ej testad). Förändringen: fyra instansfärgsbuffertar (MAX_ENEMIES × 3 floats vardera) skrivs/laddas upp per bildruta, samma partikelantal.
+- Osäkerhet: kontinuerlig eld mot flera fiender ger 4 Hz per fiende; om det upplevs som blinkande kan `HIT_FLASH_GAP` höjas.
+
+## Korrigering av `?fxtest` (dev)
+- Fienderna står nu 9–24 enheter framför skeppet (inom skotträckvidden 45 × 0,8 = 36). Konsolen: `__fxBoom('skold'|'spets'|'tvilling'|'fat', gammal?)` och `__fxBoomAll(gammal?)` upprepar en explosionsprofil utan att döda något (`true` = de gamla effekterna). Skärmbild med alla fyra samtidigt visar tydligt olika färger (röd/orange, grön, isblå, bärnsten); jämförelsebilden mot de gamla effekterna är inte granskad av mig. Verktygen ligger bakom `import.meta.env.DEV`/`VITE_DEVTOOLS` och finns inte i produktionsbygget (kontrollerat). Inga visuella effekter, balansvärden eller modeller ändrade.
