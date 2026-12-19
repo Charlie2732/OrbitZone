@@ -113,8 +113,10 @@ const BODY_CAPACITY = 40000;
 const TURN_TIME = 0.55; // så länge tar den branta svängen
 const E_PTS = [0.4, 0.75, 1.0, 1.1, 1.5];   // relativ energi: stilla, flygning, acceleration, riktningsbyte, Overdrive
 const CH_LUT = [1.05, 1.25, 1.4, 1.45, 1.64]; // alla energikanaler (multiplikator på skrovets emissive)
-const CORE_GLOW = [0.3, 1.0, 1.25, 1.3, 1.6]; // självlysande turkos i kärnmasken (blandas över belyst färg i shadern, oberoende av bloom)
-const CORE_TOT = [0.7, 2.4, 3.2, 3.4, 4.2]; // kärnornas totala emissive-multiplikator mot energin (C7.3)
+const ENERGY_BOOST = 1.3; // D3.1: kärnor, nos och vingmarkeringar ca 30 % starkare
+const CORE_GLOW = [0.3, 1.0, 1.25, 1.3, 1.6].map((v) => v * ENERGY_BOOST); // självlysande turkos i kärnmasken (blandas över belyst färg i shadern, oberoende av bloom)
+const NOSE_TOT = [0.49, 1.625, 1.8, 1.9, 2.13]; // D3.2: nos och vingmarkeringar följer samma energisignal som kärnorna: stilla ca 30 % av flygnivån (1,625 = nuvarande flygnivå), Overdrive oförändrad (2,13)
+const CORE_TOT = [0.7, 2.4, 3.2, 3.4, 4.2].map((v) => v * ENERGY_BOOST); // kärnornas totala emissive-multiplikator mot energin (C7.3)
 function lut(e: number, y: number[]): number {
   if (e <= E_PTS[0]) return y[0];
   for (let i = 1; i < E_PTS.length; i++) if (e <= E_PTS[i]) { const t = (e - E_PTS[i - 1]) / (E_PTS[i] - E_PTS[i - 1]); return y[i - 1] + (y[i] - y[i - 1]) * t; }
@@ -1891,7 +1893,7 @@ export class Renderer {
         if (this.markii) { // C7.1: kanaler och kärnor följer energin (relativ 0,4–1,5); kärnornas Overdrive-nivå (1,64) är oförändrad mot C7 så att V-effekten bevaras
           const e = this.jets!.energy, ch = lut(e, CH_LUT); // vertikal manöver höjer kärnorna något
           this.chanU.value = ch; this.coreG.value = lut(e, CORE_GLOW); this.coreU.value = lut(e, CORE_TOT) + 0.5 * Math.min(1, Math.abs(ship.velY) / 11.5) - ch; // C7.3: kärnornas totala multiplikator direkt (stilla 0,7, flygning 2,4, acceleration 3,2, Overdrive 4,2): tydlig skillnad mellan stilla och flygning
-          const wOd = Math.max(0, Math.min(1, (e - 1.1) / 0.4)); this.noseU.value = (1.25 + wOd * (ch - 1.25)) - ch; this.noseG.value = this.coreG.value; /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
+          this.noseU.value = lut(e, NOSE_TOT) - ch; this.noseG.value = this.coreG.value; /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
         }
         this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship), game.burstT > 0, (this.pivOn() ? Math.sin(Math.PI * this.shipTurn) * TUNING.alrEnergy : 0), this.pivOn()); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);

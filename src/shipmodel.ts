@@ -28,14 +28,16 @@ export function buildCoreMask(geo: THREE.BufferGeometry): THREE.CanvasTexture {
     const x = (p.getX(a) + p.getX(b) + p.getX(d)) / 3, y = (p.getY(a) + p.getY(b) + p.getY(d)) / 3, z = Math.abs(p.getZ(a) + p.getZ(b) + p.getZ(d)) / 3;
     const core = !(x < CORE_BOX.x0 || x > CORE_BOX.x1 || z < CORE_BOX.z0 || z > CORE_BOX.z1 || y < CORE_BOX.y0 || y > CORE_BOX.y1);
     const nose = x < NOSE_BOX.x1 && z < NOSE_BOX.z1; // C7.2: nosens kanaler i maskens gröna kanal (kärnor i röda)
-    if (!core && !nose) continue;
-    g.fillStyle = g.strokeStyle = core ? '#f00' : '#0f0';
+    const wing = !core && !nose && z > WING_Z0; // D3.1: vingarnas små turkosa markeringar (de halvmåneformade yttervingarna) i maskens blå kanal; själva glöden begränsas till de lysande texlarna av luminansgrinden i shadern
+    if (!core && !nose && !wing) continue;
+    g.fillStyle = g.strokeStyle = core ? '#f00' : nose ? '#0f0' : '#00f';
     g.beginPath(); g.moveTo(uv.getX(a) * S, uv.getY(a) * S); g.lineTo(uv.getX(b) * S, uv.getY(b) * S); g.lineTo(uv.getX(d) * S, uv.getY(d) * S); g.closePath(); g.fill(); g.stroke();
   }
   const tex = new THREE.CanvasTexture(c); tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; // GLTF-UV: flipY av
   return tex;
 }
 export const NOSE_BOX = { x1: -0.4, z1: 0.2 };
+export const WING_Z0 = 0.3; // uppmätt: de lysande vingmarkeringarna ligger vid |z| 0,4–0,6 (främre vid x 0–0,2, bakre spetsar vid x ≈ 0,8)
 export const CORE_BOX = { x0: 0.3, x1: 0.72, z0: 0.04, z1: 0.26, y0: -0.16, y1: 0.12 };
 
 /** Delar för Mark II:s kärnpuls: lägger till kärnans emissive (maskerad) som ett extra, per bildruta styrt värde i det befintliga materialet. */
@@ -44,7 +46,7 @@ export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture,
   m.onBeforeCompile = (shader, r) => {
     prev.call(m, shader, r);
     shader.uniforms.uCoreMask = { value: mask }; shader.uniforms.uChan = uChan; shader.uniforms.uCorePulse = uCore; shader.uniforms.uNose = uNose; shader.uniforms.uCoreGlow = uGlow; shader.uniforms.uNoseGlow = uNoseGlow;
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uCoreMask; uniform float uCorePulse; uniform float uChan; uniform float uNose; uniform float uCoreGlow; uniform float uNoseGlow;\nvoid main() {').replace('#include <opaque_fragment>', '{ vec2 mk = texture2D(uCoreMask, vEmissiveMapUv).rg; float cm = mk.r; float cl = dot(texture2D(emissiveMap, vEmissiveMapUv).rgb, vec3(0.33)); vec3 cc = vec3(0.02, 0.85, 0.78) * (1.0 + 1.6 * cl); float gate = smoothstep(0.02, 0.14, cl); outgoingLight = mix(outgoingLight, cc * uCoreGlow, clamp(cm, 0.0, 1.0) * gate); outgoingLight = mix(outgoingLight, cc * uNoseGlow, clamp(mk.g, 0.0, 1.0) * smoothstep(0.1, 0.35, cl)); }\n#include <opaque_fragment>').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance = totalEmissiveRadiance * uChan + texture2D(emissiveMap, vEmissiveMapUv).rgb * texture2D(uCoreMask, vEmissiveMapUv).r * uCorePulse + texture2D(emissiveMap, vEmissiveMapUv).rgb * texture2D(uCoreMask, vEmissiveMapUv).g * uNose;');
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uCoreMask; uniform float uCorePulse; uniform float uChan; uniform float uNose; uniform float uCoreGlow; uniform float uNoseGlow;\nvoid main() {').replace('#include <opaque_fragment>', '{ vec3 mk = texture2D(uCoreMask, vEmissiveMapUv).rgb; float cm = mk.r; float cl = dot(texture2D(emissiveMap, vEmissiveMapUv).rgb, vec3(0.33)); vec3 cc = vec3(0.02, 0.85, 0.78) * (1.0 + 1.6 * cl); float gate = smoothstep(0.1, 0.35, cl); outgoingLight = mix(outgoingLight, cc * uCoreGlow, clamp(cm, 0.0, 1.0) * gate); outgoingLight = mix(outgoingLight, cc * uNoseGlow, clamp(mk.g + mk.b, 0.0, 1.0) * smoothstep(0.1, 0.35, cl)); }\n#include <opaque_fragment>').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  { vec3 em = texture2D(emissiveMap, vEmissiveMapUv).rgb; vec3 mk2 = texture2D(uCoreMask, vEmissiveMapUv).rgb; float eg = smoothstep(0.1, 0.35, dot(em, vec3(0.33))); totalEmissiveRadiance = totalEmissiveRadiance * uChan + em * mk2.r * eg * uCorePulse + em * (mk2.g + mk2.b) * uNose; }');
   };
   m.customProgramCacheKey = () => 'phantomwraith-core';
 }
