@@ -138,7 +138,7 @@ const hooks: Hooks = {
     const nz = nose(ship, TUNING.shipScale, game.noseDrop); // Phantom skjuter ett skott ur nosen: blixten sitter där, som skottet startar
     const tips = game.burst ? [{ along: s.facing * nz.dx * modelUnit(), up: (nz.dx * Math.sin(s.pitch) + nz.dy * Math.cos(s.pitch)) * modelUnit(), out: 0 }] : gunTips(ship, s.facing, s.pitch, s.roll);
     const sep = renderer.gunSepDir(s.y, (tips[0]?.up ?? 0) - (tips[1]?.up ?? 0), (tips[0]?.out ?? 0) - (tips[1]?.out ?? 0));
-    particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep, game.burst);
+    particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep, game.burst, game.burstT > 0);
   },
   enemyShot(kind) { if (kind === 'tung') playEnforcerFire(); else if (kind === 'plasmasalva') playInterceptorShot(); else if (kind === 'cryo') playCryoFire(); else if (kind === 'lans') playHunterFire(); else if (kind !== 'burst') playEnemyShot(kind); },
   enforcerCharge() { playEnforcerCharge(); },

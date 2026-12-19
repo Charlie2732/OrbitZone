@@ -149,7 +149,7 @@ export class Particles {
   /**
    * Mynningsflamma: en mycket kort rosa låga vid varje spjutspets (nästan vit i roten), som följer med skeppet.
    */
-  emitMuzzle(tips: GunTip[], theta: number, y: number, facing: number, velTheta: number, quality: number, boost = 1, sepDir: 1 | -1 = 1, magenta = false): void {
+  emitMuzzle(tips: GunTip[], theta: number, y: number, facing: number, velTheta: number, quality: number, boost = 1, sepDir: 1 | -1 = 1, magenta = false, overdrive = false): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
     const along = velTheta * RADIUS;
     const flicker = 0.85 + Math.random() * 0.3;
@@ -157,13 +157,14 @@ export class Particles {
       const tip = tips[k];
       const lift = tips.length < 2 ? 0 : (k === 0 ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale; // samma lodräta avstånd som skotten
       const at = onTrack(tip), r = RADIUS + at.out;
-      for (let i = 0; i < 4; i++) {
-        const f = i / 3; // 0 = vid mynningen, 1 = flammans spets
-        const th = theta + at.angle + (facing * i * 0.7 * flicker * modelUnit()) / RADIUS;
+      const nP = magenta ? (overdrive ? 5 : 4) : 4; // Phantom (D2.4): kort spetsig turkos urladdning, en avsmalnande rad små partiklar i skottets riktning; Overdrive något längre och intensivare
+      for (let i = 0; i < nP; i++) {
+        const f = i / (nP - 1); // 0 = vid mynningen, 1 = flammans spets
+        const th = theta + at.angle + (facing * i * (magenta ? (overdrive ? 0.62 : 0.5) : 0.7) * flicker * modelUnit()) / RADIUS;
         this.emit(
           r * Math.sin(th), y + tip.up + lift, r * Math.cos(th), Math.cos(th) * along, 0, -Math.sin(th) * along,
-          (magenta ? 2.2 - f * 0.8 : 3.4 - f * 0.6) * Math.sqrt(boost), (magenta ? 0.25 - f * 0.2 : 2.4 - f * 1.4) * Math.sqrt(boost), (magenta ? 2.6 - f * 1.0 : 1.2 - f * 0.9) * Math.sqrt(boost), // vitgul vid mynningen, orange i spetsen (som skotten); Phantom: kort intensiv magentablixt
-          0.06, (0.9 - f * 0.5) * flicker * boost * (magenta ? 0.75 : 1),
+          (magenta ? 0.15 - f * 0.1 : 3.4 - f * 0.6) * Math.sqrt(boost) * (magenta && overdrive ? 1.3 : 1), (magenta ? 1.9 - f * 0.7 : 2.4 - f * 1.4) * Math.sqrt(boost) * (magenta && overdrive ? 1.3 : 1), (magenta ? 2.3 - f * 0.9 : 1.2 - f * 0.9) * Math.sqrt(boost) * (magenta && overdrive ? 1.3 : 1), // vitgul vid mynningen, orange i spetsen (som skotten); Phantom: kort intensiv magentablixt
+          0.06, magenta ? 0.9 * (overdrive ? 1.5 * 0.5 : boost * 0.7) * Math.pow(1 - 0.8 * f, 1.3) * flicker * 0.75 : (0.9 - f * 0.5) * flicker * boost,
         );
       }
     }

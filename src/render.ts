@@ -76,7 +76,29 @@ const cloakSeq = (g: number, now: number): [number, number] => {
   return [0.5 * (1 - sm01(1.9, 2.4, g)), sm01(1.7, 2.3, g)];
 };
 
-const PHANTOM_ASPECT = 206 / 1024; // Phantoms skottbild (public/vfx/phantom_skott.png): höjd i förhållande till längd, behålls exakt
+/** Phantoms skottbild (lila) får turkos färgton en enda gång vid laddning: samma form, ljushet och genomskinlighet, bara nyansen flyttas (blåviolett → grönblå, magenta → turkos). Ingen ny textur eller shader per bildruta. */
+function turquoiseShot(img: CanvasImageSource & { width: number; height: number }): THREE.CanvasTexture | null {
+  const w = img.width, h = img.height; if (!w || !h) return null;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d', { willReadFrequently: true }); if (!cx) return null;
+  cx.drawImage(img, 0, 0); const d = cx.getImageData(0, 0, w, h), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i] / 255, g = p[i + 1] / 255, b = p[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), dl = mx - mn;
+    if (mx < 0.02) continue;
+    let hue = dl === 0 ? 0 : mx === r ? ((g - b) / dl + 6) % 6 : mx === g ? (b - r) / dl + 2 : (r - g) / dl + 4; hue *= 60;
+    const s0 = mx === 0 ? 0 : dl / mx, hh = Math.min(200, Math.max(172, 192 + (hue - 290) * 0.3)), s = Math.min(1, s0 + (1 - s0) * 0.55), v = mx;
+    const c = v * s, x = c * (1 - Math.abs(((hh / 60) % 2) - 1)), m = v - c; // HSV → RGB (hh 172–200: grönblå till turkos)
+    const [rr, gg, bb] = hh < 180 ? [0, c, x] : [0, x, c];
+    p[i] = (rr + m) * 255; p[i + 1] = (gg + m) * 255; p[i + 2] = (bb + m) * 255;
+  }
+  cx.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const PHANTOM_ASPECT = 206 / 1024;
+const PHANTOM_NEW_SHOTS = true; // D2.2: nya skottbilder (Normal, Weapon Up, Overdrive). false = D2.1 (den gamla bilden, omfärgad); den gamla filen finns kvar tills designen är godkänd
+const NEW_SHOT_ASPECT = 256 / 1024; // bildens höjd i förhållande till längd (alla tre)
+const NEW_SHOT_LEN = [0.36, 0.43, 0.5]; // längd som andel av skeppets längd i världsenheter (kalibrerad mot skärmbild: ger ca 22 / 26 / 30 % av det synliga skeppet): Normal, Weapon Up, Overdrive
+const NEW_SHOT_WID = [1.3, 1.4, 1.6]; // bredd i förhållande till Normal
+const PHANTOM_SHOT_LEN = 0.75, PHANTOM_SHOT_WID = 0.85; // D2.1: Phantoms skott visuellt 25 % kortare och 15 % smalare (bara bilden; träff och fart är oförändrade) // Phantoms skottbild (public/vfx/phantom_skott.png): höjd i förhållande till längd, behålls exakt
 const RAPTOR_ASPECT = 64 / 512; // Raptors skottbild (public/vfx/raptor_skott.png): 8:1
 const BLASTS = 24; // högst så många träffblixtar samtidigt
 const BLAST_FLASH_LIFE = 0.22; // sekunder
@@ -358,6 +380,7 @@ export class Renderer {
   // Träffblixt när en fiende dör: en het, nästan vit blixt, additiv kamerariktad bild. Kort levande, delad pool.
   private blastFlash: THREE.InstancedMesh;
   private blasts: { x: number; y: number; z: number; age: number; size: number; r: number; g: number; b: number }[] = [];
+  private newShotTex: THREE.Texture[] = []; private newShotLoaded = 0;
   private tracerTex!: THREE.Texture; private phantomTex!: THREE.Texture; // de vanliga strimmorna och Phantoms egen skottbild
   private raptorTex!: THREE.Texture; private raptorOk = false; // Raptors skottbild
   private phantomOk = false; // true när bilden har laddats (annars, till exempel om filen saknas, används de vanliga skotten)
@@ -485,8 +508,9 @@ export class Renderer {
     }), MAX_PARTICLES);
     this.greens.renderOrder = 1;
     this.tracerTex = makeTracerTexture();
-    this.phantomTex = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_skott.png', () => { this.phantomOk = true; }, undefined, () => { this.phantomOk = false; });
-    this.phantomTex.colorSpace = THREE.SRGBColorSpace;
+    const phantomSrc = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_skott.png', (t) => { this.phantomTex = turquoiseShot(t.image as CanvasImageSource & { width: number; height: number }) ?? phantomSrc; this.phantomOk = true; }, undefined, () => { this.phantomOk = false; }); // D2: samma bild, nyanserna flyttade från lila till turkos en gång vid laddning
+    phantomSrc.colorSpace = THREE.SRGBColorSpace; this.phantomTex = phantomSrc;
+    if (PHANTOM_NEW_SHOTS) for (const [i, nm] of ['normal', 'wu', 'od'].entries()) { const t = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_skott_' + nm + '.png', () => { this.newShotLoaded++; }); t.colorSpace = THREE.SRGBColorSpace; this.newShotTex[i] = t; }
     this.raptorTex = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/raptor_skott.png', () => { this.raptorOk = true; }, undefined, () => { this.raptorOk = false; });
     this.raptorTex.colorSpace = THREE.SRGBColorSpace;
     this.streaks = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
@@ -2147,20 +2171,23 @@ export class Renderer {
     const view = [-e[8], -e[9], -e[10]]; // kamerans blickriktning
     let s = 0;
     const isRaptor = this.shipModel === 'jakt';
-    const sprite = isRaptor ? this.raptorOk : this.shipModel === 'klinga' && this.phantomOk; // Phantom: skottet ritas som den egna bilden, exakt som den är (additiv blandning, svart = osynligt)
-    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? (isRaptor ? this.raptorTex : this.phantomTex) : this.tracerTex;
+    const sprite = isRaptor ? this.raptorOk : this.shipModel === 'klinga' && this.phantomOk;
+    const nsv = !isRaptor && PHANTOM_NEW_SHOTS && this.newShotLoaded >= 3 ? (game.burstT > 0 ? 2 : game.weaponT > 0 ? 1 : 0) : -1; // D2.2: vilken av de tre nya skottbilderna (-1 = D2.1)
+    const shipLen = this.shipDef.length * modelUnit() * TUNING.shipScale; // Phantom: skottet ritas som den egna bilden, exakt som den är (additiv blandning, svart = osynligt)
+    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? (isRaptor ? this.raptorTex : nsv >= 0 ? this.newShotTex[nsv] : this.phantomTex) : this.tracerTex;
     if (smat.map !== want) { smat.map = want; smat.needsUpdate = true; }
     for (const b of game.bullets) {
       if (!b.alive || n + 4 > MAX_PARTICLES || s + b.gunCount > STREAKS) continue;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
-      const length = Math.min(sprite && !isRaptor ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * (sprite && b.pierce ? 1.5 : 1) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
+      const length = Math.min(sprite && !isRaptor ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * (sprite && b.pierce ? 1.5 : 1) * (sprite && !isRaptor ? PHANTOM_SHOT_LEN : 1) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
       const width = 0.3 * TUNING.modelScale;
+      const nsLen = nsv >= 0 ? Math.min(NEW_SHOT_LEN[nsv] * shipLen, (TUNING.bulletLife - b.life) * speed + 0.3) : 0; // D2.2: fast längd (andel av skeppet), bara begränsad av skottets ålder precis vid mynningen
       let gi = 0;
       const sepDir = this.gunSepDir(b.y, b.guns[0].y - b.guns[1].y, b.guns[0].out - b.guns[1].out); // vilken kanon som ligger högst i bilden just nu
       const single = this.shipModel === 'klinga'; // Phantom: ett skott ur nosen i stället för ett ur vardera spjutspets (träffen räknas redan i mitten, så skadan är densamma)
       for (const gun of single ? b.guns.slice(0, 1).map(() => ({ theta: 0, y: 0, out: 0 })) : b.guns.slice(0, b.gunCount)) {
         const first = gi++ === 0;
-        const len = first ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
+        const len = nsv >= 0 ? nsLen : first ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
         const th = b.theta + gun.theta, y = b.y + gun.y + (single || gi === 3 ? 0 : (first ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale), r = RADIUS + gun.out; // litet lodrätt avstånd, bara i bilden: mitt i bild ligger kanonerna annars exakt bakom varandra
         const sn = Math.sin(th), cs = Math.cos(th);
         const dx = (vt / speed) * cs, dy = b.velY / speed, dz = -(vt / speed) * sn; // flygriktningen i världen
@@ -2168,11 +2195,11 @@ export class Renderer {
         const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
         const hx = r * sn, hz = r * cs, o = s * 16;
         sm[o] = dx * len; sm[o + 1] = dy * len; sm[o + 2] = dz * len; sm[o + 3] = 0;
-        const wd = sprite ? len * (isRaptor ? RAPTOR_ASPECT : PHANTOM_ASPECT) : width; // bildens proportioner (ungefär 5:1) behålls
+        const wd = sprite ? len * (isRaptor ? RAPTOR_ASPECT : nsv >= 0 ? NEW_SHOT_ASPECT * NEW_SHOT_WID[nsv] : PHANTOM_ASPECT * PHANTOM_SHOT_WID / PHANTOM_SHOT_LEN) : width; // bildens proportioner (ungefär 5:1) behålls
         sm[o + 4] = sx * wd; sm[o + 5] = sy * wd; sm[o + 6] = sz * wd; sm[o + 7] = 0;
         sm[o + 8] = view[0]; sm[o + 9] = view[1]; sm[o + 10] = view[2]; sm[o + 11] = 0;
         sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
-        if (sprite) { const od = !isRaptor && game.burstT > 0, wu = isRaptor && game.weaponT > 0 && TUNING.raptorWuRate > 0; sc[s * 3] = od ? 1.9 : wu ? 0.8 : 1; sc[s * 3 + 1] = od ? 1.25 : wu ? 1.15 : 1; sc[s * 3 + 2] = od ? 2.1 : wu ? 1.7 : 1; } // Raptor WEAPON UP-testvariant: svagt intensivare blå (ingen extra glöd) // Phantom i Overdrive: samma bild, intensivare energisken (färgmultiplikatorn, inga extra partiklar) else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
+        if (sprite && nsv >= 0) { sc[s * 3] = 1; sc[s * 3 + 1] = 1; sc[s * 3 + 2] = 1; } else if (sprite) { const od = !isRaptor && game.burstT > 0, wu = isRaptor && game.weaponT > 0 && TUNING.raptorWuRate > 0; sc[s * 3] = od ? 0.6 : wu ? 0.8 : 1; sc[s * 3 + 1] = od ? 1.35 : wu ? 1.15 : 1; sc[s * 3 + 2] = od ? 1.45 : wu ? 1.7 : 1; } // Raptor WEAPON UP-testvariant: svagt intensivare blå (ingen extra glöd) // Phantom i Overdrive: samma bild, intensivare energisken (färgmultiplikatorn, inga extra partiklar) else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
         s++;
         if (sprite && !b.pierce) continue; // bilden har sin egen glöd (V/pierce får en blå glöd i spetsen så de syns): ingen extra spets eller glöd ovanpå
         n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, ...(b.pierce ? [0.5, 1.3, 3.2] : [1.5, 0.6, 0.1]) as [number, number, number]); // varm glöd runt spetsen
