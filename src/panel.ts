@@ -14,7 +14,7 @@ export function createPanel(visible: boolean, stats: Stats): GUI {
     f.add(TUNING, d.key, d.min, d.max, d.step).name(d.label);
     if (d.group !== 'Kamera') f.close(); // panelen är lång, så bara Kamera är öppen från start
   }
-  if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') { const pf = folders.get('Phantom') ?? gui; pf.addColor(WRAITH_TUNE, 'tint').name('Wraith: skrovets färgton'); pf.addColor(WRAITH_TUNE, 'mkTint').name('Mark II: skrovets färgton'); } // dev: färgväljare
+  if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') { const pf = folders.get('Phantom') ?? gui; pf.addColor(WRAITH_TUNE, 'mkTint').name('Mark II: skrovets färgton'); } // dev: färgväljare
   const info = gui.addFolder('Mätare');
   info.add(stats, 'fps').listen().disable().decimals(0);
   info.add(stats, 'quality').name('kvalitet').listen().disable().decimals(2);

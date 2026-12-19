@@ -111,8 +111,8 @@ export interface ShipDef {
 
 // Nosspetsen på skeppsmodellen ligger så här långt under mitten, som andel av längden (uppmätt på modellen).
 export const NOSE_DROP = 0.133;
-/** Phantom 4 (phantom4.glb): nosspetsen y = −0,109 av längden 0,96 (uppmätt på hörnen). */
-export const PHANTOM4_NOSE_DROP = 0.113;
+/** Phantom Mark II (Phantom_MarkII_Game.glb): nosspetsen uppmätt ur geometrin: x-min −0,9506, y −0,0232, z −0,0002 i filen; bbox-mitt y 0,0007; längd 1,9024 → (0,0232 + 0,0007) / 1,9024 = 0,0126; med grundlutningen 15° runt nosaxeln (cos 15°) 0,0121 → 0,012. */
+export const MARKII_NOSE_DROP = 0.012;
 
 /** Nosspetsen i kuber från skeppets läge: där skott och mynningsflamma kommer ut. `scale` = skeppets extra storlek. */
 export function nose(def: ShipDef, scale: number, drop = NOSE_DROP): { dx: number; dy: number } {

@@ -252,9 +252,7 @@ export interface Tuning {
   maxLives: number; // flest liv man kan ha (EXTRA LIFE)
   pierceTime: number; // Raptor: så länge pansarbrytande skott varar (s)
   pierceCooldown: number; // Raptor: laddtid (s)
-  wraithMetal: number; wraithRough: number; wraithEnv: number; wraithNormal: number; wraithEmis: number; // Phantom Wraith (dev): materialreglage, standard = GLB:ns egna värden (faktor 1, 1, miljö 1, normal 0,43, emissive 3,7)
   mkTilt: number; mkMetal: number; mkRough: number; mkEnv: number; mkNormal: number; mkEmis: number; mkFill: number; mkEnvNew: number; mkSmooth: number; mkRotSpeed: number; mkTurnSoft: number; mkReturn: number; mkSig: number; gfdProfile: number; alnAccX: number; alnBrakeX: number; alnRevX: number; alnAccY: number; alnBrakeY: number; motionSlow: number; alrTime: number; alrEnergy: number; gfdAccX: number; gfdBrakeX: number; gfdRevX: number; gfdAccY: number; gfdBrakeY: number; mkEnergy: number; mkDirect: number; // Phantom Mark II (dev, ?markii): lutning, material (standard = GLB:ns egna värden) och eget fyllnadsljus (3,8 i stället för shipFill 38)
-  wraithTilt: number; // Phantom Wraith (dev, ?wraith): lutning mot kameran i grader, −90…+90, standard 40. Reglaget finns bara i dev-bygget.
   raptorWuRate: number; // Raptor WEAPON UP (testvariant): skott/s medan WEAPON UP är aktiv. standard 9; 0 = av (gamla beteendet, raptorFireMul). Skadan per skott är oförändrad.
   raptorFireMul: number; // Raptor: eldhastighet (gånger); skadan per skott delas med samma tal, så totala styrkan är densamma
   vaporWidth: number; // Raptors ångstrimmor: bandets bredd som andel av planets längd
@@ -598,7 +596,6 @@ export const TUNING_DEFS: TuningDef[] = [
 /** Grundlutningen mot kameran i grader: Phantom ligger på 5, alla andra skepp på TUNING.shipBaseRoll. */
 export function baseRollDeg(shipId: string): number { return shipId === 'klinga' ? 5 : TUNING.shipBaseRoll; }
 
-if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.push({ key: 'wraithTilt', group: 'Phantom', label: 'Wraith: lutning (°, bara ?wraith, dev)', min: -90, max: 90, step: 1, value: 20 });
 if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.push(
   { key: 'mkTilt', group: 'Phantom', label: 'Mark II: lutning (°)', min: -90, max: 90, step: 1, value: 15 },
   { key: 'mkMetal', group: 'Phantom', label: 'Mark II: metalness', min: 0, max: 1, step: 0.01, value: 1 },
@@ -631,11 +628,6 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.pu
   { key: 'mkFill', group: 'Phantom', label: 'Mark II: fyllnadsljus (skeppets egna, 0–80)', min: 0, max: 80, step: 0.1, value: 1.5 },
 );
 if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.push(
-  { key: 'wraithMetal', group: 'Phantom', label: 'Wraith: metalness', min: 0, max: 1, step: 0.01, value: 1 },
-  { key: 'wraithRough', group: 'Phantom', label: 'Wraith: roughness', min: 0, max: 1, step: 0.01, value: 1 },
-  { key: 'wraithEnv', group: 'Phantom', label: 'Wraith: miljöreflektioner', min: 0, max: 3, step: 0.05, value: 1 },
-  { key: 'wraithNormal', group: 'Phantom', label: 'Wraith: normal map', min: 0, max: 1.5, step: 0.01, value: 0.43 },
-  { key: 'wraithEmis', group: 'Phantom', label: 'Wraith: emissive', min: 0, max: 8, step: 0.1, value: 3.7 },
 );
 
 export const TUNING = {} as Tuning;

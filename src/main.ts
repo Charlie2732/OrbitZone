@@ -23,7 +23,7 @@ import type { ShipModelId } from './shipmodel';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
 import { createPanel, type Stats } from './panel';
 import { getEnemyModel } from './enemies';
-import { getShip, nose, NOSE_DROP, PHANTOM4_NOSE_DROP } from './ships';
+import { getShip, nose, NOSE_DROP, MARKII_NOSE_DROP } from './ships';
 import { RADIUS, angleDiff, modelUnit } from './world';
 import { TUNING } from './tuning';
 
@@ -87,9 +87,9 @@ function applyShip(id: ShipModelId): void {
   const k = id === 'jakt' ? JAKT_SCALE / BASE_SCALE : 1;
   TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * k;
   game.raptor = id === 'jakt'; // Raptor: robotar i stället för bomben
-  game.gravityFlight = id === 'klinga' && (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && /[?&]markii(high)?(&|$)/.test(window.location.search); // dev-only: Mark II:s flygprofil
+  game.gravityFlight = id === 'klinga'; // Phantom (Mark II): Alien-flygprofilen (gfdProfile 2) är ordinarie flygfysik, även i produktion
   game.burst = id === 'klinga'; // Phantom: överdrift på V/X (bomben är kvar)
-  game.noseDrop = id === 'klinga' ? PHANTOM4_NOSE_DROP : NOSE_DROP; // Phantoms nya modell har nosen lite högre än de andra
+  game.noseDrop = id === 'klinga' ? MARKII_NOSE_DROP : NOSE_DROP; // Mark II:s nosspets är uppmätt ur modellen (se ships.ts)
   game.pierce = id === 'jakt'; // Raptor: pierce på V/X (missilerna är kvar)
 }
 applyShip(startShip);
@@ -255,7 +255,7 @@ let bossSlowLeft = 0;
 /** Hur tung en fiende känns när den dör: skakning, hit-stop och vibration skalas med den. */
 const KILL_WEIGHT: Record<string, number> = { krigsskepp: 1.6, dronare: 1.5, jagare: 1.3, halvmane: 1.1, fat: 1.1, spets: 0.8, tefat: 0.8 };
 const FULL_QUALITY = (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && new URLSearchParams(window.location.search).has('fullkvalitet');
-const MOTION_TEST = (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && /[?&]markii(high)?(&|$)/.test(window.location.search) && /[?&]motiontest(&|$)/.test(window.location.search);
+const MOTION_TEST = (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && /[?&]motiontest(&|$)/.test(window.location.search);
 /** Animationsdemo (dev): manövrerna upprepas var 16:e sekund av simuleringstid. Skriver bara `input.moveX/moveY`. */
 const MOTION_STEPS: [number, number, number][] = [[1.6, 1, 0], [1.2, 0, 0], [1.6, -1, 0], [1.2, 0, 0], [1, 0, 1], [0.6, 0, 0], [1, 0, -1], [0.8, 0, 0], [1.4, 1, 1], [1.4, -1, -1], [0.6, 0, 0], [0.8, 1, 0], [0.8, -1, 0], [0.8, 1, 0], [1.2, 0, 0]];
 let motionLabel: HTMLDivElement | null = null, motionShown = '';

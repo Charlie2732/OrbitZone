@@ -1,4 +1,4 @@
-// Skeppsmodellerna från public/models/ (Phantom = phantom4.glb). Laddas en gång och ritas som en vanlig mesh
+// Skeppsmodellerna från public/models/ (Phantom = Phantom_MarkII_Game.glb). Laddas en gång och ritas som en vanlig mesh
 // (inte som voxlar). Nosen pekar längs +x i den färdiga gruppen, precis som i voxelskeppen.
 import * as THREE from 'three';
 import { phantomCloak, CLOAK_NOISE } from './cloak';
@@ -13,8 +13,6 @@ export type ShipModelId = 'klinga' | 'skepp2' | 'jakt';
  * neonlinjerna i texturen ska glöda. Båda ligger med nosen längs -x i filen, så MODEL_ROT gäller båda.
  */
 export type ShipModelDef = { file: string; engineSide: number; neon: boolean; blue?: boolean; engineY?: number; light?: boolean; flameSize?: number; magenta?: boolean; energy?: boolean; tilt?: number; wraith?: boolean; rot?: [number, number, number]; purple?: boolean; teal?: boolean };
-/** Phantom: Wraith Edition (dev-only A/B, `?wraith`): Phantom_Wraith_Reference_Game.glb, 20 000 trianglar, egen PBR och emissive (bevaras oförändrat). Samma Phantom-beteende som klinga (väljs bara för utseendet). */
-export const WRAITH_MODEL: ShipModelDef = { file: 'Phantom_Wraith_Reference_Game.glb', engineSide: 0.2, engineY: 0, neon: false, wraith: true, purple: true, flameSize: 0.7, tilt: 20 }; // tilt 40°: vänder skeppets ovansida mot kameran (som referensbilden); uppmätt genom att titta, se CLAUDE.md
 /**
  * Mark II (C7): statisk mask över gravitationskärnorna, en gång vid laddning. Kärnorna sitter innanför vingarna bakom kupan
  * (uppmätt ur GLB:n: triangelcentra med turkos emissive vid x 0,3–0,72, |z| 0,04–0,26, y −0,16–0,12 i filens koordinater; nosen mot −x).
@@ -52,13 +50,11 @@ export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture,
 }
 
 /** Wraith-skrovets färgton (dev-färgväljaren i panelen; vitt = GLB:ns egen basfärg). */
-export const WRAITH_TUNE = { tint: '#ffffff', mkTint: '#5a5a5a' };
-/** Phantom Mark II (dev-only A/B, ?markii / ?markiihigh): 30 000 respektive 65 000 trianglar. Motorutloppen uppmätta ur geometrin: bakkanten x = +0,95 i filen (0,5 av längden 1,902), två utlopp på z = ±0,19 (0,10 av längden), y ≈ 0; radie ca 0,06. Samma Phantom-beteende som klinga. */
+export const WRAITH_TUNE = { mkTint: '#5a5a5a' };
+/** Phantom Mark II (standard-Phantom): Game-modellen med 30 000 trianglar; High-modellen ligger i referens/models/ (laddas inte av spelet). Motorutloppen uppmätta ur geometrin: bakkanten x = +0,95 i filen (0,5 av längden 1,902), två utlopp på z = ±0,19 (0,10 av längden), y ≈ 0; radie ca 0,06. Samma Phantom-beteende som klinga. */
 export const MARKII_MODEL: ShipModelDef = { file: 'Phantom_MarkII_Game.glb', engineSide: 0.1, engineY: -0.002, neon: false, wraith: true, teal: true, flameSize: 0.62, tilt: 15 };
-export const MARKII_HIGH_FILE = 'Phantom_MarkII_High.glb';
 export const SHIP_MODELS: Record<ShipModelId, ShipModelDef> = {
-  // Phantom = phantom4.glb: nosen längs -x som de andra. Två motorkapslar bak på z = ±0,118 av längden 0,96; ingen motorlåga utan ett rosa energisken (energy).
-  klinga: { file: 'phantom4.glb', engineSide: 0.123, engineY: 0.008, neon: false, magenta: true, energy: true },
+  klinga: MARKII_MODEL, // Phantom = Mark II (Phantom_MarkII_Game.glb, 30 000 trianglar); den gamla phantom4-modellen är borttagen
   skepp2: { file: 'skepp2.glb', engineSide: 0.104, neon: true }, // motorerna på z = ±0,198 av längden 1,905
   // jakt = Raptor, modellen x09.glb: nosen längs -x; två runda utblås på z = ±0,144 och y = −0,082, radie 0,06 (längden 1,903, uppmätt på användarens bakifrånbild, spännvidd 1,605); blå motorlåga som är lika tjock som utblåset, ljusa detaljer i texturen glöder
   jakt: { file: 'x09.glb', engineSide: 0.0757, engineY: -0.043, neon: false, blue: true, light: true, flameSize: 0.65 },
@@ -74,25 +70,6 @@ export function glowWraith(m: THREE.MeshStandardMaterial): void {
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying vec3 vCl; uniform float uCloak;' + CLOAK_NOISE + 'void main() {').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (clPiece(vCl) < clThr(uCloak)) discard;');
   };
   m.customProgramCacheKey = () => 'phantomwraith';
-}
-
-/**
- * Phantom (phantom4.glb): de rosa och magenta områdena i texturen (linjer, kärna, motorkapslar) lyser starkt så att bloom tar dem.
- * Det mörklila skrovet lyser inte. Samma funktion används av spelet och av skriptet som tar startsidans bilder.
- */
-export function glowMagenta(m: THREE.MeshStandardMaterial, metal = 0.5, rough = 0.45, tint = 0.8, env = 1): void {
-  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
-  m.color.setScalar(tint); m.metalnessMap = null; m.roughnessMap = null; m.metalness = metal; m.roughness = rough; m.envMapIntensity = env; // mörkt lila skrov utan vita reflexer; det som lyser kommer från emissive och påverkas inte
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uCloak = phantomCloak.uCloak;
-    shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vCl;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCl = position;');
-    // osynligheten (se cloak.ts): skrovet försvinner bit för bit, både när det blir glas och när det kommer tillbaka
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying vec3 vCl; uniform float uCloak;' + CLOAK_NOISE + 'void main() {').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (clPiece(vCl) < clThr(uCloak)) discard;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float pink = smoothstep(0.55, 0.85, min(emissiveColor.r, emissiveColor.b) - emissiveColor.g); // rosa/magenta ger högt, mörklila skrov ger ~0
-      totalEmissiveRadiance = pink * (min(emissiveColor.r, emissiveColor.b) * 1.6 + 0.4) * vec3(1.0, 0.16, 0.95);`);
-  };
-  m.customProgramCacheKey = () => 'phantom4glod';
 }
 
 /** Motorerna i den färdiga gruppen, som andel av skeppets längd (x) och bredd (z) från mitten. */
