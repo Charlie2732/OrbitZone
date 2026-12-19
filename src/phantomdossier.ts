@@ -53,8 +53,8 @@ export function abilitySections(): Section[] {
     { title: 'CLOAK', key: 'SHIFT', text: [
       'The Cloak bends light around the hull and makes Phantom see through like glass. Enemy fire passes straight through the fighter.',
       `Invisible and untouchable for ${num(CLOAK_TIME, 0)} s, while you keep flying and shooting. Ready again ${num(SWERVE_REST)} s after Phantom reappears. A shot that passes very close while you are cloaked triggers slow motion (at most once every ${num(TUNING.slowEvery, 0)} s).`] },
-    { title: 'SHOCK WAVE BOMBS', key: 'B', text: [
-      'A burst of gravitational energy that spreads outward from the fighter in every direction.',
+    { title: 'SHOCK WAVE', key: 'B', text: [
+      'Releases a powerful gravity shock wave that destroys nearby enemies and neutralizes incoming projectiles.',
       `Reaches ${num(TUNING.bombRange, 0)} units around Phantom and destroys the enemies and the enemy shots inside it. Against a boss it removes ${num(BOMB_BOSS * 100, 0)}% of its health. You start each level with ${BOMBS} bombs and can carry up to ${MAX_BOMBS}.`] },
   ];
 }
