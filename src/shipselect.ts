@@ -11,23 +11,25 @@ import { buildShipCards, shipSummary, shipFacts } from './shipinfo';
 export interface ShipSelectActions { onConfirm(id: string): void; onBack(confirmed: boolean): void }
 export interface ShipSelect { move(dir: -1 | 1): void; focus(dir: -1 | 1): void; activate(): void; back(): void; destroy(): void }
 type Id = 'klinga' | 'jakt';
-const IDS: Id[] = ['klinga', 'jakt'];
+const IDS: Id[] = ['klinga']; // Raptor är tillfälligt dold ur skeppsvalet (modell, kod, bilder och rekord finns kvar: lägg tillbaka 'jakt' här och i PICKABLE)
 const BASE = import.meta.env.BASE_URL;
-const THUMB: Record<Id, string> = { klinga: 'plan-start-p4.webp', jakt: 'plan-start-jakt.webp' };
-const HANGAR: Record<Id, string> = { klinga: 'menu/phantom-hangar.webp', jakt: 'menu/raptor-hangar.webp' };
+const THUMB: Record<Id, string> = { klinga: '', jakt: 'plan-start-jakt.webp' }; // Phantom Mark II: utsnitt ur phantom-menu-background.png (ingen gammal Phantom-bild)
+const HANGAR: Record<Id, string> = { klinga: 'menu/phantom-ship-select.png', jakt: 'menu/raptor-hangar.webp' };
 
 const CSS = `
-.ss-root{--u:min(1vw,1.7778vh);position:fixed;inset:0;z-index:26;background:#0b0414;color:#e9dcff;font-family:Orbitron,'Eurostile','Bank Gothic','Segoe UI',system-ui,sans-serif;user-select:none;opacity:0;transition:opacity .45s ease,background-color .45s ease;overflow:hidden;pointer-events:auto}
+.ss-root{--u:min(1vw,1.7778vh);position:fixed;inset:0;z-index:26;background:#050b1c;color:#e9dcff;font-family:Orbitron,'Eurostile','Bank Gothic','Segoe UI',system-ui,sans-serif;user-select:none;opacity:0;transition:opacity .45s ease,background-color .45s ease;overflow:hidden;pointer-events:auto}
 .ss-root.ss-r{background:#040a14}
 .ss-root.ss-in{opacity:1}.ss-root.ss-out{opacity:0;transition-duration:.25s}
 .ss-stage{position:absolute;left:50%;top:50%;width:calc(var(--u)*100);height:calc(var(--u)*56.25);transform:translate(-50%,-50%)}
-.ss-bg{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat;opacity:0;transition:opacity .5s ease}
+.ss-bg{position:absolute;left:50%;top:50%;width:100vw;height:100vh;transform:translate(-50%,-50%);background-size:cover;background-position:center;background-repeat:no-repeat;opacity:0;transition:opacity .5s ease}
 .ss-bg.ss-act{opacity:1}
+/* porträtt: som förut (bilden följer rutan, så den inte täcker texten) */
 .ss-title{position:absolute;left:calc(var(--u)*4.7);top:calc(var(--u)*3.1);font-size:calc(var(--u)*2.05);letter-spacing:.26em;font-weight:500;color:#f3ecff;text-shadow:0 0 calc(var(--u)*.7) var(--c)}
 .ss-title::after{content:"";position:absolute;left:calc(var(--u)*-.2);top:calc(var(--u)*3.3);width:calc(var(--u)*25.5);height:2px;background:linear-gradient(90deg,var(--c),transparent);box-shadow:0 0 calc(var(--u)*.7) var(--c)}
 .ss-left{position:absolute;left:calc(var(--u)*4.4);top:calc(var(--u)*11.6);width:calc(var(--u)*36);opacity:0;pointer-events:none;transform:translateX(calc(var(--u)*-1.5));transition:opacity .35s ease,transform .35s ease}
 .ss-left.ss-act{opacity:1;transform:none;pointer-events:auto}
 .ss-name{font-size:calc(var(--u)*5);font-weight:800;font-style:italic;letter-spacing:.03em;line-height:1;color:#fff;background:linear-gradient(180deg,#fff 0%,var(--c2) 40%,var(--c) 52%,var(--c2) 68%,#e9e9f2 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 calc(var(--u)*.22) var(--c))}
+.ss-sub:empty{display:none}
 .ss-sub{margin-top:calc(var(--u)*.6);margin-left:calc(var(--u)*.3);font-size:calc(var(--u)*1.55);font-style:italic;letter-spacing:.4em;color:#f1e8ff;text-shadow:0 0 calc(var(--u)*.6) var(--c)}
 .ss-tag{margin-top:calc(var(--u)*.9);font-size:calc(var(--u)*1.05);font-style:italic;letter-spacing:.02em;color:#efe6ff;opacity:.92}
 .ss-abs{margin-top:calc(var(--u)*1.5)}
@@ -45,13 +47,21 @@ const CSS = `
 .ss-sel{right:calc(var(--u)*3.2);bottom:calc(var(--u)*3.4);font-size:calc(var(--u)*2);color:#ffc766;text-shadow:0 0 calc(var(--u)*.7) rgba(255,160,40,.85),0 0 calc(var(--u)*1.8) rgba(255,140,20,.4);padding:0 calc(var(--u)*.4) calc(var(--u)*.2) 0}
 .ss-sel::after{opacity:1;left:calc(var(--u)*-.5);background:linear-gradient(90deg,transparent,#ffb347 40%,#ffb347);box-shadow:0 0 calc(var(--u)*.8) #ff9a1f}
 .ss-sel.ss-f{transform:translateX(calc(var(--u)*-.4));text-shadow:0 0 calc(var(--u)*1) rgba(255,190,80,1),0 0 calc(var(--u)*2.4) rgba(255,140,20,.7)}
-.ss-picks{position:absolute;right:calc(var(--u)*1.6);top:calc(var(--u)*1.1);display:flex}
-.ss-pick{all:unset;box-sizing:border-box;position:relative;cursor:pointer;width:calc(var(--u)*12.4);height:calc(var(--u)*8.2);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:calc(var(--u)*.2);font-size:calc(var(--u)*1.05);letter-spacing:.22em;color:#d9ccf5;padding-bottom:calc(var(--u)*.55)}
+.ss-picks{display:none}
+.ss-pick{all:unset;box-sizing:border-box;position:relative;cursor:pointer;width:calc(var(--u)*12.4);height:calc(var(--u)*8.2);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:calc(var(--u)*.2);font-size:calc(var(--u)*1.05);letter-spacing:.22em;color:#d9ccf5;text-shadow:0 0 calc(var(--u)*.5) #000,0 0 calc(var(--u)*.2) #000;padding-bottom:calc(var(--u)*.55)}
 .ss-pick img{width:calc(var(--u)*9.2);height:calc(var(--u)*4.9);object-fit:contain;transform:scale(1.7);opacity:.75;transition:opacity .2s ease,transform .2s ease;pointer-events:none}
 .ss-pick::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.18),transparent);transition:background .2s ease}
 .ss-pick.ss-cur{color:#fff}.ss-pick.ss-cur img{opacity:1}
 .ss-pick.ss-cur::after{background:linear-gradient(90deg,transparent,#ffb347 30%,#ffb347 70%,transparent);box-shadow:0 0 calc(var(--u)*.7) #ff9a1f}
 .ss-pick:hover img{opacity:1;transform:scale(1.8)}
+.ss-k .ss-act-btn.ss-f{color:#fff;text-shadow:0 0 calc(var(--u)*.7) rgba(25,230,255,.9)}
+.ss-k .ss-act-btn.ss-f::after{background:linear-gradient(90deg,#19e6ff,rgba(25,230,255,.4) 70%,transparent);box-shadow:0 0 calc(var(--u)*.8) #19e6ff}
+.ss-k .ss-sel{color:#fff;text-shadow:0 0 calc(var(--u)*.7) rgba(25,230,255,.9),0 0 calc(var(--u)*1.8) rgba(25,230,255,.45)}
+.ss-k .ss-sel::after{background:linear-gradient(90deg,transparent,#19e6ff 40%,#19e6ff);box-shadow:0 0 calc(var(--u)*.8) #19e6ff}
+.ss-k .ss-sel.ss-f{text-shadow:0 0 calc(var(--u)*1) #19e6ff,0 0 calc(var(--u)*2.4) rgba(25,230,255,.7)}
+.ss-pick.ss-cur.ss-pk::after{background:linear-gradient(90deg,transparent,#19e6ff 30%,#19e6ff 70%,transparent);box-shadow:0 0 calc(var(--u)*.7) #19e6ff}
+.ss-thumb{width:calc(var(--u)*9.2);height:calc(var(--u)*4.9);background:url(${BASE}menu/phantom-menu-background.png) calc(var(--u)*-2.65) calc(var(--u)*-.34)/calc(var(--u)*11.2) auto no-repeat;opacity:.75;transition:opacity .2s ease;pointer-events:none}
+.ss-pick.ss-cur .ss-thumb,.ss-pick:hover .ss-thumb{opacity:1}
 .ss-shipbox{position:absolute;left:calc(var(--u)*12);top:calc(var(--u)*.6);pointer-events:none;transition:transform .5s ease}
 .ss-r .ss-shipbox{transform:translate(calc(var(--u)*4.4),calc(var(--u)*7)) scale(.85)} /* Raptors bild är högre (planet uppifrån): mindre och lägre så att det står över plattformen */
 .ss-det{position:absolute;left:calc(var(--u)*5);top:calc(var(--u)*9);width:calc(var(--u)*90);max-height:calc(var(--u)*40);overflow:hidden;box-sizing:border-box;padding:calc(var(--u)*1.6) calc(var(--u)*2.2);background:rgba(5,3,14,.88);border:1px solid var(--c);box-shadow:0 0 calc(var(--u)*2.4) var(--c);opacity:0;pointer-events:none;transition:opacity .3s ease}
@@ -59,6 +69,17 @@ const CSS = `
 .ss-det.ss-act{opacity:1;pointer-events:auto}
 .ss-dethide .ss-left,.ss-dethide .ss-shipbox,.ss-dethide .ss-detbtn{opacity:0!important;pointer-events:none}
 .ss-dethide .ss-picks,.ss-dethide .ss-sel{pointer-events:none;opacity:.35}
+@media (max-aspect-ratio:1/1){
+.ss-root{--u:min(2.4vw,1.7778vh)}
+.ss-stage{left:0;top:0;width:100%;height:100%;transform:none}
+.ss-bg{left:0;top:0;width:100%;height:50%;transform:none;background-size:cover;background-position:66% 55%;-webkit-mask-image:linear-gradient(180deg,#000 80%,transparent);mask-image:linear-gradient(180deg,#000 80%,transparent)}
+.ss-title{top:calc(var(--u)*2.6)}
+.ss-left{top:52%;width:calc(100% - var(--u)*8)}
+.ss-name{font-size:calc(var(--u)*5.2)}
+.ss-detbtn{top:auto;bottom:calc(var(--u)*9.5)}
+.ss-back{bottom:calc(var(--u)*3)}.ss-sel{bottom:calc(var(--u)*3)}
+.ss-det{left:3%;width:94%;top:calc(var(--u)*8);max-height:calc(100% - var(--u)*18);overflow:auto}
+}
 @media (prefers-reduced-motion:reduce){.ss-root,.ss-left,.ss-bg{transition-duration:.01s}}
 `;
 
@@ -68,7 +89,7 @@ const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
   if (text) e.textContent = text;
   return e;
 };
-const theme = (id: Id): { c: string; c2: string } => (id === 'klinga' ? { c: '#d94dff', c2: '#e9a8ff' } : { c: '#4aa8ff', c2: '#a9d8ff' });
+const theme = (id: Id): { c: string; c2: string } => (id === 'klinga' ? { c: '#19e6ff', c2: '#c8f8ff' } : { c: '#4aa8ff', c2: '#a9d8ff' });
 
 export function buildShipSelect(parent: HTMLElement, current: string, actions: ShipSelectActions): ShipSelect {
   const confirmed: Id = current === 'jakt' ? 'jakt' : 'klinga';
@@ -95,14 +116,16 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
 
   // Skeppen: spelets egna bilder med svävande rörelse och en övertoning vid byte (titleplane.ts, Web Animations: avbryts i destroy)
   const box = mk('div', 'ss-shipbox');
-  const plane = makeTitlePlane(100, sel, {}, 0);
+  const plane = makeTitlePlane(100, 'jakt', {}, 0); // bara Raptors bild laddas; Phantom Mark II visas av hangarbakgrunden
   Object.assign(plane.el.style, { width: 'calc(var(--u)*100)', height: 'calc(var(--u)*40)' });
   box.append(plane.el); stage.append(box);
 
   const picks = mk('div', 'ss-picks'), pickBtns = new Map<Id, HTMLButtonElement>();
   for (const id of IDS) {
     const b = mk('button', 'ss-pick'); b.type = 'button'; b.tabIndex = -1;
-    const img = mk('img'); img.src = BASE + THUMB[id]; img.alt = ''; img.draggable = false;
+    if (id === 'klinga') b.classList.add('ss-pk');
+    let img: HTMLElement;
+    if (id === 'klinga') img = mk('div', 'ss-thumb'); else { const im = mk('img'); im.src = BASE + THUMB[id]; im.alt = ''; im.draggable = false; img = im; }
     b.append(img, document.createTextNode(shipSummary(id).name));
     b.addEventListener('click', () => { if (!detail) setShip(id); });
     pickBtns.set(id, b); picks.append(b);
@@ -133,7 +156,7 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
     const t = theme(sel);
     root.style.setProperty('--c', t.c); root.style.setProperty('--c2', t.c2);
     stage.style.setProperty('--c', t.c);
-    root.classList.toggle('ss-r', sel === 'jakt');
+    root.classList.toggle('ss-r', sel === 'jakt'); root.classList.toggle('ss-k', sel === 'klinga'); box.style.visibility = sel === 'jakt' ? '' : 'hidden';
     for (const id of IDS) {
       bgs.get(id)!.classList.toggle('ss-act', id === sel);
       lefts.get(id)!.classList.toggle('ss-act', id === sel);
@@ -149,7 +172,7 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
   }
   function setShip(id: Id): void {
     if (dead || id === sel) return;
-    sel = id; plane.setShip(id); playMenuMove(); paint();
+    sel = id; if (id === 'jakt') plane.setShip(id); playMenuMove(); paint();
   }
   function mark(i: number, sound: boolean): void {
     if (dead || detail || i === focus) return;

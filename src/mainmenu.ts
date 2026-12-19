@@ -4,6 +4,7 @@
  */
 import { playMenuMove, playMenuSelect, playMenuBack } from './audio';
 import { buildCredits } from './credits';
+import { getRecord } from './score';
 
 export interface MenuActions { start(): void; shipSelect(): void }
 type Id = 'start' | 'ship' | 'leaders' | 'archives' | 'options' | 'credits' | 'quit';
@@ -14,41 +15,47 @@ const ITEMS: { id: Id; label: string }[] = [
 
 const BASE = import.meta.env.BASE_URL;
 const CSS = `
-.pm-root{pointer-events:auto;--u:min(1vw,1.7778vh);position:fixed;inset:0;z-index:25;background:#06020f url(${BASE}menu/menu-background.webp) right center/cover no-repeat;color:#d9b8ff;font-family:Orbitron,'Eurostile','Bank Gothic','Segoe UI',system-ui,sans-serif;user-select:none;opacity:0;transition:opacity .45s ease;overflow:hidden}
+.pm-root{pointer-events:auto;--u:min(1vw,1.7778vh);--t:#19e6ff;position:fixed;inset:0;z-index:25;background:#050b1c url(${BASE}menu/phantom-menu-background.png) center/cover no-repeat;color:#e8f4ff;font-family:Orbitron,'Eurostile','Bank Gothic','Segoe UI',system-ui,sans-serif;user-select:none;opacity:0;transition:opacity .45s ease;overflow:hidden}
 .pm-root.pm-in{opacity:1}.pm-root.pm-out{opacity:0;transition-duration:.25s}
-.pm-logo{position:absolute;left:calc(var(--u)*3.2);top:calc(var(--u)*5.2);width:calc(var(--u)*37);height:auto;pointer-events:none;animation:pm-glow 5s ease-in-out infinite}
-.pm-menu{position:absolute;left:calc(var(--u)*5.3);top:calc(var(--u)*20.4);display:flex;flex-direction:column;gap:calc(var(--u)*.25);margin:0;padding:0}
-.pm-btn{all:unset;box-sizing:border-box;position:relative;display:block;cursor:pointer;font-size:calc(var(--u)*1.72);letter-spacing:.17em;line-height:1.2;color:#d6b5ff;padding:calc(var(--u)*.45) calc(var(--u)*5) calc(var(--u)*.55) 0;text-shadow:0 0 calc(var(--u)*.7) rgba(155,61,255,.75),0 0 calc(var(--u)*1.8) rgba(155,61,255,.35);transition:color .18s ease,transform .18s ease;opacity:0;transform:translateX(calc(var(--u)*-2))}
+.pm-logo{position:absolute;left:calc(var(--u)*2.4);top:calc(var(--u)*8.2);width:calc(var(--u)*31);pointer-events:none}
+.pm-logo img{display:block;width:100%;height:auto}
+
+
+.pm-menu{position:absolute;left:calc(var(--u)*4.5);top:calc(var(--u)*24.3);display:flex;flex-direction:column;gap:0;margin:0;padding:0}
+.pm-btn{all:unset;box-sizing:border-box;position:relative;display:block;cursor:pointer;font-size:calc(var(--u)*1.72);letter-spacing:.235em;line-height:1.2;color:#eef6ff;padding:calc(var(--u)*.45) calc(var(--u)*5) calc(var(--u)*.55) 0;text-shadow:0 0 calc(var(--u)*.5) rgba(0,0,0,.8);transition:color .18s ease,transform .18s ease,text-shadow .18s ease;opacity:0;transform:translateX(calc(var(--u)*-2))}
 .pm-in .pm-btn{animation:pm-slide .5s ease forwards;animation-delay:calc(var(--i)*60ms + 150ms)}
-.pm-btn::after{content:"";position:absolute;left:calc(var(--u)*-3.2);bottom:0;width:calc(var(--u)*26);height:2px;background:linear-gradient(90deg,#ffb347,rgba(255,179,71,.45) 55%,transparent);box-shadow:0 0 calc(var(--u)*.8) #ff9a1f;opacity:0;transition:opacity .18s ease}
-.pm-btn.pm-on{color:#ffc766;text-shadow:0 0 calc(var(--u)*.7) rgba(255,160,40,.85),0 0 calc(var(--u)*1.8) rgba(255,140,20,.4);transform:translateX(calc(var(--u)*.5))}
+.pm-btn::after{content:"";position:absolute;left:calc(var(--u)*-.9);bottom:calc(var(--u)*.05);width:calc(var(--u)*22.7);height:2px;background:linear-gradient(90deg,var(--t),rgba(25,230,255,.45) 55%,transparent);box-shadow:0 0 calc(var(--u)*.8) var(--t);opacity:0;transition:opacity .18s ease}
+.pm-btn.pm-on{color:#fff;text-shadow:0 0 calc(var(--u)*.7) rgba(25,230,255,.9),0 0 calc(var(--u)*1.8) rgba(25,230,255,.45);transform:translateX(calc(var(--u)*.3))}
 .pm-btn.pm-on::after{opacity:1;animation:pm-line 2.6s ease-in-out infinite}
-.pm-foot{position:absolute;left:calc(var(--u)*3.4);bottom:calc(var(--u)*3.4);font-size:calc(var(--u)*.85);letter-spacing:.2em;color:#b9a0e6;opacity:.8}
-.pm-sub{position:absolute;left:calc(var(--u)*5.3);top:calc(var(--u)*20.4);display:flex;flex-direction:column;gap:calc(var(--u)*2.4);opacity:0;transition:opacity .25s ease}
+.pm-sub{position:absolute;left:calc(var(--u)*4.5);top:calc(var(--u)*24.3);display:flex;flex-direction:column;gap:calc(var(--u)*1.2);opacity:0;transition:opacity .25s ease;max-width:calc(var(--u)*40)}
 .pm-sub.pm-show{opacity:1}
-.pm-sub h2{margin:0;font-size:calc(var(--u)*1.9);letter-spacing:.2em;color:#ffc766;text-shadow:0 0 calc(var(--u)*.8) rgba(255,160,40,.7);font-weight:700}
+.pm-sub h2{margin:0;font-size:calc(var(--u)*1.9);letter-spacing:.2em;color:#fff;text-shadow:0 0 calc(var(--u)*.8) rgba(25,230,255,.8);font-weight:700}
+.pm-sub p{margin:0;font-size:calc(var(--u)*1.1);line-height:1.6;letter-spacing:.06em;color:#cfe8f5;text-shadow:0 0 calc(var(--u)*.4) #000}
+.pm-sub table{border-collapse:collapse;font-size:calc(var(--u)*1.15);letter-spacing:.08em}
+.pm-sub th{font-weight:600;color:var(--t);text-align:left;padding:calc(var(--u)*.3) calc(var(--u)*2) calc(var(--u)*.3) 0;text-shadow:0 0 calc(var(--u)*.4) rgba(25,230,255,.6)}
+.pm-sub td{padding:calc(var(--u)*.3) calc(var(--u)*2) calc(var(--u)*.3) 0;color:#eef6ff}
 .pm-sub .pm-btn{opacity:1;transform:none;animation:none}
 .pm-menu.pm-hide{display:none}
-.pm-cr .pm-foot{display:none}
+.pm-cr .pm-logo{display:none}
 .pm-cred{position:absolute;inset:0;opacity:0;transition:opacity .25s ease;pointer-events:none}
 .pm-cred.pm-show{opacity:1}
-.pm-cred::before{content:"";position:absolute;left:calc(var(--u)*22);width:calc(var(--u)*56);top:calc(var(--u)*21);height:calc(var(--u)*33);background:radial-gradient(ellipse closest-side at center,rgba(6,2,15,.88) 0%,rgba(6,2,15,.78) 60%,transparent 100%);pointer-events:none}
+.pm-cred::before{content:"";position:absolute;left:calc(var(--u)*22);width:calc(var(--u)*56);top:calc(var(--u)*21);height:calc(var(--u)*33);background:radial-gradient(ellipse closest-side at center,rgba(4,10,24,.9) 0%,rgba(4,10,24,.8) 60%,transparent 100%);pointer-events:none}
 .pm-cview{position:absolute;left:calc(var(--u)*30);width:calc(var(--u)*40);top:calc(var(--u)*24);height:calc(var(--u)*27);overflow:hidden;-webkit-mask-image:linear-gradient(transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(transparent,#000 14%,#000 86%,transparent)}
 .pm-roll{text-align:center;transform:translateY(calc(var(--u)*9));animation:pm-roll 50s linear .3s forwards}
-.pm-ct{font-size:calc(var(--u)*3.2);font-weight:800;letter-spacing:.2em;color:#f1e8ff;text-shadow:0 0 calc(var(--u)*.4) rgba(155,61,255,.7);margin-bottom:calc(var(--u)*5)}
+.pm-ct{font-size:calc(var(--u)*3.2);font-weight:800;letter-spacing:.2em;color:#fff;text-shadow:0 0 calc(var(--u)*.4) rgba(25,230,255,.7);margin-bottom:calc(var(--u)*5)}
 .pm-cg{margin-bottom:calc(var(--u)*4)}
-.pm-ch{font-size:calc(var(--u)*1.05);letter-spacing:.34em;color:#b78cff;text-shadow:0 0 calc(var(--u)*.4) rgba(155,61,255,.6);margin-bottom:calc(var(--u)*.9)}
-.pm-cn{font-size:calc(var(--u)*1.75);letter-spacing:.12em;line-height:1.55;color:#f4eeff}
-.pm-cl{font-size:calc(var(--u)*1);line-height:1.6;color:#d9ccf5}
-.pm-cx{font-size:calc(var(--u)*1.5);letter-spacing:.1em;color:#ffc766;text-shadow:0 0 calc(var(--u)*.6) rgba(255,160,40,.6);margin:calc(var(--u)*6) 0 calc(var(--u)*2.5)}
-.pm-cc{font-size:calc(var(--u)*1.1);letter-spacing:.18em;color:#b9a0e6}
+.pm-ch{font-size:calc(var(--u)*1.05);letter-spacing:.34em;color:var(--t);text-shadow:0 0 calc(var(--u)*.4) rgba(25,230,255,.6);margin-bottom:calc(var(--u)*.9)}
+.pm-cn{font-size:calc(var(--u)*1.75);letter-spacing:.12em;line-height:1.55;color:#f2f9ff}
+.pm-cl{font-size:calc(var(--u)*1);line-height:1.6;color:#cfe3ee}
+.pm-cx{font-size:calc(var(--u)*1.5);letter-spacing:.1em;color:var(--t);text-shadow:0 0 calc(var(--u)*.6) rgba(25,230,255,.6);margin:calc(var(--u)*6) 0 calc(var(--u)*2.5)}
+.pm-cc{font-size:calc(var(--u)*1.1);letter-spacing:.18em;color:#a9c4d4}
 .pm-cred .pm-btn{opacity:1;transform:none;animation:none}
-.pm-cback{position:absolute;left:calc(var(--u)*5.3);bottom:calc(var(--u)*3.4);pointer-events:auto}
+.pm-cback{position:absolute;left:calc(var(--u)*4.5);bottom:calc(var(--u)*3.4);pointer-events:auto}
+@media (max-aspect-ratio:1/1){.pm-root{--u:min(2.6vw,1.7778vh);background-position:64% center}.pm-logo{width:calc(var(--u)*36)}.pm-root::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,10,24,.88) 0%,rgba(4,10,24,.6) 65%,rgba(4,10,24,.2) 100%);pointer-events:none}}
 @keyframes pm-roll{to{transform:translateY(calc(-100% + var(--u)*16))}}
 @keyframes pm-slide{to{opacity:1;transform:translateX(0)}}
-@keyframes pm-glow{0%,100%{opacity:.93}50%{opacity:1}}
 @keyframes pm-line{0%,100%{opacity:1}50%{opacity:.7}}
-@media (prefers-reduced-motion:reduce){.pm-roll{animation:none;transform:none}.pm-cview{overflow-y:auto;-webkit-mask-image:none;mask-image:none}.pm-logo,.pm-btn.pm-on::after{animation:none}.pm-in .pm-btn{animation-duration:.01s;animation-delay:0s}}
+@media (prefers-reduced-motion:reduce){.pm-roll{animation:none;transform:none}.pm-cview{overflow-y:auto;-webkit-mask-image:none;mask-image:none}.pm-btn.pm-on::after{animation:none}.pm-in .pm-btn{animation-duration:.01s;animation-delay:0s}}
 `;
 
 export interface MainMenu { reveal(): void; move(dir: -1 | 1): void; activate(): void; back(): boolean; destroy(): void; overlayOpen(): boolean }
@@ -56,9 +63,8 @@ export interface MainMenu { reveal(): void; move(dir: -1 | 1): void; activate():
 export function buildMainMenu(parent: HTMLElement, actions: MenuActions, initial = 0, revealNow = false): MainMenu {
   const style = document.createElement('style'); style.textContent = CSS;
   const root = document.createElement('div'); root.className = 'pm-root'; root.setAttribute('role', 'menu');
-  const logo = document.createElement('img'); logo.className = 'pm-logo'; logo.src = BASE + 'menu/menu-logo.png'; logo.alt = 'Phantom Strike'; logo.draggable = false;
+  const logo = document.createElement('div'); logo.className = 'pm-logo'; logo.setAttribute('aria-label', 'Phantom Strike'); { const im = document.createElement('img'); im.src = BASE + 'menu/phantom-strike-logo.png'; im.alt = ''; im.draggable = false; logo.append(im); }
   const list = document.createElement('div'); list.className = 'pm-menu';
-  const foot = document.createElement('div'); foot.className = 'pm-foot'; foot.textContent = 'DUTCH GAME STUDIOS';
   const btns: HTMLButtonElement[] = [];
   let cur = 0, panel: HTMLDivElement | null = null, timer = 0, dead = false;
   const mark = (i: number, sound: boolean): void => {
@@ -72,11 +78,12 @@ export function buildMainMenu(parent: HTMLElement, actions: MenuActions, initial
     btns.push(b); list.append(b);
   });
   cur = initial; btns[cur].classList.add('pm-on');
-  root.append(logo, list, foot); parent.append(style, root);
+  root.append(logo, list); parent.append(style, root);
   const reveal = (): void => { if (!dead) requestAnimationFrame(() => root.classList.add('pm-in')); };
   if (revealNow) reveal();
 
-  const closePanel = (): boolean => { if (!panel) return false; const p = panel; panel = null; scroller = null; p.remove(); list.classList.remove('pm-hide', 'pm-cr'); playMenuBack(); return true; };
+  let panelAct: (() => void) | null = null; // Enter/A på en undersida med en huvudåtgärd (QUIT NOW)
+  const closePanel = (): boolean => { if (!panel) return false; const p = panel; panel = null; panelAct = null; scroller = null; p.remove(); list.classList.remove('pm-hide', 'pm-cr'); playMenuBack(); return true; };
   let scroller: HTMLElement | null = null;
   const openCredits = (): void => { // eftertexter: långsam CSS-rullning (stängs av vid prefers-reduced-motion, då går listan att skrolla med upp/ner), BACK nere till vänster
     list.classList.add('pm-hide'); root.classList.add('pm-cr');
@@ -84,6 +91,32 @@ export function buildMainMenu(parent: HTMLElement, actions: MenuActions, initial
     const view = document.createElement('div'); view.className = 'pm-cview'; view.append(buildCredits()); scroller = view;
     const back = document.createElement('button'); back.type = 'button'; back.tabIndex = -1; back.className = 'pm-btn pm-on pm-cback'; back.textContent = 'BACK'; back.addEventListener('click', () => { closePanel(); });
     p.append(view, back); root.append(p); panel = p; requestAnimationFrame(() => p.classList.add('pm-show'));
+  };
+  const mkPage = (title: string, body: (p: HTMLDivElement) => void, backLabel = 'BACK'): void => {
+    list.classList.add('pm-hide');
+    const p = document.createElement('div'); p.className = 'pm-sub'; const h = document.createElement('h2'); h.textContent = title; p.append(h); body(p);
+    const back = document.createElement('button'); back.type = 'button'; back.tabIndex = -1; back.className = 'pm-btn pm-on'; back.textContent = backLabel; back.addEventListener('click', () => { closePanel(); });
+    p.append(back); root.append(p); panel = p; requestAnimationFrame(() => p.classList.add('pm-show'));
+  };
+  const openLeaders = (): void => mkPage('LEADERBOARDS', (p) => { // lokala rekord ur webbläsarens lagring (samma data som slutskärmen sparar), per skepp och bana
+    const t = document.createElement('table'), hr = t.insertRow();
+    for (const h of ['LEVEL', 'PHANTOM', 'RAPTOR']) { const c = document.createElement('th'); c.textContent = h; hr.append(c); }
+    for (let lv = 1; lv <= 4; lv++) { const r = t.insertRow(); r.insertCell().textContent = String(lv); for (const id of ['klinga', 'jakt']) r.insertCell().textContent = getRecord(id, lv) ? getRecord(id, lv).toLocaleString('en-US') : '—'; }
+    const note = document.createElement('p'); note.textContent = 'Best scores on this device.'; p.append(t, note);
+  });
+  const openQuit = (): void => { // en webbsida får inte stänga en flik som användaren öppnat själv: försök, och visa annars ett tydligt besked
+    let quitBtn: HTMLButtonElement | null = null, msg: HTMLParagraphElement | null = null;
+    mkPage('QUIT GAME', (p) => {
+      msg = document.createElement('p'); msg.textContent = 'Leave Phantom Strike?';
+      quitBtn = document.createElement('button'); quitBtn.type = 'button'; quitBtn.tabIndex = -1; quitBtn.className = 'pm-btn'; quitBtn.textContent = 'QUIT NOW';
+      const doQuit = (): void => {
+        window.close(); // fungerar bara om fliken öppnades av skript eller i en app-miljö
+        timer = window.setTimeout(() => { if (!dead && msg) msg.textContent = 'Your browser does not allow a game to close its own tab. You can close this tab or window yourself to exit (Ctrl+W, or Cmd+W on Mac).'; }, 250);
+      };
+      quitBtn.addEventListener('click', doQuit); panelAct = doQuit;
+      p.append(msg, quitBtn);
+    }, 'CANCEL');
+    panel?.querySelectorAll('.pm-btn').forEach((b) => b.classList.toggle('pm-on', b === quitBtn)); // Enter = QUIT NOW, Escape/B/CANCEL = tillbaka
   };
   const openPage = (title: string): void => { // tom undersida: samma bakgrund, logotyp och stil, och en väg tillbaka (inget innehåll än)
     list.classList.add('pm-hide');
@@ -96,16 +129,16 @@ export function buildMainMenu(parent: HTMLElement, actions: MenuActions, initial
   };
   function activate(): void {
     if (dead) return;
-    if (panel) { closePanel(); return; }
+    if (panel) { if (panelAct) panelAct(); else closePanel(); return; }
     const id = ITEMS[cur].id; playMenuSelect();
     switch (id) {
       case 'start': go(actions.start); break;
       case 'ship': go(actions.shipSelect); break;
-      case 'leaders': openPage('LEADERBOARDS'); break;
+      case 'leaders': openLeaders(); break;
       case 'archives': openPage('ALIEN ARCHIVES'); break;
       case 'options': openPage('OPTIONS'); break;
       case 'credits': openCredits(); break;
-      case 'quit': openPage('QUIT GAME'); break; // webbversionen kan inte stänga fliken: en tom undersida som övriga
+      case 'quit': openQuit(); break;
     }
   }
   return {

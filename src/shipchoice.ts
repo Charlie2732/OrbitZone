@@ -3,7 +3,7 @@ import type { ShipModelId } from './shipmodel';
 
 const KEY = 'phantomstrike.ship';
 /** De skepp man kan välja mellan i menyn. */
-export const PICKABLE: { id: ShipModelId; label: string }[] = [{ id: 'klinga', label: 'PHANTOM' }, { id: 'jakt', label: 'RAPTOR' }];
+export const PICKABLE: { id: ShipModelId; label: string }[] = [{ id: 'klinga', label: 'PHANTOM' }]; // Raptor tillfälligt dold (lägg tillbaka { id: 'jakt', label: 'RAPTOR' } för att återaktivera); sparat val 'jakt' ger Phantom
 
 export function savedShip(): ShipModelId {
   try { const v = localStorage.getItem(KEY); return PICKABLE.some((p) => p.id === v) ? (v as ShipModelId) : 'klinga'; } catch { return 'klinga'; }

@@ -7,6 +7,8 @@ export interface ShipFacts {
   name: string;
   colour: string;
   weapon: string;
+  /** Flygegenskaper (valfri), räknade ur spelets egna värden. */
+  flight?: string;
   /** Skeppets historia, en kort rad överst i infotexten (valfri). */
   story?: string;
   rows: [label: string, title: string, detail: string][];
@@ -31,8 +33,9 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
   return {
     klinga: {
       name: 'PHANTOM',
-      colour: '#d94dff',
-      story: 'Recovered from a crash site and reverse-engineered by humans, this alien interceptor still hides secrets. It can vanish without a trace. The crew calls it Phantom.',
+      colour: '#19e6ff',
+      story: 'A human refit of a recovered alien interceptor, now flown on its own gravity technology: twin gravity cores behind the cockpit drive it, and the hull pivots on the spot. It can still vanish without a trace. The crew calls it Phantom.',
+      flight: `GRAVITY DRIVE: reaches 95% of top speed in ${num(Math.log(20) / TUNING.alnAccX, 2)} s sideways and ${num(Math.log(20) / TUNING.alnAccY, 2)} s up and down, reverses at once (rate ${num(TUNING.alnRevX, 0)}), but glides ${num(TUNING.shipSpeedAngular / TUNING.alnBrakeX)} units when you let go. GRAVITY PIVOT: the direction change is instant; the hull turns in ${num(TUNING.alrTime)} s (visual only).`,
       weapon: `one shot from the nose, ${num(rate)} shots/s, range ${range} units`,
       rows: [
         ['SPECIAL [V]', 'OVERDRIVE', `fire rate x${num(od)} for ${num(TUNING.burstTime)} s, recharge ${num(TUNING.burstCooldown, 0)} s`],
@@ -43,11 +46,13 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
         `Highest fire rate: ${num(rate * od)} shots/s in overdrive, against ${num(rate)} normally.`,
         'The shock wave also wipes enemy shots, so it works as an emergency button.',
         `The cloak makes you untouchable for ${num(CLOAK_TIME, 0)} s, and you can still steer and shoot.`,
+        `Gravity drive: quick to accelerate and to reverse (95% of top speed in ${num(Math.log(20) / TUNING.alnAccX, 2)} s).`,
       ],
       limits: [
         `The shock wave only reaches ${num(TUNING.bombRange, 0)} units around you.`,
         `Overdrive lasts ${num(TUNING.burstTime)} s and then needs ${num(TUNING.burstCooldown, 0)} s to recharge.`,
         `Slow motion from a perfect cloak comes at most once every ${num(TUNING.slowEvery, 0)} s.`,
+        `The gravity drive glides: ${num(TUNING.shipSpeedAngular / TUNING.alnBrakeX)} units to a stop at full speed, so stopping precisely takes practice.`,
       ],
     },
     jakt: {
@@ -140,6 +145,8 @@ export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
   two.append(list('STRENGTHS', f.strengths, '#6dffb0', '+'), list('LIMITS', f.limits, '#ff8a7a', '−'));
   const wp = document.createElement('div');
   wp.textContent = nb(`WEAPON: ${f.weapon}`);
+  const fl = document.createElement('div');
+  if (f.flight) { fl.textContent = nb(f.flight); Object.assign(fl.style, { font: `clamp(10px, 0.9vw, 12px) ${MONO}`, color: '#b9c8f5', marginTop: 'clamp(6px, 1vh, 10px)', padding: '0 4px' }); }
   Object.assign(wp.style, { font: `clamp(10px, 0.9vw, 12px) ${MONO}`, color: '#b9c8f5', marginTop: 'clamp(8px, 1.2vh, 14px)', padding: '0 4px' });
   const same = document.createElement('div');
   same.textContent = 'SAME ON BOTH: ' + sharedFacts().map(([k, v]) => `${k.toLowerCase()} ${v}`).join('  \u00B7  ');
@@ -151,7 +158,7 @@ export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
     Object.assign(st.style, { minHeight: 'var(--storyh, 0px)', font: `italic clamp(11px, 1vw, 13px) ${MONO}`, color: '#e6c8ff', lineHeight: '1.4', marginBottom: 'clamp(6px, 1vh, 10px)', padding: '0 4px' });
     root.append(st);
   }
-  root.append(cards, two, wp, same);
+  root.append(cards, two, wp, ...(f.flight ? [fl] : []), same);
   return root;
 }
 
@@ -161,7 +168,7 @@ export interface ShipSummary { name: string; sub: string; tagline: string; colou
 export function shipSummary(id: 'klinga' | 'jakt'): ShipSummary {
   if (id === 'klinga') {
     return {
-      name: 'PHANTOM', sub: 'ALIEN INTERCEPTOR', colour: '#d94dff', tagline: 'Recovered from a crash site. Reverse-engineered by humans.',
+      name: 'PHANTOM', sub: '', colour: '#19e6ff', tagline: 'A human refit of an alien interceptor, driven by gravity cores.',
       items: [
         { key: 'V', title: 'OVERDRIVE', text: `${num(TUNING.burstMul)}× fire rate · ${num(TUNING.burstTime)} s · ${num(TUNING.burstCooldown, 0)} s recharge` },
         { key: 'B', title: 'SHOCK WAVE', text: `${num(TUNING.bombRange, 0)}-unit radius · destroys enemies and shots` },

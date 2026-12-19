@@ -14,7 +14,8 @@ describe('Huvudmeny (fas A)', () => {
   it('riktiga knappar, och bara START GAME och SHIP SELECT har egen funktion; övriga är tomma undersidor med väg tillbaka', () => {
     expect(menuSource).toMatch(/createElement\('button'\)/);
     expect(menuSource).toMatch(/case 'start': go\(actions\.start\)/); expect(menuSource).toMatch(/case 'ship': go\(actions\.shipSelect\)/);
-    for (const k of ['leaders', 'archives', 'options', 'quit']) expect(menuSource).toMatch(new RegExp("case '" + k + "': .*openPage[(]"));
+    for (const k of ['archives', 'options']) expect(menuSource).toMatch(new RegExp("case '" + k + "': .*openPage[(]"));
+    expect(menuSource).toMatch(/case 'leaders': openLeaders[(][)]/); expect(menuSource).toMatch(/case 'quit': openQuit[(][)]/); // D1: riktiga sidor (lokala rekord) och QUIT med besked
     expect(menuSource).toMatch(/'BACK'/);
   });
   it('prestandakrav: ingen 3D, inga intervall eller rAF-loopar, ingen shader; allt tas bort när spelet startar', () => {
@@ -22,8 +23,8 @@ describe('Huvudmeny (fas A)', () => {
     expect(menuSource).toMatch(/destroy\(\)[^\n]*clearTimeout/); expect(menuSource).toMatch(/root\.remove\(\); style\.remove\(\)/);
     expect(titleSource).toMatch(/start: \(\) => \{[^}]*menu\?\.destroy\(\)[^}]*el\?\.remove\(\)/);
   });
-  it('ingen PRESS START-skärm, inget window.close, knapparna har sin stil (klass), och SHIP SELECT har BACK med städning', () => {
-    expect(titleSource).not.toMatch(/PRESS START/); expect(menuSource).not.toMatch(/window\.close/);
+  it('ingen PRESS START-skärm, window.close bara i QUIT GAME (med tydligt besked om webbläsaren vägrar), knapparna har sin stil (klass), och SHIP SELECT har BACK med städning', () => {
+    expect(titleSource).not.toMatch(/PRESS START/); expect(menuSource.match(/window[.]close[(][)]/g)?.length).toBe(1); expect(menuSource).toMatch(/does not allow a game to close its own tab/);
     expect(menuSource).toMatch(/b\.className = 'pm-btn'/);
     expect(shipSelectSource).toMatch(/'BACK'/); expect(shipSelectSource).toMatch(/getAnimations\(\{ subtree: true \}\)/);
   });
@@ -34,6 +35,6 @@ describe('Huvudmeny (fas A)', () => {
   });
   it('bakgrund och logotyp finns som resurser, och referensbilden ligger inte i public (alltså inte i produktionsbygget)', () => {
     const files = Object.keys(import.meta.glob('../../public/menu/*')).map((f) => f.split('/').pop());
-    expect(files).toContain('menu-background.webp'); expect(files).toContain('menu-logo.png'); expect(files.some((f) => /reference/i.test(f ?? ''))).toBe(false);
+    expect(files).toContain('phantom-menu-background.png'); expect(files.some((f) => /reference/i.test(f ?? ''))).toBe(false);
   });
 });

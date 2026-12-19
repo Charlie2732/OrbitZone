@@ -6,13 +6,13 @@ const store = new Map<string, string>();
 
 describe('skeppsval i menyn', () => {
   afterEach(() => store.clear());
-  it('klinga är standard och menyn har klinga och jakt', () => {
+  it('klinga är standard och menyn har tillfälligt bara klinga (Raptor dold)', () => {
     expect(savedShip()).toBe('klinga');
-    expect(PICKABLE.map((p) => p.id)).toEqual(['klinga', 'jakt']);
+    expect(PICKABLE.map((p) => p.id)).toEqual(['klinga']);
   });
-  it('valet sparas och läses tillbaka; ogiltigt värde ger klinga', () => {
+  it('ett sparat Raptor-val (eller ogiltigt värde) ger klinga medan Raptor är dold', () => {
     saveShip('jakt');
-    expect(savedShip()).toBe('jakt');
+    expect(savedShip()).toBe('klinga'); // återaktiveras när 'jakt' läggs tillbaka i PICKABLE
     store.set('phantomstrike.ship', 'hammare');
     expect(savedShip()).toBe('klinga');
   });
