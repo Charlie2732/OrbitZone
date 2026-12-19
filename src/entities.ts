@@ -11,7 +11,7 @@ import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
-import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, type EnemyKind, type BulletKind } from './enemies';
+import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, hunterUnit, hunterUnitRef, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, type EnemyKind, type BulletKind } from './enemies';
 import { avoidVector } from './collision';
 import { WaveDirector, WD_ALERT, WD_SWARM, WD_HEAVY, WD_QUIET, WD_WARNING, WD_BOSS, WD_MAX_ALIVE } from './wavedirector';
 import { Coordinator, Tactics, ANCHOR_CAP, K_ENF, K_INT, K_GEM, K_HUN, W_ENF, W_INT, W_GEM, W_HUN } from './coordinator';
@@ -1512,8 +1512,8 @@ export class Game {
         if (b.think <= 0) { b.think = HUN_THINK * (0.9 + 0.2 * b.react); hunThink(b, ship.velTheta * RADIUS, ship.velY, ship.facing, this.aiCloaked); }
         const contact = (ENEMY_DEFS.fat.radius * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
         const prev = b.state;
-        const U = hunterUnit(), lanceOk = b.lState === 0 && this.time >= b.lReady && this.hunLive + this.hunChg < 2 && this.time + b.lWarn - this.hunLastFire >= 2 && !this.aiCloaked && this.ship.cryoT <= 0; // Predator Lance: redo, kapacitet, 2 s globalt, inte under Cryo (rättvisespärr, ingen AI-information)
-        hunSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.hunAtt < 2 && this.time - this.hunLastStart > 2 && !this.aiCloaked, Y_MIN, Y_MAX, lanceOk ? HUN_LANCE_MIN + HUN_MUZZLE_FWD * U + 0.5 : 0, !this.onScreen || this.onScreen(e.theta));
+        const lanceOk = b.lState === 0 && this.time >= b.lReady && this.hunLive + this.hunChg < 2 && this.time + b.lWarn - this.hunLastFire >= 2 && !this.aiCloaked && this.ship.cryoT <= 0; // Predator Lance: redo, kapacitet, 2 s globalt, inte under Cryo (rättvisespärr, ingen AI-information)
+        hunSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.hunAtt < 2 && this.time - this.hunLastStart > 2 && !this.aiCloaked, Y_MIN, Y_MAX, lanceOk ? HUN_LANCE_MIN + HUN_MUZZLE_FWD * hunterUnitRef() + 0.5 : 0, !this.onScreen || this.onScreen(e.theta));
         if (prev !== HUN_COMMIT && b.state === HUN_COMMIT) { this.hunAtt++; this.hunLastStart = this.time; } // en attackplats tas (högst två, minst 2 s mellan starter)
         this.hunLance(e, b, ship, prev, lanceOk, dt, hooks);
         if (hunAttacking(b)) this.hunAttNext++;

@@ -15,7 +15,7 @@ const mk = (n = 1, phase = 2.3) => {
   return g;
 };
 const dist = (g: Game, i = 0) => { const e = g.enemies[i]; return Math.hypot(angleDiff(g.ship.theta, e.theta) * RADIUS, g.ship.y - e.y); };
-const contact = () => (1.05 * 1.5 * ((1 + TUNING.enemyScale) / 2) * 0.82 + TUNING.shipHit) * TUNING.modelScale;
+const contact = () => (1.05 * 1.5 * ((1 + 1.15) / 2) * 0.82 + TUNING.shipHit) * TUNING.modelScale;
 
 describe('Gemini-hjärnan (Analytikern)', () => {
   it('personligheten ligger inom de godkända värdena och är densamma för samma frö', () => {

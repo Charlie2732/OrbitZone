@@ -82,10 +82,11 @@ if (IS_MOBILE) TUNING.shipSpeedVertical = Math.min(20, TUNING.shipSpeedVertical 
 // Fingerstyrning: kameran närmare (allt större) och halv träffyta, eftersom elden och styrningen är enklare att hantera då.
 if (IS_MOBILE) { TUNING.camMobile = 0.8; TUNING.shipHit /= 2; }
 // Skeppsvalet: jakt har standardstorlek 1,2 (klinga 1,1) och träffytan växer med samma andel. Byts valet i menyn räknas båda om från klingas värden.
-const BASE_SCALE = TUNING.shipScale, BASE_HIT = TUNING.shipHit;
+const BASE_SCALE = TUNING.shipScale, BASE_HIT = TUNING.shipHit, HIT_REF_SCALE = 1.1;
 function applyShip(id: ShipModelId): void {
   const k = id === 'jakt' ? JAKT_SCALE / BASE_SCALE : 1;
-  TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * k;
+  const kHit = id === 'jakt' ? JAKT_SCALE / HIT_REF_SCALE : 1; // träffytan räknas från den ursprungliga storleken 1,1 (den synliga storleken 1,3 ändrar inte Raptors träffyta)
+  TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * kHit;
   game.raptor = id === 'jakt'; // Raptor: robotar i stället för bomben
   game.gravityFlight = id === 'klinga'; // Phantom (Mark II): Alien-flygprofilen (gfdProfile 2) är ordinarie flygfysik, även i produktion
   game.burst = id === 'klinga'; // Phantom: överdrift på V/X (bomben är kvar)

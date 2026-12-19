@@ -163,15 +163,16 @@ describe('Kombinationer: hela bossfighten, alla förmågor aktiverade i produkti
     for (const seed of [1, 2, 3, 4, 5]) {
       resetTuning(); TUNING.boss1AmbushFirst = 6; TUNING.boss1ComboFirst = 4; TUNING.boss1AmbushCool = 12; // tidigare första gången: attackernas egna vilor och förvarningar är oförändrade
       const g = new Game(0, true), h = mkH(); applyProductionConfig(g); g.bossSeed = seed; g.invincible = true; g.startBoss(h); g.boss.enter = 0; const b = g.boss;
-      let prev = 0, lastFired = 0, lastEnd = -1, t = 0, quiet = 0, tractorWas = false;
+      let prev = 0, lastFired = 0, lastEnd = -1, t = 0, quiet = 0, tractorWas = false, wasAmb = false, tractorFired = 0;
       for (let i = 0; i < 120 * 90; i++) {
         t = i * DT; const fire = (i % 30) < 22; const inp: Input = { moveX: Math.sin(t * 0.7) * 0.9, moveY: Math.sin(t * 0.43) * 0.6, fire, fireDir: Math.sin(t * 0.7) >= 0 ? 1 : -1 };
         g.update(DT, inp, h); if (b.hp < b.maxHp * 0.6) b.hp = b.maxHp; // bossen får inte dö: hela slaget ska pågå
         const n = busy(b); if (n > 1) simul++; if (n > 0 && prev === 0) attacks++; if (n === 0) quiet += DT; else quiet = 0; passive = Math.max(passive, quiet); prev = n;
         const f = g.brain.comboFired.reduce((a, c) => a + c, 0);
+        if (!b.ambush && wasAmb) lastEnd = t; wasAmb = b.ambush; // gapet räknas från Ambushens verkliga slut (tidigare sattes lastEnd aldrig, så gapkontrollen mätte ingenting)
         if (f > lastFired) { lastFired = f; if (b.burstNear > 0) tractorWithBurst++; if (lastEnd >= 0 && t - lastEnd < 0.55) gapBad++; }
-        if (b.tractor && !tractorWas && g.brain.comboFired[4] > 0 && b.burstNear > 0) tractorWithBurst++; tractorWas = b.tractor;
-        if (!b.ambush && n === 0) lastEnd = lastEnd < 0 ? -1 : lastEnd;
+        if (b.tractor && !tractorWas && g.brain.comboFired[4] > tractorFired && b.burstNear > 0) tractorWithBurst++; // bara en Tractor som är själva uppföljningen (en ordinarie Tractor har ingen Burst-spärr och ingår inte i kravet)
+        tractorFired = g.brain.comboFired[4]; tractorWas = b.tractor;
         if (i % 120 === 0 && g.enemyBullets.length) { /* skott rensas av spelet */ }
       }
       fired += g.brain.comboFired.reduce((a, c) => a + c, 0); g.brain.comboFired.forEach((c, k) => { if (c > 0) ids.add(k); });

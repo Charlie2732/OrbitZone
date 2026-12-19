@@ -33,6 +33,8 @@ export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> 
 /** Hunters vapenpipor (klornas främre spetsar, uppmätta i den korrigerade modellramen: främre spetsar vid x 0,45–0,49 och y ±0,129, i modellens normaliserade enhet). hunterUnit = en normaliserad enhet i spelenheter. */
 export const HUN_MUZZLE_FWD = 0.47, HUN_MUZZLE_UP = 0.13;
 export const hunterUnit = (): number => 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale;
+/** Hunters enhet vid designstorleken 1,15: positioneringen (var Hunter ska ligga för ett skott) ska inte ändras av den synliga storleken. */
+export const hunterUnitRef = (): number => 13 * modelUnit() * ENEMY_SIZE * 0.55 * 1.15;
 export const hunterNose = (): number => 0.5 * 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale;
 export const BULLET_RADIUS: Record<BulletKind, number> = { klot: 0.35, mina: 0.3, lang: 0.4, drop: 0.35, laser: 0.35, boll: 0.25, spjut: 0.2, gift: 0.5, plasma: 0.3, burst: 0.42, tung: 0.3, plasmasalva: 0.22, cryo: 0.3, lans: 0.22 }; // tung = Enforcers Heavy Plasma Bolt: träffytan motsvarar den synliga kärnan, inte glöden
 

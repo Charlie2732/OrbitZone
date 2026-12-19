@@ -176,7 +176,8 @@ describe('Bossfaser: hela bossfighten med alla förmågor i produktionskonfigura
     expect(trans).toBe(3); expect(hits).toBeGreaterThan(0); expect(drops).toBeGreaterThan(0); expect(moved).toBeGreaterThan(0);
   }, 100000);
   it('väjning vid de högre farterna: i fas 2 och 3 väjer bossen lika ofta som i fas 1 (minst 80 %), och väjningens acceleration och ryck ligger inom gränserna', () => {
-    const e = HP.map((hp) => { let n = 0; for (const seed of [1, 2, 3, 4]) n += fight(hp, seed, 60, true).evades; return n; }); console.log('evades per fas', e.join(' '));
+    // tolv fasta frön: fyra räckte inte (fas 3 gav 14 mot 21 i fas 1 vid ett frösvar, medan tolv frön ger 49–52 i alla faser och samma kvot vid båda storlekarna). Kravet (minst 80 % av fas 1) är oförändrat.
+    const e = HP.map((hp) => { let n = 0; for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) n += fight(hp, seed, 60, true).evades; return n; }); console.log('evades per fas', e.join(' '));
     expect(e[0]).toBeGreaterThan(8); expect(e[1]).toBeGreaterThanOrEqual(e[0] * 0.8); expect(e[2]).toBeGreaterThanOrEqual(e[0] * 0.8);
     let acc = 0, jerk = 0, steps = 0;
     for (const seed of [1, 2]) {
