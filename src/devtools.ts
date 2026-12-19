@@ -46,8 +46,8 @@ export function installDevTools(game: Game, level: number, search: string, proje
   // Raptor WEAPON UP-test (bara dev): ?raptorwu=9 sätter takten (0/saknas = nuvarande 6/s), &wu håller WEAPON UP på, &pierceon håller Pierce på
   const rw = q.get('raptorwu'); if (rw !== null && /^[0-9]{1,2}$/.test(rw)) TUNING.raptorWuRate = Number(rw);
   if (q.has('fxgammal')) game.visualFx = false; // &fxgammal: de gamla stridseffekterna (före/efter)
-  const keepWu = q.has('wu'), keepPierce = q.has('pierceon');
-  const keep = keepWu || keepPierce ? (g: Game) => { if (keepWu) g.weaponT = TUNING.weaponUpTime; if (keepPierce && g.pierce) g.burstT = TUNING.pierceTime; } : null;
+  const keepWu = q.has('wu'), keepPierce = q.has('pierceon') || q.has('odon'); // &pierceon (Raptor) / &odon (Phantom Overdrive): håller förmågan på
+  const keep = keepWu || keepPierce ? (g: Game) => { if (keepWu) g.weaponT = TUNING.weaponUpTime; if (keepPierce && (g.pierce || g.burst)) g.burstT = g.pierce ? TUNING.pierceTime : TUNING.burstTime; } : null;
   if (q.has('fxtest') && level === 1) { // ?fxtest: en av varje typ står stilla framför skeppet inom skotträckvidd (9–24 enheter) (träffreaktion, explosioner, intensiv eld); i konsolen: __fxFlash() blinkar alla fyra
     game.setMix(['skold', 'spets', 'tvilling', 'fat']);
     (window as unknown as { __fxFlash: () => void }).__fxFlash = () => { for (const e of game.enemies) if (e.alive) { e.hitFlash = HIT_FLASH; e.flashGap = HIT_FLASH + HIT_FLASH_GAP; } };

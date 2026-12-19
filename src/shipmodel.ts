@@ -12,13 +12,33 @@ export type ShipModelId = 'klinga' | 'skepp2' | 'jakt';
  * Per modell: fil, motorernas avstånd ut från mitten som andel av längden (uppmätt på modellens akter) och om de gröna
  * neonlinjerna i texturen ska glöda. Båda ligger med nosen längs -x i filen, så MODEL_ROT gäller båda.
  */
-export const SHIP_MODELS: Record<ShipModelId, { file: string; engineSide: number; neon: boolean; blue?: boolean; engineY?: number; light?: boolean; flameSize?: number; magenta?: boolean; energy?: boolean; tilt?: number }> = {
+export type ShipModelDef = { file: string; engineSide: number; neon: boolean; blue?: boolean; engineY?: number; light?: boolean; flameSize?: number; magenta?: boolean; energy?: boolean; tilt?: number; wraith?: boolean; rot?: [number, number, number]; purple?: boolean; teal?: boolean };
+/** Phantom: Wraith Edition (dev-only A/B, `?wraith`): Phantom_Wraith_Reference_Game.glb, 20 000 trianglar, egen PBR och emissive (bevaras oförändrat). Samma Phantom-beteende som klinga (väljs bara för utseendet). */
+export const WRAITH_MODEL: ShipModelDef = { file: 'Phantom_Wraith_Reference_Game.glb', engineSide: 0.2, engineY: 0, neon: false, wraith: true, purple: true, flameSize: 0.7, tilt: 20 }; // tilt 40°: vänder skeppets ovansida mot kameran (som referensbilden); uppmätt genom att titta, se CLAUDE.md
+/** Wraith-skrovets färgton (dev-färgväljaren i panelen; vitt = GLB:ns egen basfärg). */
+export const WRAITH_TUNE = { tint: '#ffffff', mkTint: '#5a5a5a' };
+/** Phantom Mark II (dev-only A/B, ?markii / ?markiihigh): 30 000 respektive 65 000 trianglar. Motorutloppen uppmätta ur geometrin: bakkanten x = +0,95 i filen (0,5 av längden 1,902), två utlopp på z = ±0,19 (0,10 av längden), y ≈ 0; radie ca 0,06. Samma Phantom-beteende som klinga. */
+export const MARKII_MODEL: ShipModelDef = { file: 'Phantom_MarkII_Game.glb', engineSide: 0.1, engineY: -0.002, neon: false, wraith: true, teal: true, flameSize: 0.62, tilt: 15 };
+export const MARKII_HIGH_FILE = 'Phantom_MarkII_High.glb';
+export const SHIP_MODELS: Record<ShipModelId, ShipModelDef> = {
   // Phantom = phantom4.glb: nosen längs -x som de andra. Två motorkapslar bak på z = ±0,118 av längden 0,96; ingen motorlåga utan ett rosa energisken (energy).
   klinga: { file: 'phantom4.glb', engineSide: 0.123, engineY: 0.008, neon: false, magenta: true, energy: true },
   skepp2: { file: 'skepp2.glb', engineSide: 0.104, neon: true }, // motorerna på z = ±0,198 av längden 1,905
   // jakt = Raptor, modellen x09.glb: nosen längs -x; två runda utblås på z = ±0,144 och y = −0,082, radie 0,06 (längden 1,903, uppmätt på användarens bakifrånbild, spännvidd 1,605); blå motorlåga som är lika tjock som utblåset, ljusa detaljer i texturen glöder
   jakt: { file: 'x09.glb', engineSide: 0.0757, engineY: -0.043, neon: false, blue: true, light: true, flameSize: 0.65 },
 };
+
+/**
+ * Phantom Wraith (Phantom_Wraith_Reference_Game.glb): behåller GLB:ns egna PBR-material (basfärg, normal, metall/råhet), emissive-textur och emissive-styrka oförändrade; bara osynlighetsskuggan läggs till.
+ */
+export function glowWraith(m: THREE.MeshStandardMaterial): void {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uCloak = phantomCloak.uCloak;
+    shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vCl;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCl = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying vec3 vCl; uniform float uCloak;' + CLOAK_NOISE + 'void main() {').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (clPiece(vCl) < clThr(uCloak)) discard;');
+  };
+  m.customProgramCacheKey = () => 'phantomwraith';
+}
 
 /**
  * Phantom (phantom4.glb): de rosa och magenta områdena i texturen (linjer, kärna, motorkapslar) lyser starkt så att bloom tar dem.
@@ -46,10 +66,10 @@ export const MODEL_ENGINES: { x: number; y: number; z: number }[] = [];
  * Laddar modellen, vrider den rätt, centrerar den och skalar så att längden (x) blir `length` världsenheter.
  * Returnerar en grupp med origo i skeppets mitt.
  */
-export async function loadShipModel(url: string, length: number, tilt = 0): Promise<THREE.Group> {
+export async function loadShipModel(url: string, length: number, tilt = 0, rot: [number, number, number] = MODEL_ROT): Promise<THREE.Group> {
   const gltf = await new GLTFLoader().loadAsync(url);
   const inner = gltf.scene;
-  inner.rotation.set(...MODEL_ROT);
+  inner.rotation.set(...rot);
   inner.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(inner);
   const size = box.getSize(new THREE.Vector3());
@@ -62,6 +82,7 @@ export async function loadShipModel(url: string, length: number, tilt = 0): Prom
   wrap.scale.setScalar(k);
   wrap.rotation.x = tilt;
   pivot.add(wrap);
+  pivot.userData.wrap = wrap; // lutningen kan ändras i efterhand (dev: Wraith-reglaget)
   pivot.userData.size = size.clone().multiplyScalar(k); // x = längd, y = höjd, z = spännvidd
   return pivot;
 }

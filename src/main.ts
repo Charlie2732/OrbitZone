@@ -253,11 +253,12 @@ const BOSS_SLOW_TIME = 2.4; // slow motion när bossen dör (s)
 let bossSlowLeft = 0;
 /** Hur tung en fiende känns när den dör: skakning, hit-stop och vibration skalas med den. */
 const KILL_WEIGHT: Record<string, number> = { krigsskepp: 1.6, dronare: 1.5, jagare: 1.3, halvmane: 1.1, fat: 1.1, spets: 0.8, tefat: 0.8 };
+const FULL_QUALITY = (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && new URLSearchParams(window.location.search).has('fullkvalitet');
 let slowLeft = 0, saves = 0;
 function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
   last = now;
-  quality.update(dt);
+  if (!FULL_QUALITY) quality.update(dt); // dev: &fullkvalitet = ingen adaptiv kvalitetssänkning (nivå 1 hela tiden)
   const intro = updateIntro(dt);
   const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
   if (title && !intro) { startMenuMusic(); revealMenu(); } // musiken börjar så fort startsidan kommer, efter studiobilden

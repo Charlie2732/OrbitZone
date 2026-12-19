@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loadShipModel, loadInstancedModel, glowMagenta, SHIP_MODELS, type ShipModelId } from './shipmodel';
+import { loadShipModel, loadInstancedModel, glowMagenta, glowWraith, SHIP_MODELS, WRAITH_MODEL, MARKII_MODEL, MARKII_HIGH_FILE, WRAITH_TUNE, type ShipModelId } from './shipmodel';
 import { CloakPass, CLOAK_LAYER, phantomCloak } from './cloak';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -790,24 +790,53 @@ export class Renderer {
     });
   }
 
+  private wraithMats: THREE.MeshStandardMaterial[] = [];
+  private studioEnv: THREE.Texture | null = null; // Mark II: statisk studiomiljö, PMREM skapas en gång (lat) och återanvänds
+  private makeStudioEnv(): THREE.Texture {
+    // Mörkt rum med några stora, mjuka ljuspaneler (nyckel uppe till vänster, svag kant bakom, kall remsa under): framhäver kanter och former utan vita fläckar.
+    const sc = new THREE.Scene(); sc.background = new THREE.Color(0x07080c);
+    const panel = (w: number, h: number, c: number, i: number, x: number, y: number, z: number): void => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide }));
+      m.position.set(x, y, z); m.lookAt(0, 0, 0); sc.add(m);
+    };
+    panel(14, 5, 0xdfe6f5, 3.2, -8, 9, 6); // nyckel
+    panel(3, 14, 0xb8c4e0, 1.6, 12, 2, -4); // kantljus bakom
+    panel(16, 3, 0x6fe9ff, 1.1, 0, -9, 3); // kall remsa under
+    panel(10, 4, 0x8a6bd8, 0.9, 6, 6, -10); // svag lila
+    const pm = new THREE.PMREMGenerator(this.renderer); const t = pm.fromScene(sc, 0.06).texture; pm.dispose();
+    sc.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.geometry.dispose(); (me.material as THREE.Material).dispose(); } });
+    return t;
+  }
+  private mkSigYaw = 0; private mkSigPitch = 0; private mkAccH = 0; private mkAccY = 0; private mkFwdPrev = 0; private mkVyPrev = 0; // Alien Flight Signature (visuell motrotation)
+  private mkTiltNow = 15; // Mark II: jämnad visuell lutning i grader (före spegling åt höger/vänster)
+  private markii = false; // dev: Phantom Mark II (?markii / ?markiihigh)
+  private wraithOn = false; // dev: Phantom Wraith visas (?wraith); lutningen följer reglaget varje bildruta
   private loadShip(): void {
     const loadId = ++this.shipLoadId; // ett äldre skepp som laddar klart efter ett byte ska inte läggas in
     this.shipMeshUnit = modelUnit();
     const length = this.shipDef.length * this.shipMeshUnit; // samma längd som voxelskeppet
-    const def = SHIP_MODELS[this.shipModel];
-    loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length, THREE.MathUtils.degToRad(def.tilt ?? 0)).then((g) => {
+    const devOk = import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1', qs = new URLSearchParams(location.search);
+    const markii = this.shipModel === 'klinga' && devOk && (qs.has('markii') || qs.has('markiihigh')); // dev-only A/B: ?markii / ?markiihigh = Phantom Mark II
+    const wraith = markii || (this.shipModel === 'klinga' && devOk && (qs.has('wraith') || qs.has('wraithhigh'))); // ?wraith / ?wraithhigh = Phantom Wraith
+    this.markii = markii;
+    const wq = (new URLSearchParams(location.search).get('wraith') ?? '').split(',').map(Number); // dev: ?wraith=tilt (grader, valfritt) sätter reglagets startvärde
+    if (wraith && Number.isFinite(wq[0]) && wq[0] !== 0) TUNING.wraithTilt = Math.max(-90, Math.min(90, wq[0]));
+    this.wraithOn = wraith; this.wraithMats.length = 0;
+    const def = markii ? { ...SHIP_MODELS.klinga, ...MARKII_MODEL, tilt: TUNING.mkTilt, ...(qs.has('markiihigh') ? { file: MARKII_HIGH_FILE } : {}) } : wraith ? { ...SHIP_MODELS.klinga, ...WRAITH_MODEL, tilt: TUNING.wraithTilt, ...(wraith && (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && new URLSearchParams(location.search).has('wraithhigh') ? { file: 'Phantom_Wraith_Reference_High.glb' } : {}) } : SHIP_MODELS[this.shipModel];
+    loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length, THREE.MathUtils.degToRad(def.tilt ?? 0), def.rot).then((g) => {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
-      if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
+      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
+      else if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
       else if (def.magenta) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowMagenta(m); }); // phantom4: borstat metallskrov (grå plåtar i texturen) och lila energikanaler som lyser
       else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
       hideLines(g); // före motorlågorna, som är genomskinliga
       this.wingTips = measureWingTips(g);
       if (this.vapor) { this.scene.remove(this.vapor.group); this.vapor = null; }
       if (this.shipModel === 'jakt') { this.vapor = new VaporTrails(import.meta.env.BASE_URL + 'vfx/raptor_angstrimma.png'); this.scene.add(this.vapor.group); }
-      if (def.magenta) g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
+      if (def.magenta || wraith) g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
       this.bolts = [];
-      if (def.magenta) {
+      if (def.magenta || wraith) {
         const atlas = makeBoltAtlas();
         for (let i = 0; i < BOLT_CLUSTERS * BOLTS_PER; i++) {
           const tex = atlas.clone(); tex.needsUpdate = true; // egen utsnittsruta per yta
@@ -819,7 +848,7 @@ export class Renderer {
         }
       }
       this.shipMesh = g;
-      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, afterburner: this.shipModel === 'jakt', energy: def.energy, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
+      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, afterburner: this.shipModel === 'jakt', energy: wraith ? false : def.energy, purple: wraith && !markii, teal: markii, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
@@ -1787,7 +1816,31 @@ export class Renderer {
         if (holly && this.vapor && this.wingTips && env > 0.05) { // ångstrimmor: ett band från vardera vingspetsen
           [1, -1].forEach((side, i) => this.vapor!.add(i as 0 | 1, new THREE.Vector3(this.wingTips!.x, this.wingTips!.y, side * this.wingTips!.z).applyMatrix4(this.shipMesh!.matrix), this.time));
         }
-        this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship)); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
+        if (this.wraithOn && this.shipMesh) { const mk = this.markii;
+          let tiltDeg = mk ? TUNING.mkTilt : TUNING.wraithTilt;
+          if (mk && TUNING.mkSmooth >= 1) { // Alien Smooth Flight: lutningen följer rörelsen, bara visuellt (ingen fysik, träffyta eller styrning läser den)
+            const v = Math.min(1, Math.abs(ship.velY) / 10), tb = Math.min(1, Math.abs(this.turnBank) / TURN_BANK);
+            const target = Math.min(TUNING.mkMaxTilt, TUNING.mkTilt + TUNING.mkVertTilt * Math.pow(v, 0.9) + (TUNING.mkMaxTilt - TUNING.mkTilt) * 0.6 * tb);
+            const turning = this.shipTurn > 0.001 && this.shipTurn < 0.999;
+            const rate = (target > this.mkTiltNow ? TUNING.mkRotSpeed : TUNING.mkReturn) / (turning ? 1 + 2 * TUNING.mkTurnSoft : 1);
+            this.mkTiltNow += (target - this.mkTiltNow) * (1 - Math.exp(-dt * rate)); // bildfrekvensoberoende
+            tiltDeg = this.mkTiltNow;
+          } else if (mk) this.mkTiltNow = TUNING.mkTilt;
+          const mir = Math.cos(Math.PI * smooth(0.15, 0.85, this.shipTurn));
+          let sy = 0, sp = 0;
+          if (mk) { // Alien Flight Signature: liten motrotation vid acceleration, nosen vrids i diagonal flygning, motroll vid vertikal acceleration (bara visuellt, högst ca 4–5°)
+            const fwd = ship.velTheta * RADIUS * ship.facing, k = 1 - Math.exp(-dt * 8);
+            if (dt > 0) { this.mkAccH += (Math.max(-1, Math.min(1, ((fwd - this.mkFwdPrev) / dt) / 80)) - this.mkAccH) * k; this.mkAccY += (Math.max(-1, Math.min(1, ((ship.velY - this.mkVyPrev) / dt) / 80)) - this.mkAccY) * k; }
+            this.mkFwdPrev = fwd; this.mkVyPrev = ship.velY;
+            const on = TUNING.mkSig >= 1 && TUNING.mkSmooth >= 1;
+            const tYaw = on ? 0.07 * Math.max(-1, Math.min(1, ship.velY / 10)) * mir : 0, tPitch = on ? -0.05 * this.mkAccH : 0;
+            const r = 1 - Math.exp(-dt * TUNING.mkRotSpeed * 0.6);
+            this.mkSigYaw += (tYaw - this.mkSigYaw) * r; this.mkSigPitch += (tPitch - this.mkSigPitch) * r;
+            sy = this.mkSigYaw; sp = this.mkSigPitch;
+            if (on) tiltDeg += -4 * this.mkAccY * Math.max(0, 1 - (tiltDeg - TUNING.mkTilt) / 30); // motroll
+          }
+          const a = THREE.MathUtils.degToRad(tiltDeg) * mir; /* lutningen mot kameran speglas när skeppet vänds 180° (annars visas ovansidan olika åt höger och vänster) */ (this.shipMesh.userData.wrap as THREE.Object3D).rotation.set(a, sy, sp); this.jets!.group.rotation.set(a, sy, sp); for (const m of this.wraithMats) { const wantEnv = mk && TUNING.mkEnvNew >= 1 ? (this.studioEnv ??= this.makeStudioEnv()) : this.scene.environment; if (m.envMap !== wantEnv) { m.envMap = wantEnv; m.needsUpdate = true; } /* three r187: envMapIntensity gäller bara med eget envMap */ m.metalness = mk ? TUNING.mkMetal : TUNING.wraithMetal; m.roughness = mk ? TUNING.mkRough : TUNING.wraithRough; m.envMapIntensity = mk ? TUNING.mkEnv : TUNING.wraithEnv; const ns = mk ? TUNING.mkNormal : TUNING.wraithNormal; m.normalScale.set(ns, ns); m.emissiveIntensity = mk ? TUNING.mkEmis : TUNING.wraithEmis; m.color.set(mk ? WRAITH_TUNE.mkTint : WRAITH_TUNE.tint); } } // absolut vinkel ur modellens ursprungliga orientering, motorlågorna följer med; påverkar inget annat
+        this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship), game.burstT > 0); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);
     }
     else this.setGlow(0);
@@ -1883,7 +1936,7 @@ export class Renderer {
     this.shipLight.intensity = ship.alive ? 2 : 0;
     localToWorld(ship.theta, ship.y, 1, 0, 3, 4.5, this.tmp); // 3 enheter ovanför och 4,5 framför skeppet, mot kameran
     this.fillLight.position.set(this.tmp[0], this.tmp[1], this.tmp[2]);
-    this.fillLight.intensity = ship.alive ? TUNING.shipFill : 0; // på hela tiden, även under inflygningen, så skrovet ser lika ljust ut
+    this.fillLight.intensity = ship.alive ? (this.markii ? TUNING.mkFill * TUNING.mkDirect : TUNING.shipFill) : 0; // på hela tiden, även under inflygningen, så skrovet ser lika ljust ut
     this.boomLight.intensity *= Math.exp(-9 * dt);
 
     // glow

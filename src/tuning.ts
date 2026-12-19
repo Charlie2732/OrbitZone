@@ -252,6 +252,9 @@ export interface Tuning {
   maxLives: number; // flest liv man kan ha (EXTRA LIFE)
   pierceTime: number; // Raptor: så länge pansarbrytande skott varar (s)
   pierceCooldown: number; // Raptor: laddtid (s)
+  wraithMetal: number; wraithRough: number; wraithEnv: number; wraithNormal: number; wraithEmis: number; // Phantom Wraith (dev): materialreglage, standard = GLB:ns egna värden (faktor 1, 1, miljö 1, normal 0,43, emissive 3,7)
+  mkTilt: number; mkMetal: number; mkRough: number; mkEnv: number; mkNormal: number; mkEmis: number; mkFill: number; mkEnvNew: number; mkSmooth: number; mkMaxTilt: number; mkVertTilt: number; mkRotSpeed: number; mkTurnSoft: number; mkReturn: number; mkSig: number; mkEnergy: number; mkDirect: number; // Phantom Mark II (dev, ?markii): lutning, material (standard = GLB:ns egna värden) och eget fyllnadsljus (3,8 i stället för shipFill 38)
+  wraithTilt: number; // Phantom Wraith (dev, ?wraith): lutning mot kameran i grader, −90…+90, standard 40. Reglaget finns bara i dev-bygget.
   raptorWuRate: number; // Raptor WEAPON UP (testvariant): skott/s medan WEAPON UP är aktiv. standard 9; 0 = av (gamla beteendet, raptorFireMul). Skadan per skott är oförändrad.
   raptorFireMul: number; // Raptor: eldhastighet (gånger); skadan per skott delas med samma tal, så totala styrkan är densamma
   vaporWidth: number; // Raptors ångstrimmor: bandets bredd som andel av planets längd
@@ -594,6 +597,34 @@ export const TUNING_DEFS: TuningDef[] = [
 
 /** Grundlutningen mot kameran i grader: Phantom ligger på 5, alla andra skepp på TUNING.shipBaseRoll. */
 export function baseRollDeg(shipId: string): number { return shipId === 'klinga' ? 5 : TUNING.shipBaseRoll; }
+
+if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.push({ key: 'wraithTilt', group: 'Phantom', label: 'Wraith: lutning (°, bara ?wraith, dev)', min: -90, max: 90, step: 1, value: 20 });
+if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.push(
+  { key: 'mkTilt', group: 'Phantom', label: 'Mark II: lutning (°)', min: -90, max: 90, step: 1, value: 15 },
+  { key: 'mkMetal', group: 'Phantom', label: 'Mark II: metalness', min: 0, max: 1, step: 0.01, value: 1 },
+  { key: 'mkRough', group: 'Phantom', label: 'Mark II: roughness', min: 0, max: 1, step: 0.01, value: 1 },
+  { key: 'mkEnv', group: 'Phantom', label: 'Mark II: miljöreflektioner', min: 0, max: 3, step: 0.01, value: 1 },
+  { key: 'mkNormal', group: 'Phantom', label: 'Mark II: normal map', min: 0, max: 1.5, step: 0.01, value: 0.65 },
+  { key: 'mkEmis', group: 'Phantom', label: 'Mark II: emissive', min: 0, max: 8, step: 0.1, value: 2.2 },
+  { key: 'mkEnergy', group: 'Phantom', label: 'Mark II: motorenergins intensitet', min: 0, max: 2, step: 0.05, value: 1 },
+  { key: 'mkSmooth', group: 'Phantom', label: 'Mark II: Alien Smooth Flight (0 = av, 1 = på)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'mkMaxTilt', group: 'Phantom', label: 'Mark II: maximal manöverlutning (°)', min: 15, max: 70, step: 1, value: 45 },
+  { key: 'mkVertTilt', group: 'Phantom', label: 'Mark II: lutning vid full vertikal fart (° över grund)', min: 0, max: 45, step: 1, value: 35 },
+  { key: 'mkRotSpeed', group: 'Phantom', label: 'Mark II: visuell rotationshastighet (1/s)', min: 0.5, max: 20, step: 0.1, value: 6 },
+  { key: 'mkTurnSoft', group: 'Phantom', label: 'Mark II: mjukhet vid riktningsbyten', min: 0, max: 1, step: 0.05, value: 0.5 },
+  { key: 'mkReturn', group: 'Phantom', label: 'Mark II: återgångshastighet till grundlutning (1/s)', min: 0.5, max: 20, step: 0.1, value: 2.75 },
+  { key: 'mkSig', group: 'Phantom', label: 'Mark II: Alien Flight Signature (0 = av, 1 = på)', min: 0, max: 1, step: 1, value: 0 },
+  { key: 'mkEnvNew', group: 'Phantom', label: 'Mark II: reflektionsmiljö (0 = befintlig, 1 = ny studio)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'mkDirect', group: 'Phantom', label: 'Mark II: direktbelysning på skrovet (0 = bara miljö, felsökning)', min: 0, max: 1, step: 1, value: 1 },
+  { key: 'mkFill', group: 'Phantom', label: 'Mark II: fyllnadsljus (skeppets egna, 0–80)', min: 0, max: 80, step: 0.1, value: 1.5 },
+);
+if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.push(
+  { key: 'wraithMetal', group: 'Phantom', label: 'Wraith: metalness', min: 0, max: 1, step: 0.01, value: 1 },
+  { key: 'wraithRough', group: 'Phantom', label: 'Wraith: roughness', min: 0, max: 1, step: 0.01, value: 1 },
+  { key: 'wraithEnv', group: 'Phantom', label: 'Wraith: miljöreflektioner', min: 0, max: 3, step: 0.05, value: 1 },
+  { key: 'wraithNormal', group: 'Phantom', label: 'Wraith: normal map', min: 0, max: 1.5, step: 0.01, value: 0.43 },
+  { key: 'wraithEmis', group: 'Phantom', label: 'Wraith: emissive', min: 0, max: 8, step: 0.1, value: 3.7 },
+);
 
 export const TUNING = {} as Tuning;
 
