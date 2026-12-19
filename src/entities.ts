@@ -2575,7 +2575,7 @@ export class Game {
     // Nosen lutar med skeppet, så mynningen gör det också; skottet själv flyger rakt.
     b.y = s.y + (m.dx * Math.sin(s.pitch) + m.dy * Math.cos(s.pitch)) * modelUnit();
     b.velTheta = (s.facing * TUNING.bulletSpeed) / RADIUS;
-    b.velY = vy + (s.dodgeLeft > 0 ? 0 : s.velY) * TUNING.bulletInherit; // skotten följer en del av skeppets rörelse upp eller ner, så raden ser ut att komma från planet
+    b.velY = vy + (s.dodgeLeft > 0 || this.burst ? 0 : s.velY) * TUNING.bulletInherit; // Phantom (D3.0): skottet ärver inte skeppets höjdfart, så det flyger vågrätt på avfyrningshöjden (orsaken till den lutande, böjda banan var bulletInherit 0,4 på velY). Raptor: som förut. // skotten följer en del av skeppets rörelse upp eller ner, så raden ser ut att komma från planet
     b.life = TUNING.bulletLife;
     b.pierce = this.pierce && this.burstT > 0; b.hits.length = 0;
     const three = this.weaponT > 0 && this.raptor; // WEAPON UP på Raptor: en tredje kanon i mitten som ger mer skada
