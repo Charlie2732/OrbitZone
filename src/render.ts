@@ -545,7 +545,9 @@ export class Renderer {
     this.composer.addPass(this.cloakPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), TUNING.bloomStrength, TUNING.bloomRadius, TUNING.bloomThreshold);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    const outPass = new OutputPass();
+    this.cloakPass.patchOutput(outPass as unknown as Parameters<CloakPass['patchOutput']>[0]); // Cloak-böjningen körs i OutputPass (inget eget helskärmspass)
+    this.composer.addPass(outPass);
     this.finish = new ShaderPass({
       uniforms: { tDiffuse: { value: null }, uVig: { value: 0.45 }, uCA: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -793,7 +795,7 @@ export class Renderer {
     phantomCloak.uCloak.value = C; phantomCloak.uSpread.value = S;
     const p = this.cloakPass;
     p.trans = 4 * C * (1 - C); p.time = now;
-    p.enabled = (C > 0.003 || S > 0.003) && !this.test.bloom;
+    p.enabled = (C > 0.003 || S > 0.003) && !this.test.bloom; p.setStrength(p.enabled);
     if (this.jets) this.jets.group.visible = C < 0.5; // inget motorsken på ett osynligt skepp
     this.updateBolts(S, now, dt);
     this.zoomTarget = mode === 'slow' ? 1 : 0; // testläget ?cloak=slow:t zoomar också

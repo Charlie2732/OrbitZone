@@ -3,7 +3,7 @@
 // och tvärtom när det blir synligt igen. Fläckarna och uppdelningen i bitar kommer från samma brusfält i modellens koordinater,
 // så att de följer med skeppet. Passet är avstängt (kostar ingenting) när skeppet inte är osynligt.
 import * as THREE from 'three';
-import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 
 /** Skeppets delar ligger även i det här lagret, så att kameran kan rita bara dem till böjningsbilden. */
 export const CLOAK_LAYER = 1;
@@ -48,34 +48,38 @@ void main() {
   gl_FragColor = vec4((0.5 + 0.5 * o) * glass, 0.0, glass);
 }`;
 
-const COMP_FRAG = /* glsl */ `
-uniform sampler2D tDiffuse, tMask;
-uniform float uStr;
-varying vec2 vUv;
-void main() {
-  vec4 m = texture2D(tMask, vUv);
-  vec2 d = (m.rg / max(m.a, 0.001) - 0.5) * 2.0; // kanterna är utsuddade: dela bort täckningen
-  vec3 c = texture2D(tDiffuse, vUv + d * uStr * m.a).rgb;
-  gl_FragColor = vec4(c, 1.0);
-}`;
+/** Böjningen sker i den ordinarie OutputPass (som alltid körs) i stället för i ett eget helskärmspass: inget extra helskärmsskrivande till MSAA-bufferten. Samma formel som förut. */
+const OUT_OLD = 'gl_FragColor = texture2D( tDiffuse, vUv );';
+const OUT_NEW = `vec2 cuv = vUv;
+			if ( uCStr > 0.0 ) { vec4 cm = texture2D( tMask, vUv ); vec2 cd = ( cm.rg / max( cm.a, 0.001 ) - 0.5 ) * 2.0; cuv = vUv + cd * uCStr * cm.a; }
+			gl_FragColor = texture2D( tDiffuse, cuv );`;
 
 export class CloakPass extends Pass {
   /** trans = hur mitt i en övergång det är (0–1), då är vågorna som kraftigast. */
   trans = 0; time = 0;
   private mask = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: true });
   private maskMat = new THREE.ShaderMaterial({ vertexShader: MASK_VERT, fragmentShader: MASK_FRAG, uniforms: { uTime: { value: 0 }, uCloak: phantomCloak.uCloak, uSpread: phantomCloak.uSpread } });
-  private comp = new THREE.ShaderMaterial({
-    uniforms: { tDiffuse: { value: null }, tMask: { value: null }, uStr: { value: 0 } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: COMP_FRAG,
-  });
-  private quad = new FullScreenQuad(this.comp);
+  private outU: { tMask: { value: THREE.Texture | null }; uCStr: { value: number } } = { tMask: { value: null }, uCStr: { value: 0 } };
   private clearCol = new THREE.Color();
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera) {
     super();
     this.enabled = false;
+    this.needsSwap = false; // passet ritar bara böjningsmasken; böjningen sker i OutputPass
+    this.outU.tMask.value = this.mask.texture;
   }
+
+  /** Kopplar böjningen till OutputPass (anropas en gång vid uppsättningen). */
+  patchOutput(op: { uniforms: Record<string, { value: unknown }>; material: THREE.ShaderMaterial }): void {
+    op.uniforms.tMask = this.outU.tMask; op.uniforms.uCStr = this.outU.uCStr;
+    const m = op.material;
+    if (!m.fragmentShader.includes(OUT_OLD)) throw new Error('OutputPass-skuggan har ändrats: Cloak-böjningen kan inte kopplas');
+    m.fragmentShader = m.fragmentShader.replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; uniform sampler2D tMask; uniform float uCStr;').replace(OUT_OLD, OUT_NEW);
+    m.needsUpdate = true;
+  }
+
+  /** Böjningens styrka just nu (0 när passet är avstängt: då läser OutputPass ingen mask). */
+  setStrength(on: boolean): void { this.outU.uCStr.value = on ? 0.02 * (1 + 1.6 * this.trans) : 0; }
 
   setSize(w: number, h: number): void { this.mask.setSize(Math.max(2, w >> 1), Math.max(2, h >> 1)); }
 
@@ -94,15 +98,10 @@ export class CloakPass extends Pass {
     this.camera.layers.mask = prevMask;
     this.scene.background = prevBg; this.scene.fog = prevFog; this.scene.overrideMaterial = prevOverride;
     renderer.setClearColor(prevCol, prevAlpha);
-    // 2. bilden förskjuts där skeppet är glas, och de blå fläckarna läggs på
-    this.comp.uniforms.tDiffuse.value = readBuffer.texture;
-    this.comp.uniforms.tMask.value = this.mask.texture;
-    this.comp.uniforms.uStr.value = 0.02 * (1 + 1.6 * this.trans);
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-    if (this.clear) renderer.clear();
-    this.quad.render(renderer);
-    if (!this.renderToScreen) renderer.setRenderTarget(prevTarget === writeBuffer ? writeBuffer : prevTarget);
+    this.setStrength(true);
+    renderer.setRenderTarget(prevTarget);
+    void writeBuffer; void readBuffer;
   }
 
-  dispose(): void { this.mask.dispose(); this.maskMat.dispose(); this.comp.dispose(); this.quad.dispose(); }
+  dispose(): void { this.mask.dispose(); this.maskMat.dispose(); }
 }
