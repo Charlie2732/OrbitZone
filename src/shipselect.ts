@@ -7,6 +7,7 @@
 import { playMenuMove, playMenuSelect, playMenuBack } from './audio';
 import { makeTitlePlane } from './titleplane';
 import { buildShipCards, shipSummary, shipFacts } from './shipinfo';
+import { buildPhantomDossier, DOSSIER_CSS, type Dossier } from './phantomdossier';
 
 export interface ShipSelectActions { onConfirm(id: string): void; onBack(confirmed: boolean): void }
 export interface ShipSelect { move(dir: -1 | 1): void; focus(dir: -1 | 1): void; activate(): void; back(): void; destroy(): void }
@@ -93,8 +94,9 @@ const theme = (id: Id): { c: string; c2: string } => (id === 'klinga' ? { c: '#1
 
 export function buildShipSelect(parent: HTMLElement, current: string, actions: ShipSelectActions): ShipSelect {
   const confirmed: Id = current === 'jakt' ? 'jakt' : 'klinga';
+  let dossier: Dossier | null = null;
   let sel: Id = confirmed, detail = false, focus = 0, timer = 0, dead = false;
-  const style = mk('style'); style.textContent = CSS;
+  const style = mk('style'); style.textContent = CSS + DOSSIER_CSS;
   const root = mk('div', 'ss-root'); root.setAttribute('role', 'dialog');
   const stage = mk('div', 'ss-stage');
   const bgs = new Map<Id, HTMLDivElement>();
@@ -143,7 +145,8 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
   for (const id of IDS) {
     const d = mk('div', 'ss-det'), t = theme(id);
     d.style.setProperty('--c', t.c);
-    d.append(mk('h2', '', `${shipFacts()[id].name} – SHIP DETAILS`), buildShipCards(id));
+    if (id === 'klinga') { dossier = buildPhantomDossier(); d.append(dossier.el); } // Phantom: militär dossier med fyra flikar
+    else d.append(mk('h2', '', `${shipFacts()[id].name} – SHIP DETAILS`), buildShipCards(id));
     dets.set(id, d); stage.append(d);
   }
   const bDetBack = mk('button', 'ss-act-btn ss-back', 'BACK'); bDetBack.type = 'button'; bDetBack.tabIndex = -1;
@@ -179,12 +182,12 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
     focus = i; if (sound) playMenuMove(); paint();
   }
   const go = (fn: () => void): void => { root.classList.add('ss-out'); timer = window.setTimeout(() => { if (!dead) fn(); }, 260); };
-  function closeDetail(): void { if (!detail) return; detail = false; playMenuBack(); paint(); }
+  function closeDetail(): void { if (!detail) return; detail = false; dossier?.setTab(0); playMenuBack(); paint(); }
   function activate(i = focus): void {
     if (dead || timer) return;
     if (detail) { closeDetail(); return; }
     if (i === 0) { playMenuSelect(); go(() => { if (sel !== confirmed) actions.onConfirm(sel); actions.onBack(true); }); } // bekräftar valet och går tillbaka till huvudmenyn
-    else if (i === 1) { playMenuSelect(); detail = true; paint(); }
+    else if (i === 1) { playMenuSelect(); detail = true; dossier?.setTab(0); paint(); }
     else { playMenuBack(); go(() => actions.onBack(false)); } // BACK ändrar inte det bekräftade skeppet
   }
   paint();
@@ -192,7 +195,7 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
   void plane.ready;
 
   return {
-    move(dir) { if (detail || timer) return; setShip(IDS[(IDS.indexOf(sel) + dir + IDS.length) % IDS.length]); },
+    move(dir) { if (timer) return; if (detail) { if (sel === 'klinga' && dossier) { dossier.step(dir); playMenuMove(); } return; } setShip(IDS[(IDS.indexOf(sel) + dir + IDS.length) % IDS.length]); },
     focus(dir) { if (!detail && !timer) mark((focus + dir + acts.length) % acts.length, true); },
     activate() { activate(); },
     back() { if (timer || dead) return; if (detail) closeDetail(); else activate(2); },

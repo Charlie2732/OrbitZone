@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import dossierSrc from '../../src/phantomdossier.ts?raw';
 import src from '../../src/shipselect.ts?raw';
 import titleSource from '../../src/titlescreen.ts?raw';
 import mainSource from '../../src/main.ts?raw';
@@ -45,5 +46,27 @@ describe('Ship Select fas A: hangar', () => {
     const files = Object.keys(import.meta.glob('../../public/menu/*'));
     expect(files.some((f) => /reference/i.test(f))).toBe(false);
     expect(files.some((f) => f.endsWith('phantom-ship-select.png'))).toBe(true); expect(files.some((f) => f.endsWith('raptor-hangar.webp'))).toBe(true);
+  });
+});
+
+describe('Phantom dossier (D3.2)', () => {
+  it('berättelsen återges ord för ord', async () => {
+    const { PROJECT_PHANTOM_STORY, PROJECT_PHANTOM_MOTTO, PROJECT_PHANTOM_TITLE, PHANTOM_TAGLINE } = await import('../../src/phantomdossier');
+    expect(PROJECT_PHANTOM_TITLE).toBe('PROJECT PHANTOM'); expect(PROJECT_PHANTOM_MOTTO).toBe('BUILT BY HUMANITY. POWERED BY THE ENEMY.');
+    expect(PROJECT_PHANTOM_STORY.join('\n')).toBe([
+      "When an unknown alien fleet invaded Earth, humanity's conventional military forces were overwhelmed by technology that defied the known laws of physics.",
+      'By studying recovered alien spacecraft and reverse engineering their technology, military scientists launched Project Phantom, a classified development program dedicated to creating a new generation of combat aircraft.',
+      'The result was Phantom, an experimental strike fighter combining advanced human military engineering with extraterrestrial technology.',
+      'Powered by twin gravity cores, Phantom possesses exceptional maneuverability, allowing it to perform movements impossible for conventional aircraft.',
+      "Its advanced plasma weaponry delivers concentrated energy projectiles, while its Cloak system allows the fighter to temporarily evade enemy detection. The Overdrive system pushes its energy output beyond normal operational limits, dramatically increasing firepower. Phantom is also equipped with Shock Wave bombs designed to destroy surrounding enemies and neutralize incoming projectiles.",
+      "With Earth's defenses facing collapse, Phantom was deployed into active combat before its technology was fully understood.",
+      "Humanity would fight the invasion with the enemy's own technology.",
+    ].join('\n'));
+    expect(PHANTOM_TAGLINE).toBe('An experimental strike fighter combining advanced human military engineering with extraterrestrial technology.');
+  });
+  it('fyra flikar, Project Phantom först, och Phantom använder dossiern i SHIP DETAILS', async () => {
+    const { DOSSIER_TABS } = await import('../../src/phantomdossier');
+    expect([...DOSSIER_TABS]).toEqual(['PROJECT PHANTOM', 'TECHNOLOGY', 'WEAPONS & ABILITIES', 'SPECIFICATIONS']);
+    expect(code).toMatch(/buildPhantomDossier\(\)/); expect(dossierSrc.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')).not.toMatch(/from 'three'|WebGL|shader|setInterval|requestAnimationFrame/i);
   });
 });

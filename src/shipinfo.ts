@@ -1,6 +1,7 @@
 // Info under planet i skeppsvalet: det valda planets egna kort (special, bomb, väjning), styrkor och begränsningar. Alla siffror läses live ur spelets egna värden (TUNING och konstanterna i entities.ts),
 // så texten kan aldrig skilja sig från hur spelet faktiskt beter sig. Ren text och DOM: inga trianglar, ingen kostnad för fps.
 import { TUNING } from './tuning';
+import { PHANTOM_TAGLINE } from './phantomdossier';
 import { LIVES, BOMBS, MAX_BOMBS, BOMB_BOSS, SWERVE_TIME, SWERVE_REST, CLOAK_TIME } from './entities';
 
 export interface ShipFacts {
@@ -34,7 +35,7 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
     klinga: {
       name: 'PHANTOM',
       colour: '#19e6ff',
-      story: 'A human refit of a recovered alien interceptor, now flown on its own gravity technology: twin gravity cores behind the cockpit drive it, and the hull pivots on the spot. It can still vanish without a trace. The crew calls it Phantom.',
+      story: PHANTOM_TAGLINE,
       flight: `GRAVITY DRIVE: reaches 95% of top speed in ${num(Math.log(20) / TUNING.alnAccX, 2)} s sideways and ${num(Math.log(20) / TUNING.alnAccY, 2)} s up and down, reverses at once (rate ${num(TUNING.alnRevX, 0)}), but glides ${num(TUNING.shipSpeedAngular / TUNING.alnBrakeX)} units when you let go. GRAVITY PIVOT: the direction change is instant; the hull turns in ${num(TUNING.alrTime)} s (visual only).`,
       weapon: `one shot from the nose, ${num(rate)} shots/s, range ${range} units`,
       rows: [
@@ -168,7 +169,7 @@ export interface ShipSummary { name: string; sub: string; tagline: string; colou
 export function shipSummary(id: 'klinga' | 'jakt'): ShipSummary {
   if (id === 'klinga') {
     return {
-      name: 'PHANTOM', sub: '', colour: '#19e6ff', tagline: 'A human refit of an alien interceptor, driven by gravity cores.',
+      name: 'PHANTOM', sub: '', colour: '#19e6ff', tagline: PHANTOM_TAGLINE,
       items: [
         { key: 'V', title: 'OVERDRIVE', text: `${num(TUNING.burstMul)}× fire rate · ${num(TUNING.burstTime)} s · ${num(TUNING.burstCooldown, 0)} s recharge` },
         { key: 'B', title: 'SHOCK WAVE', text: `${num(TUNING.bombRange, 0)}-unit radius · destroys enemies and shots` },
