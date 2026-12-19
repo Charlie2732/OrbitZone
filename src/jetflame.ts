@@ -87,7 +87,7 @@ export class JetFlames {
    * längden (0 = i mitten), `opts.blue` = blå låga i stället för orange/rosa, `opts.size` = lågans tjocklek i förhållande till standard (1).
    */
   constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number; afterburner?: boolean; energy?: boolean; tilt?: number; purple?: boolean; teal?: boolean } = {}) {
-    if (opts.teal) { this.group.rotation.x = opts.tilt ?? 0; this.buildGravity(); return; } // Phantom Mark II: gravitationsmotor, ingen jetlåga
+    if (opts.teal) { this.group.rotation.x = opts.tilt ?? 0; return; } // Phantom Mark II: ingen jetlåga och inga externa glödpunkter; energin räknas här men ritas som kärnpuls i skrovets emissive (render.ts, C7)
     if (opts.energy) { this.group.rotation.x = opts.tilt ?? 0; this.buildEnergy(); return; } // Phantom: inga lågor, bara ett rosa sken från de två motorkapslarna
     if (opts.teal) { // Phantom Mark II: turkos låga med ljus kärna (samma system, inga nya ljuskällor)
       this.fixedHue = 172; this.root.set(0.85, 1.0, 1.0); this.mid.set(0.05, 0.85, 0.8); this.glowCol.set(0.15, 0.9, 0.85);
@@ -143,22 +143,9 @@ export class JetFlames {
     }
   }
 
-  /** Mark II: koncentrerat turkost energifält vid vart utlopp (kamerariktade sprites, befintligt spritesystem, inga ljuskällor). */
-  private fields: THREE.Sprite[] = [];
-  private eNow = 0.35; // jämnad energi (0..1.4)
-  private buildGravity(): void {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const g = c.getContext('2d')!;
-    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    gr.addColorStop(0, 'rgba(120,255,235,0.85)'); gr.addColorStop(0.25, 'rgba(30,225,215,0.55)'); gr.addColorStop(0.6, 'rgba(10,140,170,0.18)'); gr.addColorStop(1, 'rgba(0,90,140,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    for (const side of [1, -1]) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-      sp.position.set(-0.52 * this.length, (this.opts.y ?? 0) * this.length, side * this.side * this.length);
-      sp.frustumCulled = false; this.group.add(sp); this.fields.push(sp);
-    }
-  }
+  /** Mark II: jämnad energinivå (render.ts läser `energy` som kärnpuls i skrovets emissive; inga sprites eller externa ljus). */
+  energy = 0.4;
+  private eNow = 0.35;
 
   private add(mesh: THREE.Mesh, x: number, side: number): void {
     mesh.position.set(x * this.length, (this.opts.y ?? 0) * this.length, side * this.side * this.length);
@@ -167,13 +154,16 @@ export class JetFlames {
   }
 
   /** `thrust` 0–1 = hur fort planet flyger. */
-  update(time: number, dt: number, thrust: number, boost = false): void {
+  private thPrev = 0;
+  update(time: number, dt: number, thrust: number, boost = false, gravity = 0, alien = false): void {
     if (this.opts.teal) { // mjukt: egen långsam utjämning (snabbare upp än ner), ingen blinkning, bara en långsam sinuspuls
-      const target = boost ? 1.25 : 0.4 + 0.45 * thrust, rate = target > this.eNow ? 3.5 : 1.8;
+      const dT = dt > 0 ? (thrust - this.thPrev) / dt : 0; this.thPrev = thrust;
+      const bump = alien ? Math.max(-0.25, Math.min(0.35, dT / 5)) + 0.45 * gravity : 0; // Alien: energin följer faktisk acceleration/inbromsning och ger ett kort påslag vid riktningsbyte
+      const target = (boost ? 1.25 : 0.4 + 0.45 * thrust) + bump, rate = target > this.eNow ? 3.5 : 1.8;
       this.eNow += (target - this.eNow) * Math.min(1, dt * rate);
       const pulse = 0.5 + 0.5 * Math.sin(time * 1.9), idle = 1 - Math.min(1, thrust * 2.5); // pulsen märks mest i stillhet
       const k = this.eNow * (1 + 0.14 * idle * (pulse - 0.5) * 2) * TUNING.mkEnergy;
-      for (const sp of this.fields) { sp.material.color.setRGB(0.62 * k, 0.95 * k, 0.92 * k); sp.scale.set(this.length * (0.13 + 0.07 * this.eNow), this.length * (0.1 + 0.04 * this.eNow), 1); }
+      this.energy = k; // 0,4 stilla … ca 0,85 flygning … 1,25 Overdrive (+ påslag vid acceleration/vändning)
       return;
     }
     this.speed += (thrust - this.speed) * Math.min(1, dt * 10); // gasen svarar snabbt men hoppar inte

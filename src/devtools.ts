@@ -39,6 +39,7 @@ export function parseMix(search: string): EnemyKind[] | null {
 export function installDevTools(game: Game, level: number, search: string, project: (theta: number, y: number, out: { x: number; y: number; ok: boolean }) => void): ((g: Game) => void) | null {
   const q = new URLSearchParams(search);
   const kind = FIENDETYP[q.get('fiendetyp') ?? ''];
+  const sk = Number(q.get('skala')); if (q.has('skala') && sk >= 0.8 && sk <= 2) { TUNING.shipScale = sk; TUNING.enemyScale = sk; } // dev: ?skala=1.3 = föreslagen visuell storlek på ditt skepp och fienderna (träffytorna ändras inte)
   if (q.get('tactics') === '0') game.tac.anchors = false; // &tactics=0: stänger av gemensam taktik (A/B-jämförelse); standard är på
   const mix = parseMix(search);
   if (mix && level === 1) game.setMix(mix); // blandad arena går före ?fiendetyp=

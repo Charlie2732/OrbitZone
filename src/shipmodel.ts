@@ -15,6 +15,38 @@ export type ShipModelId = 'klinga' | 'skepp2' | 'jakt';
 export type ShipModelDef = { file: string; engineSide: number; neon: boolean; blue?: boolean; engineY?: number; light?: boolean; flameSize?: number; magenta?: boolean; energy?: boolean; tilt?: number; wraith?: boolean; rot?: [number, number, number]; purple?: boolean; teal?: boolean };
 /** Phantom: Wraith Edition (dev-only A/B, `?wraith`): Phantom_Wraith_Reference_Game.glb, 20 000 trianglar, egen PBR och emissive (bevaras oförändrat). Samma Phantom-beteende som klinga (väljs bara för utseendet). */
 export const WRAITH_MODEL: ShipModelDef = { file: 'Phantom_Wraith_Reference_Game.glb', engineSide: 0.2, engineY: 0, neon: false, wraith: true, purple: true, flameSize: 0.7, tilt: 20 }; // tilt 40°: vänder skeppets ovansida mot kameran (som referensbilden); uppmätt genom att titta, se CLAUDE.md
+/**
+ * Mark II (C7): statisk mask över gravitationskärnorna, en gång vid laddning. Kärnorna sitter innanför vingarna bakom kupan
+ * (uppmätt ur GLB:n: triangelcentra med turkos emissive vid x 0,3–0,72, |z| 0,04–0,26, y −0,16–0,12 i filens koordinater; nosen mot −x).
+ * Trianglarna ritas i UV-rymden på en 1024-canvas (vit = kärna). Emissive-texturen är mörk utanför de turkosa detaljerna, så bara kärnans ljus pulserar.
+ */
+export function buildCoreMask(geo: THREE.BufferGeometry): THREE.CanvasTexture {
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d')!; g.fillStyle = '#000'; g.fillRect(0, 0, S, S); g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineWidth = 2;
+  const p = geo.getAttribute('position'), uv = geo.getAttribute('uv'), idx = geo.getIndex();
+  const n = idx ? idx.count : p.count;
+  for (let t = 0; t < n; t += 3) {
+    const a = idx ? idx.getX(t) : t, b = idx ? idx.getX(t + 1) : t + 1, d = idx ? idx.getX(t + 2) : t + 2;
+    const x = (p.getX(a) + p.getX(b) + p.getX(d)) / 3, y = (p.getY(a) + p.getY(b) + p.getY(d)) / 3, z = Math.abs(p.getZ(a) + p.getZ(b) + p.getZ(d)) / 3;
+    if (x < CORE_BOX.x0 || x > CORE_BOX.x1 || z < CORE_BOX.z0 || z > CORE_BOX.z1 || y < CORE_BOX.y0 || y > CORE_BOX.y1) continue;
+    g.beginPath(); g.moveTo(uv.getX(a) * S, uv.getY(a) * S); g.lineTo(uv.getX(b) * S, uv.getY(b) * S); g.lineTo(uv.getX(d) * S, uv.getY(d) * S); g.closePath(); g.fill(); g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c); tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; // GLTF-UV: flipY av
+  return tex;
+}
+export const CORE_BOX = { x0: 0.3, x1: 0.72, z0: 0.04, z1: 0.26, y0: -0.16, y1: 0.12 };
+
+/** Delar för Mark II:s kärnpuls: lägger till kärnans emissive (maskerad) som ett extra, per bildruta styrt värde i det befintliga materialet. */
+export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture, u: { value: number }): void {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, r) => {
+    prev.call(m, shader, r);
+    shader.uniforms.uCoreMask = { value: mask }; shader.uniforms.uCorePulse = u;
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uCoreMask; uniform float uCorePulse;\nvoid main() {').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += texture2D(emissiveMap, vEmissiveMapUv).rgb * texture2D(uCoreMask, vEmissiveMapUv).r * uCorePulse;');
+  };
+  m.customProgramCacheKey = () => 'phantomwraith-core';
+}
+
 /** Wraith-skrovets färgton (dev-färgväljaren i panelen; vitt = GLB:ns egen basfärg). */
 export const WRAITH_TUNE = { tint: '#ffffff', mkTint: '#5a5a5a' };
 /** Phantom Mark II (dev-only A/B, ?markii / ?markiihigh): 30 000 respektive 65 000 trianglar. Motorutloppen uppmätta ur geometrin: bakkanten x = +0,95 i filen (0,5 av längden 1,902), två utlopp på z = ±0,19 (0,10 av längden), y ≈ 0; radie ca 0,06. Samma Phantom-beteende som klinga. */

@@ -41,7 +41,8 @@ const Y_MAX = HEIGHT - 1;
 const Y_FLOOR = 0.5; // absolut lägsta höjd (golvet under krashgränsen, så att höjden aldrig blir negativ)
 const crashY = (): number => Math.max(Y_FLOOR + 0.1, TERRAIN_TOP + TUNING.crashMargin); // flyger skeppet så lågt har det nuddat husen och exploderar
 /** Fiendernas träffyta växer med deras storlek, men bara hälften så mycket (så det går att slinka förbi). */
-const enemyHit = (): number => ((1 + TUNING.enemyScale) / 2) * 0.82; // träffytan är mindre än fienden ser ut: man måste sikta
+const ENEMY_HIT_REF_SCALE = 1.15; // träffytan beräknas som förut vid fiendestorlek 1,15; en större synlig storlek ändrar alltså inte träffytorna
+const enemyHit = (): number => ((1 + ENEMY_HIT_REF_SCALE) / 2) * 0.82; // träffytan är mindre än fienden ser ut: man måste sikta
 const SPAWN_SHIELD = 7; // sekunder du är oskadbar efter att du dykt upp (en sköld syns runt skeppet)
 export const LIVES = 3;
 export const BOMBS = 2; // så många bomber har du när banan börjar
@@ -190,6 +191,8 @@ export class Ship {
   dodgeLeft = 0; dodgeFrom = 0; dodgePeak = 0; dodgeRest = 0;
   /** Raptor: väjningen är en vridning i flykten och styr inte höjden. freeDodge sätts av spelet; dodgeFree = den här väjningen gör det (du höll upp eller ner). */
   freeDodge = false; dodgeFree = false;
+  /** Mark II (dev-only A/B): Gravity Flight Dynamics, egna tröghetstal (se stepShip). Av för alla andra skepp. */
+  gfd = false; gfdAlien = false; // gfdAlien: den experimentella Alien-profilen (alnAcc…)
   /** Phantom: väjningen är osynlighet i CLOAK_TIME sekunder utan hopp (du styr höjden som vanligt). Sätts av spelet. */
   cloak = false;
   /** Räddningar i sista ögonblicket (ger slow motion), om den här väjningen redan bedömts, och vilan tills nästa kan räknas. */
@@ -345,8 +348,12 @@ function approach(v: number, target: number, k: number, dt: number): number {
 
 /** Skeppets rörelse med tröghet. Rent räknande, lätt att testa. */
 export function stepShip(ship: Ship, input: Input, dt: number): void {
-  const kx = input.moveX === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
-  const ky = input.moveY === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
+  let kx = input.moveX === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
+  let ky = input.moveY === 0 ? TUNING.brakeInertia : TUNING.accelInertia;
+  if (ship.gfd) { // Gravity Flight Dynamics: samma maxfart, egna tröghetstal; omkastning (tryck mot färdriktningen) får ett eget, snabbare tal. Ingen fördröjning: bara k ändras.
+    if (ship.gfdAlien) { kx = input.moveX === 0 ? TUNING.alnBrakeX : input.moveX * ship.velTheta < 0 ? TUNING.alnRevX : TUNING.alnAccX; ky = input.moveY === 0 ? TUNING.alnBrakeY : TUNING.alnAccY; }
+    else { kx = input.moveX === 0 ? TUNING.gfdBrakeX : input.moveX * ship.velTheta < 0 ? TUNING.gfdRevX : TUNING.gfdAccX; ky = input.moveY === 0 ? TUNING.gfdBrakeY : TUNING.gfdAccY; }
+  }
   const cf = 1 - CRYO_SLOW * ship.cryoF; // Cryo Pulse: bara målfarten skalas; trögheten (kx, ky) och styrresponsen är oförändrade
   ship.velTheta = approach(ship.velTheta, (input.moveX * TUNING.shipSpeedAngular * cf) / RADIUS, kx, dt);
   ship.velY = approach(ship.velY, input.moveY * TUNING.shipSpeedVertical * cf, ky, dt);
@@ -450,6 +457,8 @@ export class Game {
   skepp2 = false;
   /** Raptor (valt i menyn): bomb-knappen avfyrar målsökande robotar (samma antal som bomberna) i stället för chockvågen. */
   raptor = false;
+  /** Mark II dev-only: Gravity Flight Dynamics tillåten (sätts av main.ts). */
+  gravityFlight = false;
   /** Nosspetsens höjd under skeppets mitt (andel av längden): skott och mynningsflamma startar där. Sätts av skeppsvalet. */
   noseDrop = NOSE_DROP;
   /** Phantom: överdrift på V/X (kort tid med mycket högre eldhastighet, laddar om sig själv). */
@@ -1359,6 +1368,7 @@ export class Game {
       const keepX = input.moveX, keepDir = input.fireDir;
       if (this.level === 4) { input.moveX = Math.max(0, keepX); input.fireDir = 1; }
       ship.freeDodge = this.raptor;
+      ship.gfd = this.gravityFlight && TUNING.gfdProfile >= 1; ship.gfdAlien = this.gravityFlight && TUNING.gfdProfile >= 2;
       ship.cloak = this.burst; // Phantom
       this.cryoTick(dt / this.timeScale, hooks); // verklig tid: slow motion förlänger inte effekten
       stepShip(ship, input, dt);

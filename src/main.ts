@@ -87,6 +87,7 @@ function applyShip(id: ShipModelId): void {
   const k = id === 'jakt' ? JAKT_SCALE / BASE_SCALE : 1;
   TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * k;
   game.raptor = id === 'jakt'; // Raptor: robotar i stället för bomben
+  game.gravityFlight = id === 'klinga' && (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && /[?&]markii(high)?(&|$)/.test(window.location.search); // dev-only: Mark II:s flygprofil
   game.burst = id === 'klinga'; // Phantom: överdrift på V/X (bomben är kvar)
   game.noseDrop = id === 'klinga' ? PHANTOM4_NOSE_DROP : NOSE_DROP; // Phantoms nya modell har nosen lite högre än de andra
   game.pierce = id === 'jakt'; // Raptor: pierce på V/X (missilerna är kvar)
@@ -254,6 +255,24 @@ let bossSlowLeft = 0;
 /** Hur tung en fiende känns när den dör: skakning, hit-stop och vibration skalas med den. */
 const KILL_WEIGHT: Record<string, number> = { krigsskepp: 1.6, dronare: 1.5, jagare: 1.3, halvmane: 1.1, fat: 1.1, spets: 0.8, tefat: 0.8 };
 const FULL_QUALITY = (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && new URLSearchParams(window.location.search).has('fullkvalitet');
+const MOTION_TEST = (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') && /[?&]markii(high)?(&|$)/.test(window.location.search) && /[?&]motiontest(&|$)/.test(window.location.search);
+/** Animationsdemo (dev): manövrerna upprepas var 16:e sekund av simuleringstid. Skriver bara `input.moveX/moveY`. */
+const MOTION_STEPS: [number, number, number][] = [[1.6, 1, 0], [1.2, 0, 0], [1.6, -1, 0], [1.2, 0, 0], [1, 0, 1], [0.6, 0, 0], [1, 0, -1], [0.8, 0, 0], [1.4, 1, 1], [1.4, -1, -1], [0.6, 0, 0], [0.8, 1, 0], [0.8, -1, 0], [0.8, 1, 0], [1.2, 0, 0]];
+let motionLabel: HTMLDivElement | null = null, motionShown = '';
+function motionScript(t: number): void {
+  let u = t % 16; input.moveX = 0; input.moveY = 0;
+  for (const [d, x, y] of MOTION_STEPS) { if (u < d) { input.moveX = x; input.moveY = y; break; } u -= d; }
+}
+/** Dev (?markii): A/B-etikett och tangenterna N (animation) och M (slow, bara i demon). Skapas en gång, texten ändras bara vid byte. */
+function motionUi(): void {
+  if (!motionLabel) {
+    motionLabel = document.createElement('div'); motionLabel.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);font:700 18px sans-serif;color:#7ff;z-index:99;pointer-events:none;text-shadow:0 0 6px #000';
+    document.body.appendChild(motionLabel);
+    window.addEventListener('keydown', (e) => { if (e.code === 'KeyM' && MOTION_TEST) TUNING.motionSlow = TUNING.motionSlow >= 1 ? 0 : 1; });
+  }
+  const txt = 'GRAVITY PIVOT' + (TUNING.motionSlow >= 1 ? ' · SLOW 25 %' : '') + '  [M = slow]';
+  if (txt !== motionShown) { motionShown = txt; motionLabel.textContent = txt; }
+}
 let slowLeft = 0, saves = 0;
 function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
@@ -278,6 +297,8 @@ function frame(now: number): void {
   }
 
   const pad = pollInput();
+  if (MOTION_TEST) motionUi(); // etiketten visas bara i animationsdemon, inte i den vanliga spelvyn
+  if (MOTION_TEST) motionScript(game.time); // dev: ?markii&motiontest, skriptad styrning av den riktiga skeppsrörelsen (ingen ändring av fysik)
   const frozen = holding || game.introHold > 0 || game.ship.arrive > 0; // banintrot och skeppets entré
   if (frozen) input.dodge = false; // inget som trycks under dem följer med in i spelet
   if (frozen) input.bomb = false; // tryck på start- eller vridsidan ska inte följa med in i spelet
@@ -301,7 +322,7 @@ function frame(now: number): void {
   const slow = ramp((SLOW_TIME - slowLeft) / 0.18) * ramp(slowLeft / 0.8);
   bossSlowLeft = Math.max(0, bossSlowLeft - dt);
   const bossSlow = ramp((BOSS_SLOW_TIME - bossSlowLeft) / 0.15) * ramp(bossSlowLeft / 0.8) * (bossSlowLeft > 0 ? 1 : 0);
-  const scale = Math.max(0.12, 1 - 0.88 * slow - 0.75 * bossSlow), step = STEP * scale; // kortare steg, så att rörelsen förblir mjuk
+  const scale = Math.max(0.12, 1 - 0.88 * slow - 0.75 * bossSlow) * (MOTION_TEST && TUNING.motionSlow >= 1 ? 0.25 : 1), step = STEP * scale; // kortare steg, så att rörelsen förblir mjuk
   renderer.slow = Math.max(slow, bossSlow * 0.7);
   game.timeScale = scale;
   muffle(slow);

@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loadShipModel, loadInstancedModel, glowMagenta, glowWraith, SHIP_MODELS, WRAITH_MODEL, MARKII_MODEL, MARKII_HIGH_FILE, WRAITH_TUNE, type ShipModelId } from './shipmodel';
+import { loadShipModel, loadInstancedModel, glowMagenta, glowWraith, buildCoreMask, coreMaterial, SHIP_MODELS, WRAITH_MODEL, MARKII_MODEL, MARKII_HIGH_FILE, WRAITH_TUNE, type ShipModelId } from './shipmodel';
 import { CloakPass, CLOAK_LAYER, phantomCloak } from './cloak';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -808,7 +808,15 @@ export class Renderer {
     return t;
   }
   private mkSigYaw = 0; private mkSigPitch = 0; private mkAccH = 0; private mkAccY = 0; private mkFwdPrev = 0; private mkVyPrev = 0; // Alien Flight Signature (visuell motrotation)
+  private pivVel = 0; // Gravity Pivot: vändningens hastighet (fjäder)
+  private pivOn(): boolean { return this.markii; } // Mark II: Gravity Pivot (enda animationsprofilen; skrovets rotation är fristående från färdriktningen, bara bild)
+  /** Vändningens vinkelkurva 0..1: standard (smooth 0,15–0,85) eller Mark II:s mjukare kurva (blandning av smoothstep och smootherstep över hela vändningen). */
+  private yawCurve(p: number): number {
+    if (!this.pivOn()) return smooth(0.15, 0.85, p);
+    return p; // Gravity Pivot: fjädern ger redan mjuk start och slut
+  }
   private mkTiltNow = 15; // Mark II: jämnad visuell lutning i grader (före spegling åt höger/vänster)
+  private coreU = { value: 0 }; // Mark II (C7): kärnpulsens extra emissive (0 = oförändrat skrov)
   private markii = false; // dev: Phantom Mark II (?markii / ?markiihigh)
   private wraithOn = false; // dev: Phantom Wraith visas (?wraith); lutningen följer reglaget varje bildruta
   private loadShip(): void {
@@ -826,7 +834,7 @@ export class Renderer {
     loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length, THREE.MathUtils.degToRad(def.tilt ?? 0), def.rot).then((g) => {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
-      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
+      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.coreU); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
       else if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
       else if (def.magenta) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowMagenta(m); }); // phantom4: borstat metallskrov (grå plåtar i texturen) och lila energikanaler som lyser
       else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
@@ -1570,8 +1578,8 @@ export class Renderer {
     const g = this.shipMesh!;
     const s = Math.sin(theta), c = Math.cos(theta);
     // vändningen är en sväng runt höjdaxeln (mot kameran, så att man ser ovansidan), med mjuk början och slut
-    const p = this.shipTurn, yaw = Math.PI * smooth(0.15, 0.85, p);
-    const out = Math.sin(Math.PI * p) * TURN_ARC + extraOut; // bågen ut mot kameran
+    const p = this.shipTurn, yaw = Math.PI * this.yawCurve(p);
+    const out = Math.sin(Math.PI * p) * (this.pivOn() ? 0 : TURN_ARC) + extraOut; // Alien Gravity Rotation: ingen svängbåge, vrids runt eget centrum // bågen ut mot kameran
     const ya = Math.cos(yaw), yb = Math.sin(yaw);
     const cp = Math.cos(facing * pitch), sp = Math.sin(facing * pitch), cr = Math.cos(roll), sr = Math.sin(roll);
     const w = (v: number[]) => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
@@ -1791,10 +1799,19 @@ export class Renderer {
     if (ship.alive && !introHidden) {
       // När skeppsmodellen har laddats tas reservskeppets lysande kuber bort, annars hänger de kvar på banan.
       if (this.shipMesh) { const turnTo = ship.facing > 0 ? 0 : 1;
-        const step = Math.max(-dt / TURN_TIME, Math.min(dt / TURN_TIME, turnTo - this.shipTurn));
-        this.shipTurn += step;
+        const tt = this.pivOn() ? TUNING.alrTime : TURN_TIME;
+        let step = Math.max(-dt / tt, Math.min(dt / tt, turnTo - this.shipTurn));
+        if (this.pivOn()) { // kritiskt dämpad fjäder: mjuk start/slut och inga ryck när målet byts mitt i en vändning (snabba omkastningar)
+          const w = 6 / Math.max(0.1, TUNING.alrTime), before = this.shipTurn;
+          this.pivVel += (w * w * (turnTo - this.shipTurn) - 2 * w * this.pivVel) * Math.min(dt, 0.05);
+          this.shipTurn = Math.max(0, Math.min(1, this.shipTurn + this.pivVel * Math.min(dt, 0.05)));
+          if (this.shipTurn === 0 || this.shipTurn === 1) this.pivVel = 0;
+          if (Math.abs(turnTo - this.shipTurn) < 0.002 && Math.abs(this.pivVel) < 0.02) { this.shipTurn = turnTo; this.pivVel = 0; }
+          step = this.shipTurn - before;
+        } else this.shipTurn += step;
         // brant sväng: först rullar planet upp på vingen, sedan svänger nosen runt, sist rätar det upp sig
-        const lean = Math.sign(step) * TURN_BANK * smooth(0, 0.28, this.shipTurn) * (1 - smooth(0.72, 1, this.shipTurn));
+        const bankAmp = this.pivOn() ? 0 : TURN_BANK; // Gravity Pivot: ingen sväng-bankning
+        const lean = Math.sign(step) * bankAmp * smooth(0, 0.28, this.shipTurn) * (1 - smooth(0.72, 1, this.shipTurn));
         this.turnBank += (lean - this.turnBank) * Math.min(1, dt * 18);
         // i sandstormen kränger och darrar planet i byarna. Bara i bilden: styrning och träffyta är oförändrade.
         const gust = this.storm * (0.65 + 0.35 * Math.sin(this.time * 1.3) * Math.sin(this.time * 0.47 + 2));
@@ -1811,7 +1828,7 @@ export class Renderer {
         const nose = done > 0 && ship.dodgeFree ? way * Math.sin(Math.PI * done) * SWERVE_NOSE_FREE : done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
         const bank = SWERVE_BANK * (way !== 0 ? 1 : 0.55) * smooth(0, 0.25, done) * (1 - smooth(0.62, 1, done)); // snabbt in, hålls, mjukt ut
         const jolt = this.landing(ship);
-        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y, ship.facing, ship.pitch + (holly ? env * (0.22 + 0.25 * Math.max(-1, Math.min(1, ship.velY / 8))) : nose) + nod + jolt.nose, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? (holly ? HOLLY_BANK * env : bank) : this.shipModel === 'klinga' ? 0 : Math.PI * 2 * smooth(0, 1, done)), holly ? HOLLY_OUT * env : 0); // Phantom rullar inte: osynlighet i stället (se cloakShift)
+        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y + (this.pivOn() ? 0.1 * Math.sin(this.time * 1.1) * (1 - Math.min(1, Math.hypot(ship.velTheta * RADIUS / 16, ship.velY / 11.5) * 2)) : 0), ship.facing, ship.pitch + (holly ? env * (0.22 + 0.25 * Math.max(-1, Math.min(1, ship.velY / 8))) : nose) + nod + jolt.nose, (this.pivOn() ? 0 : ship.roll) + (baseRollDeg(this.shipModel) * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? (holly ? HOLLY_BANK * env : bank) : this.shipModel === 'klinga' ? 0 : Math.PI * 2 * smooth(0, 1, done)), holly ? HOLLY_OUT * env : 0); // Phantom rullar inte: osynlighet i stället (se cloakShift)
         if (this.shipModel === 'klinga') this.cloakShift(ship.dodgeLeft > 0 ? CLOAK_TIME - ship.dodgeLeft : -1, ship.saves);
         if (holly && this.vapor && this.wingTips && env > 0.05) { // ångstrimmor: ett band från vardera vingspetsen
           [1, -1].forEach((side, i) => this.vapor!.add(i as 0 | 1, new THREE.Vector3(this.wingTips!.x, this.wingTips!.y, side * this.wingTips!.z).applyMatrix4(this.shipMesh!.matrix), this.time));
@@ -1819,28 +1836,31 @@ export class Renderer {
         if (this.wraithOn && this.shipMesh) { const mk = this.markii;
           let tiltDeg = mk ? TUNING.mkTilt : TUNING.wraithTilt;
           if (mk && TUNING.mkSmooth >= 1) { // Alien Smooth Flight: lutningen följer rörelsen, bara visuellt (ingen fysik, träffyta eller styrning läser den)
-            const v = Math.min(1, Math.abs(ship.velY) / 10), tb = Math.min(1, Math.abs(this.turnBank) / TURN_BANK);
-            const target = Math.min(TUNING.mkMaxTilt, TUNING.mkTilt + TUNING.mkVertTilt * Math.pow(v, 0.9) + (TUNING.mkMaxTilt - TUNING.mkTilt) * 0.6 * tb);
+            const v = Math.min(1, Math.abs(ship.velY) / 10);
+            const target = Math.min(30, TUNING.mkTilt + (30 - TUNING.mkTilt) * Math.pow(v, 0.9)); // Gravity Pivot: sammanlagd visuell bankning högst 30°, ingen stapling
             const turning = this.shipTurn > 0.001 && this.shipTurn < 0.999;
             const rate = (target > this.mkTiltNow ? TUNING.mkRotSpeed : TUNING.mkReturn) / (turning ? 1 + 2 * TUNING.mkTurnSoft : 1);
             this.mkTiltNow += (target - this.mkTiltNow) * (1 - Math.exp(-dt * rate)); // bildfrekvensoberoende
             tiltDeg = this.mkTiltNow;
           } else if (mk) this.mkTiltNow = TUNING.mkTilt;
-          const mir = Math.cos(Math.PI * smooth(0.15, 0.85, this.shipTurn));
+          const mir = Math.cos(Math.PI * this.yawCurve(this.shipTurn));
           let sy = 0, sp = 0;
           if (mk) { // Alien Flight Signature: liten motrotation vid acceleration, nosen vrids i diagonal flygning, motroll vid vertikal acceleration (bara visuellt, högst ca 4–5°)
             const fwd = ship.velTheta * RADIUS * ship.facing, k = 1 - Math.exp(-dt * 8);
             if (dt > 0) { this.mkAccH += (Math.max(-1, Math.min(1, ((fwd - this.mkFwdPrev) / dt) / 80)) - this.mkAccH) * k; this.mkAccY += (Math.max(-1, Math.min(1, ((ship.velY - this.mkVyPrev) / dt) / 80)) - this.mkAccY) * k; }
             this.mkFwdPrev = fwd; this.mkVyPrev = ship.velY;
             const on = TUNING.mkSig >= 1 && TUNING.mkSmooth >= 1;
-            const tYaw = on ? 0.07 * Math.max(-1, Math.min(1, ship.velY / 10)) * mir : 0, tPitch = on ? -0.05 * this.mkAccH : 0;
+            const tYaw = (on ? 0.07 : 0) * Math.max(-1, Math.min(1, ship.velY / 10)) * mir,
+          tHoverRoll = this.pivOn() ? 0.035 * Math.sin(this.time * 1.1) * (1 - Math.min(1, Math.hypot(ship.velTheta * RADIUS / 16, ship.velY / 11.5) * 2)) : 0, tPitch = on ? -0.05 * this.mkAccH : 0;
             const r = 1 - Math.exp(-dt * TUNING.mkRotSpeed * 0.6);
             this.mkSigYaw += (tYaw - this.mkSigYaw) * r; this.mkSigPitch += (tPitch - this.mkSigPitch) * r;
-            sy = this.mkSigYaw; sp = this.mkSigPitch;
+            sy = this.mkSigYaw; sp = this.mkSigPitch - (this.pivOn() ? 0.6 * THREE.MathUtils.degToRad(25) * Math.sin(Math.PI * this.shipTurn) : 0); // nosen lutar mot kameran mitt i vändningen: ovansidan syns
+            tiltDeg += THREE.MathUtils.radToDeg(tHoverRoll); // exp: svagt rullande svävning i stillhet
             if (on) tiltDeg += -4 * this.mkAccY * Math.max(0, 1 - (tiltDeg - TUNING.mkTilt) / 30); // motroll
           }
           const a = THREE.MathUtils.degToRad(tiltDeg) * mir; /* lutningen mot kameran speglas när skeppet vänds 180° (annars visas ovansidan olika åt höger och vänster) */ (this.shipMesh.userData.wrap as THREE.Object3D).rotation.set(a, sy, sp); this.jets!.group.rotation.set(a, sy, sp); for (const m of this.wraithMats) { const wantEnv = mk && TUNING.mkEnvNew >= 1 ? (this.studioEnv ??= this.makeStudioEnv()) : this.scene.environment; if (m.envMap !== wantEnv) { m.envMap = wantEnv; m.needsUpdate = true; } /* three r187: envMapIntensity gäller bara med eget envMap */ m.metalness = mk ? TUNING.mkMetal : TUNING.wraithMetal; m.roughness = mk ? TUNING.mkRough : TUNING.wraithRough; m.envMapIntensity = mk ? TUNING.mkEnv : TUNING.wraithEnv; const ns = mk ? TUNING.mkNormal : TUNING.wraithNormal; m.normalScale.set(ns, ns); m.emissiveIntensity = mk ? TUNING.mkEmis : TUNING.wraithEmis; m.color.set(mk ? WRAITH_TUNE.mkTint : WRAITH_TUNE.tint); } } // absolut vinkel ur modellens ursprungliga orientering, motorlågorna följer med; påverkar inget annat
-        this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship), game.burstT > 0); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
+        if (this.markii) this.coreU.value = (Math.max(0.45, Math.min(3, 1 + (this.jets!.energy - 0.85) * 1.6)) - 1) * TUNING.mkEmis; // C7: kärnornas puls följer energin
+        this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship), game.burstT > 0, (this.pivOn() ? Math.sin(Math.PI * this.shipTurn) * TUNING.alrEnergy : 0), this.pivOn()); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);
     }
     else this.setGlow(0);
