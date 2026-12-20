@@ -12,6 +12,9 @@ let menu: MainMenu | null = null;
 /** Skeppsvalet (satt av main.ts innan startsidan byggs). */
 let picker: { options: { id: string; label: string }[]; current: string; onPick: (id: string) => void } | null = null;
 
+/** PLAY AGAIN efter Game Over: ingen huvudmeny, spelet startar direkt. */
+export function skipTitle(): void { done = true; }
+
 export function setShipPicker(options: { id: string; label: string }[], current: string, onPick: (id: string) => void): void { picker = { options, current, onPick }; }
 
 function build(): HTMLDivElement {

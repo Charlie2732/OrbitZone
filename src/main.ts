@@ -2,7 +2,7 @@
 import { Game, ARRIVE_TIME, STAGE2, applyProductionConfig, type Hooks } from './entities';
 import { Renderer, IS_MOBILE } from './render';
 import { installDevTools } from './devtools';
-import { Particles, EXPLOSION_FX } from './particles';
+import { Particles, EXPLOSION_FX, SHIP_DEATH_FX, type ExplosionFx } from './particles';
 import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
@@ -17,7 +17,7 @@ import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { showStageIntro, STAGE_TOTAL } from './stageintro';
-import { titleVisible, titleStage, setShipPicker, menuMove, menuActivate, menuBack, revealMenu, selectBack, selectMove, selectFocus, selectActivate } from './titlescreen';
+import { skipTitle, titleVisible, titleStage, setShipPicker, menuMove, menuActivate, menuBack, revealMenu, selectBack, selectMove, selectFocus, selectActivate } from './titlescreen';
 import { PICKABLE, savedShip, saveShip } from './shipchoice';
 import type { ShipModelId } from './shipmodel';
 import { needsRotate, tryLandscape, addFullscreenButton } from './orientation';
@@ -104,10 +104,13 @@ const bossInfo = { läge: '-', 'ur skottlinjen (s)': 0, 'väjvila (s)': 0, väjn
 { const f = gui.addFolder('Boss bana 1: tillstånd'); for (const k of Object.keys(bossInfo)) f.add(bossInfo, k as keyof typeof bossInfo).listen().disable(); }
 preloadMenuMusic(); // menymusiken (3,3 MB) laddas också direkt
 preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan starta direkt när spelet börjar
-startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
-for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { unlockMenuMusic(); if (introVisible()) return; initAudio(); startMenuMusic(); if (musicOn) startMusic(); });
+// PLAY AGAIN efter Game Over sätter en engångsflagga: då hoppas studiointrot och huvudmenyn över och banan startar direkt (sparade rekord, skepp och inställningar ligger kvar i localStorage)
+const restarting = ((): boolean => { try { const r = sessionStorage.getItem('ps.restart') === '1'; sessionStorage.removeItem('ps.restart'); return r; } catch { return false; } })();
+const introUp = (): boolean => !restarting && introVisible();
+if (restarting) skipTitle(); else startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
+for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { unlockMenuMusic(); if (introUp()) return; initAudio(); startMenuMusic(); if (musicOn) startMusic(); });
 window.addEventListener('keydown', (e) => { // namnbilden: valfri tangent går vidare. Skeppsvalet: vänster/höger (och A/D) byter skepp, Enter bekräftar
-  if (introVisible()) return;
+  if (introUp()) return;
   if (titleStage() === 'menu') { // huvudmenyn: upp/ner (W/S), Enter eller mellanslag väljer, Escape går tillbaka från en undersida
     if (e.code === 'ArrowUp' || e.code === 'KeyW') menuMove(-1); else if (e.code === 'ArrowDown' || e.code === 'KeyS') menuMove(1);
     else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') menuActivate(); else if (e.code === 'Escape' || e.code === 'Backspace') menuBack();
@@ -121,7 +124,7 @@ window.addEventListener('keydown', (e) => { // namnbilden: valfri tangent går v
   else if (e.code === 'ArrowDown' || e.code === 'KeyS') selectFocus(1);
   else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') selectActivate();
 });
-window.addEventListener('pointerup', () => { if (!introVisible()) tryLandscape(); }); // helskärm godkänns bara när fingret släpps, inte när det trycks ner
+window.addEventListener('pointerup', () => { if (!introUp()) tryLandscape(); }); // helskärm godkänns bara när fingret släpps, inte när det trycks ner
 addFullscreenButton();
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
 
@@ -224,13 +227,18 @@ const hooks: Hooks = {
     renderer.flashEdge(); // röd blixt i skärmkanten
     rumble(1, 1, 700, TUNING.rumble);
     // en stor första smäll, sedan fem mindre som följer efter över en halv sekund
-    particles.spawnExplosion(ship.model, s.theta, s.y, s.facing, s.velTheta, quality.level, 3);
+    particles.spawnExplosion(ship.model, s.theta, s.y, s.facing, s.velTheta, quality.level, 3, false, game.burst ? SHIP_DEATH_FX : undefined); // Phantom: turkos urladdning, titanfragment och orange eld (inte den gamla lila modellens färger)
     renderer.addTrauma(0.8);
-    renderer.addExplosionLight(s.theta, s.y, 18);
+    renderer.addExplosionLight(s.theta, s.y, 18, game.burst ? 0x2fe8ff : undefined);
     playExplosion(true);
     for (let i = 0; i < 5; i++) {
-      blasts.push({ at: performance.now() / 1000 + 0.1 + i * 0.11 + Math.random() * 0.05, theta: s.theta + (Math.random() - 0.5) * 0.05, y: s.y + (Math.random() - 0.5) * 2.5 });
+      blasts.push({ at: performance.now() / 1000 + 0.1 + i * 0.11 + Math.random() * 0.05, theta: s.theta + (Math.random() - 0.5) * 0.05, y: s.y + (Math.random() - 0.5) * 2.5, fx: game.burst ? SHIP_DEATH_FX : undefined, color: game.burst ? 0x2fe8ff : undefined });
     }
+  },
+  respawn(s) { // Phantom: kort turkos energipuls (gravitationssystemet återaktiveras): befintlig ljuskälla som avtar på ca 0,3 s och några turkosa gnistor
+    if (!game.burst) return;
+    renderer.addExplosionLight(s.theta, s.y, 10, 0x2fe8ff);
+    particles.emitHitSparks(s.theta, s.y, quality.level, 2, 0);
   },
 };
 
@@ -244,7 +252,7 @@ let last = performance.now();
 let stormOn = false;
 let acc = 0;
 let statTimer = 0;
-const blasts: { at: number; theta: number; y: number; amount?: number; trauma?: number; light?: number; red?: boolean }[] = []; // fördröjda explosioner: när du dör och när bossen går under
+const blasts: { at: number; theta: number; y: number; amount?: number; trauma?: number; light?: number; red?: boolean; fx?: ExplosionFx; color?: number }[] = []; // fördröjda explosioner: när du dör och när bossen går under
 let musicOn = false; // musiken är av i menyn och startar när banan visar sitt namn (banintrot)
 let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
@@ -280,7 +288,7 @@ function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
   last = now;
   if (!FULL_QUALITY) quality.update(dt); // dev: &fullkvalitet = ingen adaptiv kvalitetssänkning (nivå 1 hela tiden)
-  const intro = updateIntro(dt);
+  const intro = restarting ? false : updateIntro(dt);
   const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
   if (title && !intro) { startMenuMusic(); revealMenu(); } // musiken börjar så fort startsidan kommer, efter studiobilden
   if (!title) stopMenuMusic(); // banan har börjat: menymusiken tonas ut och banmusiken tar över
@@ -292,9 +300,9 @@ function frame(now: number): void {
     const bl = blasts[i];
     if (now / 1000 < bl.at) continue;
     blasts.splice(i, 1);
-    particles.spawnExplosion(ship.model, bl.theta, bl.y, 1, 0, quality.level, bl.amount ?? 1, bl.red ?? false);
+    particles.spawnExplosion(ship.model, bl.theta, bl.y, 1, 0, quality.level, bl.amount ?? 1, bl.red ?? false, bl.fx);
     renderer.addTrauma(bl.trauma ?? 0.2);
-    renderer.addExplosionLight(bl.theta, bl.y, bl.light ?? 7);
+    renderer.addExplosionLight(bl.theta, bl.y, bl.light ?? 7, bl.color);
     playExplosion();
   }
 
@@ -304,10 +312,10 @@ function frame(now: number): void {
   const frozen = holding || game.introHold > 0 || game.ship.arrive > 0; // banintrot och skeppets entré
   if (frozen) input.dodge = false; // inget som trycks under dem följer med in i spelet
   if (frozen) input.bomb = false; // tryck på start- eller vridsidan ska inte följa med in i spelet
-  if (pad.any && !introVisible()) { initAudio(); startMenuMusic(); if (musicOn) startMusic(); }
-  if (pad.start && !introVisible() && !title) toggleMusic();
+  if (pad.any && !introUp()) { initAudio(); startMenuMusic(); if (musicOn) startMusic(); }
+  if (pad.start && !introUp() && !title) toggleMusic();
   padMenu(pad.nav, pad.ok);
-  if (title && !introVisible()) { // handkontrollen: valfri knapp på namnbilden; i skeppsvalet byter vänster/höger skepp och Start/A bekräftar
+  if (title && !introUp()) { // handkontrollen: valfri knapp på namnbilden; i skeppsvalet byter vänster/höger skepp och Start/A bekräftar
     if (titleStage() === 'menu') { if (pad.nav) menuMove(pad.nav); if (pad.ok || pad.start) menuActivate(); if (pad.back) menuBack(); }
     else { if (pad.back) selectBack(); if (pad.side) selectMove(pad.side); if (pad.nav) selectFocus(pad.nav); if (pad.start || pad.ok) selectActivate(); }
   }

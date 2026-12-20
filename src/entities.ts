@@ -329,6 +329,8 @@ export interface Hooks {
   bossBeam?(phase: 'warn' | 'fire'): void;
   bossDied?(b: Boss): void;
   gameOver?(): void;
+  /** Skeppet dyker upp igen efter ett dödsfall (bara bild och ljud). */
+  respawn?(s: Ship): void;
   /** Mätaren blev full: fills = hur många gånger den fyllts (2 = bossen). */
   weapon?(fills: number): void;
   /** Bana 1–2: mätaren blev full och rouletten har stannat på en belöning. */
@@ -1402,7 +1404,7 @@ export class Game {
       }
     } else if (!ship.alive && this.state === 'play') {
       ship.respawnTimer -= dt;
-      if (ship.respawnTimer <= 0) this.reset(SPAWN_SHIELD);
+      if (ship.respawnTimer <= 0) { this.reset(SPAWN_SHIELD); hooks.respawn?.(ship); }
     }
 
     const gun = dt / this.timeScale; // dina skott går i full fart även i slow motion

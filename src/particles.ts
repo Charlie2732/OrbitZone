@@ -23,6 +23,8 @@ export const EXPLOSION_FX: Record<string, ExplosionFx> = {
   fat: { hot: [3.6, 2.0, 0.4], body: [2.5, 0.95, 0.08], spark: [3.6, 1.6, 0.3], alt: [0.1, 1.7, 1.4], altEvery: 4, speed: 1.3, size: 1.0, life: 1.0, sparks: 40, sparkSpeed: 1.5, along: 1, across: 1, inherit: 0.5 }, // Hunter: intensiv energipuls, bärnstenspuls och tealkanaler, aggressiv spridning
 };
 const DRAG = 1.2;
+/** Phantoms dödsexplosion (D3.7): turkos energiurladdning (var tredje fragment), mörka titan- och silverfragment, och orange eld som kontrast (vart fjärde). Inga gnistor (som förut: samma antal partiklar), inga lila eller magenta färger. */
+export const SHIP_DEATH_FX: ExplosionFx = { hot: [0.4, 2.6, 3.0], body: [0.95, 1.0, 1.15], spark: [3.4, 1.4, 0.35], alt: [3.2, 1.3, 0.3], altEvery: 4, speed: 1, size: 1, life: 1, sparks: 0, sparkSpeed: 1, along: 1, across: 1, inherit: 0.5 };
 /** Phantoms träffgnistor per vapenläge (Normal, Weapon Up, Overdrive): mättad turkos med ljus cyanfärgad kärna; Overdrive blågrön plasma. Samma antal och livslängd som förut, bara färg. */
 const PLASMA_SPARKS: readonly { body: readonly number[]; core: readonly number[] }[] = [
   { body: [0.1, 1.9, 1.9], core: [0.5, 2.6, 3.0] },

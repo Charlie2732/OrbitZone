@@ -145,16 +145,24 @@ export function padMenu(nav: -1 | 0 | 1, ok: boolean): void {
   if (ok && performance.now() - endShownAt > 900) buttons[i]?.click();
 }
 
+/** Tangentbordet i slutmenyn: Enter eller mellanslag trycker på den markerade knappen (första knappen om ingen är markerad), Pil upp/ner byter. Samma spärr på 0,9 s som handkontrollen, och inget händer innan panelen visas (Game Over väntar 1,5 s). */
+window.addEventListener('keydown', (ev) => {
+  if (end.style.display !== 'flex') return;
+  if (ev.code === 'Enter' || ev.code === 'Space' || ev.code === 'NumpadEnter') { ev.preventDefault(); padMenu(0, true); }
+  else if (ev.code === 'ArrowDown' || ev.code === 'ArrowUp') { ev.preventDefault(); padMenu(ev.code === 'ArrowDown' ? 1 : -1, false); }
+});
+
 interface EndStats { score: number; record: number; isNew: boolean; grade: Grade | null; time: number; kills: number; bestCombo: number }
 const GRADE_COLOR: Record<Grade, string> = { S: '#ffe27a', A: '#7dfcff', B: '#4dff8a', C: '#c9c2e8' };
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
+const GAME_OVER_DELAY = 1500; // ms
 function showEnd(title: string, sub: string, color: string, level: number, next?: () => void, stats?: EndStats): void {
   end.innerHTML = '';
   const h = document.createElement('div'); h.textContent = title; h.style.color = color;
   const s = document.createElement('div'); s.textContent = sub; css(s, { font: '16px monospace', letterSpacing: '2px', color: '#c9c2e8', maxWidth: '80vw' });
   // Ny omgång utan testparametrar; efter game over på bana 2 börjar du om på bana 2.
-  const again = button('PLAY AGAIN', () => { window.location.href = window.location.pathname + (level >= 2 && !next && title === 'GAME OVER' ? '?bana=' + level : ''); });
+  const again = button('PLAY AGAIN', () => { try { sessionStorage.setItem('ps.restart', '1'); } catch { /* utan lagring visas menyn som förut */ } window.location.href = window.location.pathname + (level >= 2 && !next && title === 'GAME OVER' ? '?bana=' + level : ''); });
   end.append(h, s);
   if (stats) {
     if (stats.grade) { const g = document.createElement('div'); g.textContent = stats.grade; css(g, { font: 'bold 88px monospace', lineHeight: '1', color: GRADE_COLOR[stats.grade], textShadow: `0 0 24px ${GRADE_COLOR[stats.grade]}` }); end.append(g); }
@@ -287,7 +295,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     if (isNew) saveRecord(shipKey, game.level, game.score);
     return { score: game.score, record: Math.max(record, game.score), isNew, grade: won ? gradeFor(game.score) : null, time: game.runTime, kills: game.kills, bestCombo: game.bestCombo };
   };
-  if (game.state === 'over') set('end', 'over', () => showEnd('GAME OVER', 'All lives lost.', '#ff4d7a', game.level, undefined, results(false)));
+  if (game.state === 'over') set('end', 'over', () => { const st = results(false); window.setTimeout(() => { if (game.state === 'over') showEnd('GAME OVER', 'All lives lost.', '#ff4d7a', game.level, undefined, st); }, GAME_OVER_DELAY); }); // poäng och rekord registreras direkt; bara panelen väntar så att dödsexplosionen syns (inget att trycka på under tiden)
   else if (game.state === 'won') {
     set('end', 'won', () => (game.level === 1
       ? showEnd('YOU WIN!', 'The boss is defeated. Level 2: the desert.', '#7dfcff', 1, nextLevel, results(true))
