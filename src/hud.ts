@@ -5,7 +5,44 @@ import { alarmFade, hpFill, T_BRAKE } from './boss1entrance';
 import { COMBO_MAX, gradeFor, getRecord, saveRecord, type Grade } from './score';
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
-const lives = document.createElement('div');
+// Premium HUD (D3.9): alla mått i enheten --hu (en procent av bredden på en 16:9-yta, begränsad av höjden), så ramen följer skärmstorleken utan att skymma stridsområdet.
+document.documentElement.style.setProperty('--hu', 'min(1vw, 1.7778vh)');
+const H = (n: number): string => `calc(var(--hu) * ${n})`;
+const FAM = "'Segoe UI', 'Trebuchet MS', Arial, sans-serif"; // ingen webbfont är inbäddad (som huvudmenyn)
+const HF = `600 ${H(1)} ${FAM}`;
+const SVGNS = 'http://www.w3.org/2000/svg';
+/** Ramarna som i referensen (öppna, tunna, utan bakgrundslåda): vänster och höger har sina egna vinklar, den nedre linjen tonar bort mot mitten och en kort anslutning leder till kraftmätaren. Måtten är avmätta ur Godkänd HUD.png.png (px / 16,72 = enheter). */
+let frameId = 0;
+function frameSvg(right: boolean): SVGSVGElement {
+  const W = 33.3, Hh = 6.6, id = 'hf' + frameId++;
+  const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`); svg.setAttribute('preserveAspectRatio', 'none');
+  css(svg as unknown as HTMLElement, { position: 'absolute', inset: '0', width: '100%', height: '100%', overflow: 'visible' });
+  const defs = document.createElementNS(SVGNS, 'defs'), g = document.createElementNS(SVGNS, 'linearGradient');
+  const [fx, tx] = right ? [31.5, 13] : [1.8, 19];
+  for (const [k, v] of [['id', id], ['gradientUnits', 'userSpaceOnUse'], ['x1', String(fx)], ['y1', '0'], ['x2', String(tx)], ['y2', '0']]) g.setAttribute(k, v);
+  for (const [o, op] of [['0', '0.9'], ['1', '0']]) { const st = document.createElementNS(SVGNS, 'stop'); st.setAttribute('offset', o); st.setAttribute('stop-color', '#35d6e8'); st.setAttribute('stop-opacity', op); g.append(st); }
+  defs.append(g); svg.append(defs);
+  const mk = (tag: string, a: Record<string, string>): void => { const el = document.createElementNS(SVGNS, tag); for (const k in a) el.setAttribute(k, a[k]); svg.append(el); };
+  const line = { fill: 'none', 'stroke-width': '1', 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' };
+  if (!right) { // vänster: snedkantad övre vänster/nedre vänster, övre kant som viker ned mot anslutningen vid POWER-mätaren
+    mk('polyline', { ...line, stroke: '#35d6e8', points: '1.8,6.46 0.06,4.49 0.06,2.21 1.8,0.54 27.03,0.54 29.78,3.35 32.17,3.35' });
+    mk('line', { ...line, stroke: `url(#${id})`, x1: '1.8', y1: '6.46', x2: '19', y2: '6.46' });
+  } else { // höger: spegelvänd anslutning, avfasade högra hörn, nedre linjen tonar bort åt vänster
+    mk('polyline', { ...line, stroke: '#35d6e8', points: '1.1,3.35 3.5,3.35 6.3,0.54 31.5,0.54 33.2,2.21 33.2,4.49 31.5,6.46' });
+    mk('line', { ...line, stroke: `url(#${id})`, x1: '31.5', y1: '6.46', x2: '13', y2: '6.46' });
+  }
+  return svg;
+}
+const topShade = document.createElement('div');
+css(topShade, { position: 'fixed', top: '0', left: '0', right: '0', height: H(7.4), zIndex: '4', pointerEvents: 'none', background: 'linear-gradient(to bottom, rgba(4,6,18,0.82), rgba(4,6,18,0.5) 60%, rgba(4,6,18,0))' });
+const leftPanel = document.createElement('div'), rightPanel = document.createElement('div'), extras = document.createElement('div');
+css(leftPanel, { position: 'fixed', top: '0', left: `calc(50% - ${H(49.1)})`, // HUD-lagret är ett 16:9-block centrerat i vyn: ramarna och anslutningarna ligger då alltid exakt mot kraftmätaren, även i en bredare vy (till exempel 1920 × 921)
+  width: H(33.3), height: H(6.6), zIndex: '5', pointerEvents: 'none' });
+css(rightPanel, { position: 'fixed', top: '0', right: `calc(50% - ${H(49.1)})`, width: H(33.3), height: H(6.6), zIndex: '5', pointerEvents: 'none' });
+css(extras, { position: 'fixed', top: H(7.2), left: `calc(50% - ${H(48)})`, zIndex: '5', pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: H(0.5) });
+const hudLabel = (t: string, w?: string): HTMLSpanElement => { const e = document.createElement('span'); e.textContent = t; css(e, { color: '#fff', font: HF, letterSpacing: '0.1em', whiteSpace: 'nowrap', ...(w ? { display: 'inline-block', width: w } : {}) }); return e; };
+const hudRow = (top: number): HTMLDivElement => { const r = document.createElement('div'); css(r, { position: 'absolute', left: H(2.7), top: H(top), height: H(1.2), display: 'flex', alignItems: 'center', gap: H(0.9) }); return r; };
+const lives = document.createElement('span');
 const bar = document.createElement('div');
 const label = document.createElement('div');
 const track = document.createElement('div');
@@ -13,54 +50,58 @@ const fill = document.createElement('div');
 const end = document.createElement('div');
 // Poäng uppe till höger: poängen, multiplikatorn och en liten mätare som töms medan kombot håller på att ta slut
 const scoreEl = document.createElement('div'), scoreText = document.createElement('div'), comboRow = document.createElement('div'), comboText = document.createElement('span'), comboTrack = document.createElement('div'), comboFill = document.createElement('div');
-css(scoreEl, { position: 'fixed', top: '12px', right: '14px', zIndex: '5', pointerEvents: 'none', textAlign: 'right', font: 'bold 13px monospace', letterSpacing: '2px', color: '#9fefff', textShadow: '0 0 8px #30b8ff' });
-css(scoreText, { font: 'bold 22px monospace', letterSpacing: '3px', color: '#ffffff' });
-css(comboRow, { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' });
-css(comboTrack, { width: '90px', height: '8px', border: '1px solid #4de1ff', background: 'rgba(4,14,24,0.7)', boxShadow: '0 0 8px rgba(77,225,255,0.5)' });
+css(scoreEl, { position: 'absolute', top: '0', right: '0', width: H(33.3), height: H(6.6), pointerEvents: 'none', textAlign: 'right', font: HF, letterSpacing: '0.08em', color: '#fff' });
+css(scoreText, { position: 'absolute', right: H(2.6), top: H(1.0), font: `700 ${H(1.85)} ${FAM}`, letterSpacing: '0.09em', color: '#ffffff' });
+css(comboRow, { position: 'absolute', right: H(2.6), top: H(3.95), display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: H(0.6), font: `600 ${H(1)} ${FAM}`, letterSpacing: '0.08em' });
+css(comboTrack, { width: H(8.3), height: H(0.8), border: '1px solid #4de1ff', borderRadius: H(0.15), background: 'rgba(4,14,24,0.7)', boxSizing: 'border-box', marginLeft: H(0.5) });
 css(comboFill, { height: '100%', width: '0%', background: 'linear-gradient(90deg,#1aa8ff,#7dfcff)' });
-comboTrack.append(comboFill); comboRow.append(comboText, comboTrack); scoreEl.append(scoreText, comboRow);
+const comboLabel = document.createElement('span'); comboLabel.textContent = 'COMBO'; comboLabel.style.color = '#fff';
+comboTrack.append(comboFill); comboRow.append(comboLabel, comboText, comboTrack); scoreEl.append(frameSvg(true), scoreText, comboRow);
 
-css(lives, { position: 'fixed', top: '12px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 22px monospace', letterSpacing: '4px', textShadow: '0 0 8px #ff2a5a' });
-css(bar, { position: 'fixed', top: '12px', left: '50%', transform: 'translateX(-50%)', width: 'min(52vw, 520px)', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '2px', textAlign: 'center' });
-css(label, { marginBottom: '4px' });
-css(track, { height: '14px', border: '2px solid #4de1ff', background: 'rgba(4,14,24,0.7)', boxShadow: '0 0 10px rgba(77,225,255,0.5)' });
+css(lives, { font: `700 ${H(1.5)} ${FAM}`, letterSpacing: '0.22em', color: '#ff4d7a', lineHeight: '1' });
+css(bar, { position: 'fixed', top: H(0.84), left: '50%', transform: 'translateX(-50%)', width: H(31.7), zIndex: '5', pointerEvents: 'none', font: `600 ${H(1.25)} ${FAM}`, letterSpacing: '0.16em', textAlign: 'center' });
+css(label, { marginBottom: H(0.53), lineHeight: H(1.2) + '' });
+css(track, { height: H(1.14), border: '1.5px solid #4de1ff', boxSizing: 'border-box', background: 'rgba(4,14,24,0.7)', boxShadow: '0 0 10px rgba(77,225,255,0.5)' });
 css(fill, { height: '100%', width: '100%', transformOrigin: 'left center', background: 'linear-gradient(90deg,#1aa8ff,#7dfcff)' });
 track.appendChild(fill);
 bar.append(label, track);
 css(end, { position: 'fixed', inset: '0', zIndex: '20', display: 'none', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '18px', background: 'rgba(2,4,10,0.72)', color: '#fff', font: 'bold 40px monospace', letterSpacing: '6px', textAlign: 'center', textShadow: '0 0 14px #4de1ff' });
 
 const news = document.createElement('div');
-css(news, { position: 'fixed', top: '76px', left: '0', right: '0', zIndex: '6', pointerEvents: 'none', display: 'none', textAlign: 'center', font: 'bold 20px monospace', letterSpacing: '3px', color: '#fff', textShadow: '0 0 12px #4de1ff' });
+css(news, { position: 'fixed', top: H(4.45), left: '0', right: '0', zIndex: '6', pointerEvents: 'none', display: 'none', textAlign: 'center', alignItems: 'center', justifyContent: 'center', gap: H(1.8), font: `500 ${H(1.4)} ${FAM}`, letterSpacing: '0.2em', color: '#fff', textShadow: '0 0 12px #4de1ff' });
+const newsText = document.createElement('span'), newsL = document.createElement('span'), newsR = document.createElement('span');
+for (const [e, d] of [[newsL, 'to left'], [newsR, 'to right']] as const) css(e, { width: H(3), height: '1px', background: `linear-gradient(${d}, rgba(120,230,255,0.6), rgba(120,230,255,0))`, flex: 'none' });
+news.append(newsL, newsText, newsR);
 let newsTimer = 0;
 
 /** En kort rubrik under mätaren, till exempel när du får ett nytt vapen. */
 export function announce(text: string): void {
   if (!news.isConnected) document.body.append(news);
-  news.textContent = text;
-  news.style.display = 'block';
+  newsText.textContent = text;
+  news.style.display = 'flex';
   window.clearTimeout(newsTimer);
   newsTimer = window.setTimeout(() => { news.style.display = 'none'; }, 3000);
 }
 
 
 const memo: Record<string, string | number> = {};
-const bombs = document.createElement('div');
-css(bombs, { position: 'fixed', top: '42px', left: '14px', zIndex: '5', pointerEvents: 'none', font: 'bold 13px monospace', letterSpacing: '3px', color: '#ffd27a', textShadow: '0 0 8px #ff8a20' });
+const bombs = document.createElement('span'), bombLabel = hudLabel('SHOCK WAVE');
+css(bombs, { font: `700 ${H(1.1)} ${FAM}`, letterSpacing: '0.3em', color: '#ffb21a', textShadow: '0 0 6px rgba(255,138,32,0.6)' });
 
 // Cryo Pulse: liten isblå statusrad (snöflinga och en mätare som töms) medan effekten är aktiv
 const cryoEl = document.createElement('div'), cryoTrack = document.createElement('div'), cryoFill = document.createElement('div');
-css(cryoEl, { position: 'fixed', top: '92px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px', color: '#bff3ff', textShadow: '0 0 8px #4fc8ff' });
+css(cryoEl, { display: 'none', alignItems: 'center', gap: H(0.8), font: HF, letterSpacing: '0.1em', color: '#bff3ff', textShadow: '0 0 8px #4fc8ff' });
 cryoEl.textContent = '\u2744 CRYO';
-css(cryoTrack, { width: '70px', height: '6px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
+css(cryoTrack, { width: H(5), height: H(0.5), border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
 css(cryoFill, { height: '100%', background: 'currentColor', width: '100%' });
 cryoTrack.append(cryoFill); cryoEl.append(cryoTrack);
 
 const burstEl = document.createElement('div');
-css(burstEl, { position: 'fixed', top: '66px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
+css(burstEl, { display: 'none', alignItems: 'center', gap: H(0.45), font: HF, letterSpacing: '0.1em' });
 const burstLabel = document.createElement('span');
-css(burstLabel, { display: 'inline-block', width: 'calc(18ch + 26px)', whiteSpace: 'nowrap' }); // lika bred som den längsta texten, så båda staplarna börjar och slutar på samma ställe
+css(burstLabel, { display: 'inline-block', width: H(6.6), whiteSpace: 'nowrap', color: '#fff' });
 const burstTrack = document.createElement('div');
-css(burstTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
+css(burstTrack, { width: H(7.3), height: H(0.62), border: '1px solid currentColor', borderRadius: H(0.15), overflow: 'hidden', boxSizing: 'border-box' });
 const burstFill = document.createElement('div');
 css(burstFill, { height: '100%', background: 'currentColor', width: '0%' });
 burstTrack.append(burstFill);
@@ -68,15 +109,17 @@ burstEl.append(burstLabel, burstTrack);
 
 // Laddningen till slow motion vid en perfekt väjning (en gång per slowEvery sekunder): samma stapel som kraftmätaren.
 const slowEl = document.createElement('div');
-css(slowEl, { position: 'fixed', top: '88px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px' });
+css(slowEl, { display: 'none', alignItems: 'center', gap: H(0.45), font: HF, letterSpacing: '0.1em' });
 const slowLabel = document.createElement('span');
-css(slowLabel, { display: 'inline-block', width: 'calc(18ch + 26px)', whiteSpace: 'nowrap' });
+css(slowLabel, { display: 'inline-block', width: H(6.6), whiteSpace: 'nowrap', color: '#fff' });
 const slowTrack = document.createElement('div');
-css(slowTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
+css(slowTrack, { width: H(7.3), height: H(0.62), border: '1px solid currentColor', borderRadius: H(0.15), overflow: 'hidden', boxSizing: 'border-box' });
 const slowFill = document.createElement('div');
 css(slowFill, { height: '100%', background: 'currentColor', width: '0%' });
 slowTrack.append(slowFill);
-slowEl.append(slowLabel, slowTrack);
+const slowStatus = document.createElement('span');
+css(slowStatus, { color: '#35e0f0', font: `700 ${H(1)} ${FAM}`, letterSpacing: '0.12em', whiteSpace: 'nowrap', marginLeft: H(1.1) });
+slowEl.append(slowLabel, slowTrack, slowStatus);
 
 // Rouletten när POWER-mätaren blivit full (bana 1–2): en liten ruta under mätaren som snurrar och stannar, och en stor text mitt på skärmen när den stannat.
 /** Belöningen gick inte att få (maxgräns): visas som en poängbonus, till exempel BOMB FULL — SCORE BONUS. */
@@ -95,20 +138,20 @@ const REWARD_ICON: Record<Reward, string> = {
 // POWER-mätarens återkoppling (fas B): ett kort ljuspuls per kristall, ökande neon när mätaren närmar sig full, och +25 POWER vid Perfect. En animation åt gången.
 let lastP = -1, lastFills = -1, pulseAnim: Animation | null = null, perfectSeen = 0, perfectAnim: Animation | null = null;
 const perfectEl = document.createElement('div');
-css(perfectEl, { position: 'fixed', top: '24px', left: 'calc(50% + 280px)', zIndex: '5', pointerEvents: 'none', opacity: '0', font: 'bold 14px monospace', letterSpacing: '2px', color: '#7dfcff', textShadow: '0 0 8px #30b8ff', whiteSpace: 'nowrap' });
+css(perfectEl, { position: 'fixed', top: H(1.2), left: `calc(50% + ${H(17.5)})`, zIndex: '5', pointerEvents: 'none', opacity: '0', font: `700 ${H(0.85)} ${FAM}`, letterSpacing: '0.12em', color: '#7dfcff', textShadow: '0 0 8px #30b8ff', whiteSpace: 'nowrap' });
 const REWARD_ORDER: Reward[] = ['bomb', 'shield', 'weapon', 'life'];
 const rouletteEl = document.createElement('div');
-css(rouletteEl, { position: 'fixed', top: '56px', left: '50%', transform: 'translateX(-50%)', zIndex: '5', pointerEvents: 'none', display: 'none', minWidth: '150px', padding: '3px 14px', boxSizing: 'border-box', textAlign: 'center', font: 'bold 15px monospace', letterSpacing: '3px', border: '2px solid currentColor', background: 'rgba(4,14,24,0.75)' });
+css(rouletteEl, { position: 'fixed', top: H(6.7), left: '50%', transform: 'translateX(-50%)', zIndex: '5', pointerEvents: 'none', display: 'none', minWidth: H(9), padding: `${H(0.2)} ${H(0.9)}`, boxSizing: 'border-box', textAlign: 'center', font: `700 ${H(0.95)} ${FAM}`, letterSpacing: '0.15em', border: '2px solid currentColor', background: 'rgba(4,14,24,0.75)' });
 const rewardBig = document.createElement('div');
-css(rewardBig, { position: 'fixed', top: '92px', left: '0', right: '0', zIndex: '6', pointerEvents: 'none', textAlign: 'center', font: 'bold 22px monospace', letterSpacing: '5px', opacity: '0' }); // liten rad under mätaren: skymmer inga fiender eller skott
+css(rewardBig, { position: 'fixed', top: H(8.8), left: '0', right: '0', zIndex: '6', pointerEvents: 'none', textAlign: 'center', font: `700 ${H(1.3)} ${FAM}`, letterSpacing: '0.25em', opacity: '0' }); // liten rad under mätaren: skymmer inga fiender eller skott
 let rewardTimer = 0;
 // WEAPON UP: nedräkning (samma stil som de andra staplarna)
 const weaponEl = document.createElement('div');
-css(weaponEl, { position: 'fixed', top: '110px', left: '14px', zIndex: '5', pointerEvents: 'none', display: 'none', alignItems: 'center', gap: '10px', font: 'bold 13px monospace', letterSpacing: '2px', color: '#ff8a5a', textShadow: '0 0 8px #ff5a20' });
+css(weaponEl, { display: 'none', alignItems: 'center', gap: H(0.8), font: HF, letterSpacing: '0.1em', color: '#ff8a5a', textShadow: '0 0 8px #ff5a20' });
 const weaponLabel = document.createElement('span');
-css(weaponLabel, { display: 'inline-block', width: 'calc(18ch + 26px)', whiteSpace: 'nowrap' });
+css(weaponLabel, { display: 'inline-block', width: H(9), whiteSpace: 'nowrap' });
 const weaponTrack = document.createElement('div');
-css(weaponTrack, { width: '110px', height: '8px', border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
+css(weaponTrack, { width: H(7.3), height: H(0.62), border: '1px solid currentColor', borderRadius: H(0.15), overflow: 'hidden', boxSizing: 'border-box' });
 const weaponFill = document.createElement('div');
 css(weaponFill, { height: '100%', background: 'currentColor', width: '100%' });
 weaponTrack.append(weaponFill);
@@ -181,7 +224,14 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
-  if (!bar.isConnected) document.body.append(alarm, scoreEl, lives, bombs, burstEl, cryoEl, slowEl, weaponEl, rouletteEl, rewardBig, perfectEl, bar, end);
+  if (!bar.isConnected) {
+    const r1 = hudRow(1.25), r2 = hudRow(3.1), r3 = hudRow(4.6), div = document.createElement('span'), lifeLabel = hudLabel('LIVES');
+    css(div, { width: '1px', height: H(1.3), background: 'rgba(120,230,255,0.45)', margin: `0 ${H(0.3)}` });
+    r1.append(lifeLabel, lives, div, bombLabel, bombs); r2.append(burstEl); r3.append(slowEl);
+    css(burstEl, { position: 'static' }); css(slowEl, { position: 'static' });
+    leftPanel.append(frameSvg(false), r1, r2, r3); rightPanel.append(scoreEl); extras.append(cryoEl, weaponEl);
+    document.body.append(alarm, topShade, leftPanel, rightPanel, extras, rouletteEl, rewardBig, perfectEl, bar, end);
+  }
   // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
   const hideBar = game.introHold > 0 && !(game.boss.active && game.boss.enter > 0 && game.entranceOn); // bana 1:s boss-entré visar sin mätare även om banintrots text ligger kvar (testlänken ?boss)
   set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
@@ -189,14 +239,14 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   set('score', game.score, () => { scoreText.textContent = game.score.toLocaleString('en-US'); });
   set('combo', game.combo, () => { // ju högre kombo, desto färgstarkare: från svagt blått (x1) via grönt och gult till orange och rosa (x8), med starkare sken
     const c = COMBO_COLORS[Math.min(COMBO_MAX, game.combo) - 1];
-    comboText.textContent = 'x' + game.combo + (game.combo >= COMBO_MAX ? ' MAX' : '');
+    comboText.textContent = '\u00d7' + game.combo + (game.combo >= COMBO_MAX ? ' MAX' : '');
     comboText.style.color = c; comboText.style.textShadow = game.combo > 1 ? `0 0 ${3 + game.combo * 2}px ${c}` : 'none';
     comboTrack.style.borderColor = c; comboTrack.style.boxShadow = game.combo > 1 ? `0 0 ${2 + game.combo * 2}px ${c}` : '0 0 8px rgba(77,225,255,0.5)';
     comboFill.style.background = game.combo > 1 ? c : 'linear-gradient(90deg,#1aa8ff,#7dfcff)';
   });
   set('combobar', Math.round(Math.min(1, game.comboT / TUNING.comboWindow) * 25), () => { comboFill.style.width = `${Math.round(Math.min(1, game.comboT / TUNING.comboWindow) * 25) * 4}%`; });
   set('lives', game.lives, () => { lives.textContent = '♥'.repeat(game.lives) + '♡'.repeat(Math.max(0, LIVES - game.lives)); lives.style.color = '#ff4d7a'; });
-  set('bombs', game.bombs, () => { bombs.textContent = `BOMB ${'●'.repeat(game.bombs)}`; });
+  set('bombs', `${game.bombs}${game.burst ? 's' : 'b'}`, () => { bombLabel.textContent = game.burst ? 'SHOCK WAVE' : 'BOMB'; bombs.textContent = '●'.repeat(game.bombs); }); // Phantoms bomb är Shock Wave
   // Phantoms överdrift: en jämn stapel som töms medan den är på och fylls medan den laddar; full och blå när den är redo
   const active = game.burstT > 0, ready = game.burstCool <= 0;
   const has = game.burst || game.pierce, name = game.pierce ? 'PIERCE' : 'OVERDRIVE';
@@ -248,7 +298,8 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   const mPct = own ? Math.max(0, Math.min(100, aPct)) : sPct;
   set('slowbar', sShow ? `${phantom ? 'p' : raptor ? 'j' : ''}${mode}${mPct}` : 'off', () => {
     slowEl.style.display = sShow ? 'flex' : 'none';
-    slowLabel.textContent = phantom ? (abilOn ? 'CLOAKED' : abilReady ? 'CLOAK READY' : 'CLOAK') : raptor ? (abilReady ? 'BREAK TURN READY' : 'BREAK TURN') : sReady ? 'SLOW-MO READY' : 'SLOW-MO';
+    slowLabel.textContent = phantom ? 'CLOAK' : raptor ? 'BREAK TURN' : 'SLOW-MO';
+    slowStatus.textContent = phantom ? (abilOn ? 'CLOAKED' : abilReady ? 'CLOAK READY' : '') : raptor ? (abilReady ? 'READY' : '') : sReady ? 'READY' : '';
     slowFill.style.width = `${mPct}%`;
     const lit = own ? abilReady : sReady;
     slowEl.style.color = abilOn ? (phantom ? '#e9b8ff' : '#a8d4ff') : lit ? '#bdf3ff' : '#9a8ab8';
@@ -267,7 +318,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   } else if (game.bossDone || (game.level > 2 && game.fills >= 2)) { // bana 1–2: POWER göms aldrig; bana 3–4: mätaren försvinner efter andra rundan
     set('mode', 'none', () => { bar.style.display = 'none'; });
   } else if (game.level <= 2) {
-    set('mode', 'power', () => { track.style.borderColor = '#4de1ff'; track.style.boxShadow = '0 0 10px rgba(77,225,255,0.5)'; fill.style.background = 'linear-gradient(90deg,#1aa8ff,#7dfcff)'; label.style.color = '#9fefff'; bar.style.display = 'block'; });
+    set('mode', 'power', () => { track.style.borderColor = '#4de1ff'; track.style.boxShadow = '0 0 10px rgba(77,225,255,0.5)'; fill.style.background = 'linear-gradient(90deg,#1aa8ff,#7dfcff)'; label.style.color = '#ffffff'; bar.style.display = 'block'; });
     const goal = game.fillGoal(), p = Math.min(goal, Math.round(game.crystalPoints)), ratio = p / goal;
     set('fill', `${game.fills}:${p}:${goal}`, () => {
       fill.style.transform = `scaleX(${ratio})`; label.textContent = `POWER ${p} / ${goal}`;
