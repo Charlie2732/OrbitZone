@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import hudRaw from '../../src/hud.ts?raw';
 import mainRaw from '../../src/main.ts?raw';
+import musicRaw from '../../src/music.ts?raw';
 import { Game, type Hooks } from '../../src/entities';
 
 const src = hudRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
@@ -26,6 +27,17 @@ describe('Game Over och PLAY AGAIN (regression efter D3.7)', () => {
     expect(main).toMatch(/sessionStorage\.getItem\('ps\.restart'\)[\s\S]*?sessionStorage\.removeItem\('ps\.restart'\)/);
     expect(main).toMatch(/if \(restarting\) skipTitle\(\); else startIntro\(\);/);
     expect(main).toMatch(/restarting \? false : updateIntro\(dt\)/);
+  });
+  it('PLAY AGAIN startar om på plats utan sidomladdning när main.ts registrerat en omstart (modeller och renderingsresurser laddas inte om)', () => {
+    expect(src).toMatch(/if \(restartHandler\) \{ end\.style\.display = 'none'; restartHandler\(\); return; \}/);
+    expect(main).toMatch(/setRestartHandler\(restartRun\)/);
+    expect(main).toMatch(/function restartRun\(\): void \{[\s\S]*?game\.startLevel\(game\.level\);/);
+    const body = main.slice(main.indexOf('function restartRun'), main.indexOf('setRestartHandler(restartRun)'));
+    expect(body).not.toMatch(/location|renderer\.setLevel|new Renderer/);
+    expect(body).toMatch(/restartMusic\(\)/); // musiken börjar om från början (samma ljudelement, ingen ny instans)
+    const fn = musicRaw.slice(musicRaw.indexOf('export function restartMusic'), musicRaw.indexOf('export function toggleMusic'));
+    expect(fn).toMatch(/currentTime = 0/);
+    expect(fn).not.toMatch(/new Audio|muted/);
   });
   it('nytt spel efter Game Over återställer liv, poäng, bana och förmågor', () => {
     const g = new Game(0, false); g.burst = true;

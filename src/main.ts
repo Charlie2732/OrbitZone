@@ -9,11 +9,11 @@ import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
 import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playShotUp, playCrystal, playPerfectPower, playRewardSfx, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
-import { updateHud, announce, padMenu } from './hud';
+import { updateHud, announce, padMenu, setRestartHandler } from './hud';
 import { COMBO_MAX } from './score';
 import { makePops } from './scorepop';
 import { bossShape } from './boss';
-import { preloadMusic, startMusic, toggleMusic, setMusicLevel } from './music';
+import { preloadMusic, startMusic, toggleMusic, setMusicLevel, restartMusic } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { showStageIntro, STAGE_TOTAL } from './stageintro';
@@ -58,6 +58,15 @@ function goToLevel(level: number): void {
   if (level === 3) announce('LEVEL 3: ICE WORLD');
   if (level === 4) announce('LEVEL 4: VOLCANO');
 }
+/** PLAY AGAIN efter Game Over: samma bana startar om på plats. Inga modeller, texturer eller renderingsresurser laddas om, och varken intro eller huvudmeny visas. Rekord och inställningar ligger kvar. */
+function restartRun(): void {
+  blasts.length = 0; hitstop = 0; // väntande efterexplosioner och ett pågående hitstop hör till den gamla omgången
+  pendingStage = game.level; // banintrot (STAGE N) visas igen, som vid en ny bana
+  game.startLevel(game.level); // liv, poäng, förmågor, mätare, våg- och bossmanus och skeppet nollställs
+  game.ship.arrive = ARRIVE_TIME;
+  restartMusic(); // banans låt från början, som vid ordinarie banstart
+}
+setRestartHandler(restartRun);
 { const fas = Number(new URLSearchParams(window.location.search).get('fas')); if (fas >= 1 && fas <= STAGE2.length) game.stageTime = STAGE2[fas - 1].from; } // ?bana=2&fas=N: börja i fas N av bana 2:s manus, för test
 if (new URLSearchParams(window.location.search).has('storm')) game.forceStorm = true; // ?storm: stormen (och vindbyarna) ligger på hela tiden, för test
 if (new URLSearchParams(window.location.search).has('plasma')) game.plasma = true; // ?plasma: Phantoms bomb är en plasma storm i stället för chockvågen, för test

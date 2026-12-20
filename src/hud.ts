@@ -205,12 +205,15 @@ const GRADE_COLOR: Record<Grade, string> = { S: '#ffe27a', A: '#7dfcff', B: '#4d
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 const GAME_OVER_DELAY = 1500; // ms
+let restartHandler: (() => void) | null = null;
+/** PLAY AGAIN: main.ts registrerar en omstart på plats (utan sidomladdning, så modeller, texturer och världen redan finns). Utan den laddas sidan om som förut. */
+export function setRestartHandler(fn: () => void): void { restartHandler = fn; }
 function showEnd(title: string, sub: string, color: string, level: number, next?: () => void, stats?: EndStats): void {
   end.innerHTML = '';
   const h = document.createElement('div'); h.textContent = title; h.style.color = color;
   const s = document.createElement('div'); s.textContent = sub; css(s, { font: '16px monospace', letterSpacing: '2px', color: '#c9c2e8', maxWidth: '80vw' });
   // Ny omgång utan testparametrar; efter game over på bana 2 börjar du om på bana 2.
-  const again = button('PLAY AGAIN', () => { try { sessionStorage.setItem('ps.restart', '1'); } catch { /* utan lagring visas menyn som förut */ } window.location.href = window.location.pathname + (level >= 2 && !next && title === 'GAME OVER' ? '?bana=' + level : ''); });
+  const again = button('PLAY AGAIN', () => { if (restartHandler) { end.style.display = 'none'; restartHandler(); return; } try { sessionStorage.setItem('ps.restart', '1'); } catch { /* utan lagring visas menyn som förut */ } window.location.href = window.location.pathname + (level >= 2 && !next && title === 'GAME OVER' ? '?bana=' + level : ''); });
   end.append(h, s);
   if (stats) {
     if (stats.grade) { const g = document.createElement('div'); g.textContent = stats.grade; css(g, { font: 'bold 88px monospace', lineHeight: '1', color: GRADE_COLOR[stats.grade], textShadow: `0 0 24px ${GRADE_COLOR[stats.grade]}` }); end.append(g); }

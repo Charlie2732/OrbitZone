@@ -50,5 +50,14 @@ export function setMusicLevel(level: number): void {
   if (playing) void track.play().catch(() => { playing = false; });
 }
 
+/** PLAY AGAIN: banans låt börjar om från början och tonas in som vid ordinarie banstart. Samma ljudelement (inga nya instanser), volym och mute styrs som förut. */
+export function restartMusic(): void {
+  if (!track) { startMusic(); return; }
+  track.volume = 0; // tonas in igen av det befintliga intervallet
+  track.currentTime = 0;
+  if (playing) void track.play().catch(() => { playing = false; });
+  else startMusic();
+}
+
 /** M: musik av/på. */
 export function toggleMusic(): void { muted = !muted; }
