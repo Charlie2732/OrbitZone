@@ -23,6 +23,12 @@ export const EXPLOSION_FX: Record<string, ExplosionFx> = {
   fat: { hot: [3.6, 2.0, 0.4], body: [2.5, 0.95, 0.08], spark: [3.6, 1.6, 0.3], alt: [0.1, 1.7, 1.4], altEvery: 4, speed: 1.3, size: 1.0, life: 1.0, sparks: 40, sparkSpeed: 1.5, along: 1, across: 1, inherit: 0.5 }, // Hunter: intensiv energipuls, bärnstenspuls och tealkanaler, aggressiv spridning
 };
 const DRAG = 1.2;
+/** Phantoms träffgnistor per vapenläge (Normal, Weapon Up, Overdrive): mättad turkos med ljus cyanfärgad kärna; Overdrive blågrön plasma. Samma antal och livslängd som förut, bara färg. */
+const PLASMA_SPARKS: readonly { body: readonly number[]; core: readonly number[] }[] = [
+  { body: [0.1, 1.9, 1.9], core: [0.5, 2.6, 3.0] },
+  { body: [0.12, 2.2, 2.5], core: [0.65, 3.0, 3.4] },
+  { body: [0.05, 2.4, 1.7], core: [0.5, 3.0, 3.2] },
+];
 
 export class Particles {
   pos = new Float32Array(MAX_PARTICLES * 3);
@@ -110,9 +116,10 @@ export class Particles {
 
   /** Snabba, små, ljusa gnistor som sprutar åt alla håll. Används för röda och gröna explosioner. */
   /** Några få gnistor där ett skott träffar (fienden dör inte alltid av det). */
-  emitHitSparks(theta: number, y: number, quality: number, weight = 1): void {
+  emitHitSparks(theta: number, y: number, quality: number, weight = 1, mode = -1): void {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    this.emitSparks(theta, y, Math.max(2, Math.round(7 * quality * weight)), false, 0.55 * Math.sqrt(weight)); // tunga fiender ger fler och kraftigare gnistor
+    const pal = mode >= 0 ? PLASMA_SPARKS[Math.min(2, mode)] : undefined; // Phantom (D3.6): turkos plasma efter skottets läge vid avfyringen
+    this.emitSparks(theta, y, Math.max(2, Math.round(7 * quality * weight)), false, 0.55 * Math.sqrt(weight), pal?.body, pal?.core); // tunga fiender ger fler och kraftigare gnistor
   }
 
   /** Pansarträff (Enforcer, Hunter): en kort intensiv blixt på skrovet och ett fåtal metalliska gnistor. Samma partikelpool, ingen ny draw call. */
@@ -124,10 +131,11 @@ export class Particles {
     this.emitSparks(theta, y, Math.max(3, Math.round(5 * quality)), false, 0.7);
   }
 
-  private emitSparks(theta: number, y: number, count: number, green = false, speedMul = 1, col?: readonly number[]): void {
+  private emitSparks(theta: number, y: number, count: number, green = false, speedMul = 1, body?: readonly number[], core?: readonly number[]): void {
     toWorld(theta, y, this.centre);
     const c = this.centre;
     for (let k = 0; k < count; k++) {
+      const col = core && k % 3 === 0 ? core : body; // var tredje gnista är den ljusa kärnan
       const dir = [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5];
       const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
       const sp = TUNING.explosionSpeed * speedMul * (1.2 + Math.random() * 1.6) / len;

@@ -147,7 +147,7 @@ const hooks: Hooks = {
   armorHit(theta, y) { particles.emitArmorHit(theta, y, quality.level); playArmorHit(); },
   hunterCharge() { playHunterCharge(); },
   cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
-  hit(theta, y, kind) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1); },
+  hit(theta, y, kind, mode) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1, mode); },
   burst(s) {
     rumble(0.4, 0.8, 300, TUNING.rumble);
     renderer.addTrauma(0.12);

@@ -282,6 +282,8 @@ export class Crystal {
 }
 export class Bullet {
   theta = 0; y = 0; velTheta = 0; velY = 0; life = 0; alive = false;
+  /** Phantom (D3.6): skottets vapenläge vid avfyringen (0 Normal, 1 Weapon Up, 2 Overdrive; −1 = annat skepp). Bara för träffgnistornas färg. */
+  mode = -1;
   /** Raptors pierce: skottet går igenom fienderna (en träff var) och gör mer skada. */
   pierce = false;
   /** Skadan per träff (1 för Phantom; Raptor skjuter oftare med mindre skada per skott). */
@@ -315,7 +317,7 @@ export interface Hooks {
   /** Phantoms överdrift startade. */
   burst?(s: Ship): void;
   /** Ett skott träffade något (en fiende eller bossens kropp): här kommer gnistorna. */
-  hit?(theta: number, y: number, kind?: string): void;
+  hit?(theta: number, y: number, kind?: string, mode?: number): void;
   /** En jägare börjar ladda sitt spjutskott. */
   enemyCharge?(e: Enemy): void;
   shipKilled(s: Ship): void;
@@ -2583,6 +2585,7 @@ export class Game {
     b.velY = vy + (s.dodgeLeft > 0 || this.burst ? 0 : s.velY) * TUNING.bulletInherit; // Phantom (D3.0): skottet ärver inte skeppets höjdfart, så det flyger vågrätt på avfyrningshöjden (orsaken till den lutande, böjda banan var bulletInherit 0,4 på velY). Raptor: som förut. // skotten följer en del av skeppets rörelse upp eller ner, så raden ser ut att komma från planet
     b.life = TUNING.bulletLife;
     b.pierce = this.pierce && this.burstT > 0; b.hits.length = 0;
+    b.mode = this.burst ? (this.burstT > 0 ? 2 : this.weaponT > 0 ? 1 : 0) : -1;
     const three = this.weaponT > 0 && this.raptor; // WEAPON UP på Raptor: en tredje kanon i mitten som ger mer skada
     b.gunCount = three ? 3 : 2;
     b.dmg = this.raptor ? (1 / TUNING.raptorFireMul) * (three ? TUNING.weaponUpRaptorDmg : 1) : 1; // Raptor: tätare skott, mindre skada var
@@ -2611,7 +2614,7 @@ export class Game {
       const eye = ex * ex + ey * ey < (sh.eyeR + BULLET_R) ** 2;
       if (!eye && (dx / (sh.rx + BULLET_R)) ** 2 + (dy / (sh.ry + BULLET_R)) ** 2 >= 1) continue;
       b.alive = false;
-      if (!eye) hooks.hit?.(b.theta, b.y, 'boss'); // ögat har egna gnistor
+      if (!eye) hooks.hit?.(b.theta, b.y, 'boss', b.mode); // ögat har egna gnistor
       this.damageBoss((eye ? EYE_DAMAGE : 1) * (b.pierce ? TUNING.pierceDamage : 1) * b.dmg, eye, hooks);
     }
   }
@@ -2641,7 +2644,7 @@ export class Game {
         const dy = b.y - e.y;
         if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
           if (b.pierce) b.hits.push(e); else b.alive = false; // pierce: skottet lever vidare genom fienden
-          hooks.hit?.(b.theta, b.y, e.kind);
+          hooks.hit?.(b.theta, b.y, e.kind, b.mode);
           if (this.level === 1 && this.visualFx && e.flashGap <= 0 && (e.kind === 'skold' || e.kind === 'spets' || e.kind === 'tvilling' || e.kind === 'fat')) { e.hitFlash = HIT_FLASH; e.flashGap = HIT_FLASH + HIT_FLASH_GAP; } // bara utseende: kort skrovreaktion, högst en per HIT_FLASH + HIT_FLASH_GAP s
           if (this.level === 1 && (e.kind === 'skold' || e.kind === 'fat') && !this.homingMissiles) { // Alien Enforcer och Hunter: pansar, två normala träffar (Raptors delade skada räknas i skadepoäng; bomber, chockvåg, stråle och robotar dödar som förut)
             if (e.hp <= 0) e.hp = ARMOR_HP;
