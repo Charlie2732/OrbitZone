@@ -121,14 +121,6 @@ export function playRewardSfx(kind: 'weapon' | 'shield' | 'bomb' | 'life' | 'ove
   else { sfx('sine', 440, 392, 0, 0.14, 0.05); sfx('sine', 330, 294, 0.1, 0.16, 0.045); }
 }
 
-/** Raptor WEAPON UP (testvariant, 9 skott/s): kortare, ljusare sinus-klick så att tätare eld inte blir ett brummande kluster. */
-export function playShotUp(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = 'sawtooth'; o.frequency.setValueAtTime(1500 + Math.random() * 120, t); o.frequency.exponentialRampToValueAtTime(420, t + 0.06);
-  g.gain.setValueAtTime(0.045, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
-  o.connect(g).connect(master); o.start(t); o.stop(t + 0.08);
-}
 export function playShot(): void {
   if (!ctx) return;
   const t = ctx.currentTime;

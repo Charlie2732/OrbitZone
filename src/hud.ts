@@ -258,7 +258,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   set('bombs', `${game.bombs}${game.burst ? 's' : 'b'}`, () => { bombLabel.textContent = game.burst ? 'SHOCK WAVE' : 'BOMB'; bombs.textContent = '●'.repeat(game.bombs); }); // Phantoms bomb är Shock Wave
   // Phantoms överdrift: en jämn stapel som töms medan den är på och fylls medan den laddar; full och blå när den är redo
   const active = game.burstT > 0, ready = game.burstCool <= 0;
-  const has = game.burst || game.pierce, name = game.pierce ? 'PIERCE' : 'OVERDRIVE';
+  const has = game.burst, name = 'OVERDRIVE';
   const pct = !has ? 0 : active ? Math.ceil((game.burstT / game.powerTime) * 50) * 2 : ready ? 100 : Math.floor((1 - game.burstCool / (game.powerCooldown + game.powerTime)) * 50) * 2;
   const bstate = !has ? 'off' : `${name}${active ? 'a' : ready ? 'r' : 'c'}${pct}`;
   set('burst', bstate, () => {
@@ -298,21 +298,20 @@ export function updateHud(game: Game, nextLevel: () => void): void {
   const sr = game.ship.slowRest, sReady = sr <= 0, sPct = sReady ? 100 : Math.floor((1 - sr / Math.max(1, TUNING.slowEvery)) * 50) * 2;
   const sShow = !game.skepp2; // skepp 2 har ingen väjning
   // Phantom: samma plats och stil, men mätaren visar osynligheten: CLOAK READY (full), CLOAKED (töms medan skeppet är osynligt), CLOAK (fylls medan den laddar om)
-  // Raptor: samma sak för BREAK TURN: BREAK TURN READY (full), BREAK TURN (töms under svängen, och fylls sedan medan den laddar om)
-  const ship = game.ship, phantom = game.burst, raptor = game.raptor && !phantom, own = phantom || raptor;
+  const ship = game.ship, phantom = game.burst, own = phantom;
   const activeFor = phantom ? CLOAK_TIME : SWERVE_TIME, restFor = phantom ? SWERVE_REST : SWERVE_REST - SWERVE_TIME; // vilan som återstår när själva förmågan är slut
   const abilOn = own && ship.dodgeLeft > 0, abilReady = own && !abilOn && ship.dodgeRest <= 0;
   const aPct = abilOn ? Math.round((ship.dodgeLeft / activeFor) * 50) * 2 : abilReady ? 100 : Math.round((1 - ship.dodgeRest / restFor) * 50) * 2;
   const mode = own ? (abilOn ? 'k' : abilReady ? 'r' : 'c') : sReady ? 'r' : 'c';
   const mPct = own ? Math.max(0, Math.min(100, aPct)) : sPct;
-  set('slowbar', sShow ? `${phantom ? 'p' : raptor ? 'j' : ''}${mode}${mPct}` : 'off', () => {
+  set('slowbar', sShow ? `${phantom ? 'p' : ''}${mode}${mPct}` : 'off', () => {
     slowEl.style.display = sShow ? 'flex' : 'none';
-    slowLabel.textContent = phantom ? 'STEALTH' : raptor ? 'BREAK TURN' : 'SLOW-MO';
-    slowStatus.textContent = phantom ? (abilOn ? 'STEALTH ACTIVE' : abilReady ? 'STEALTH READY' : '') : raptor ? (abilReady ? 'READY' : '') : sReady ? 'READY' : '';
+    slowLabel.textContent = phantom ? 'STEALTH' : 'SLOW-MO';
+    slowStatus.textContent = phantom ? (abilOn ? 'STEALTH ACTIVE' : abilReady ? 'STEALTH READY' : '') : sReady ? 'READY' : '';
     slowFill.style.width = `${mPct}%`;
     const lit = own ? abilReady : sReady;
-    slowEl.style.color = abilOn ? (phantom ? '#e9b8ff' : '#a8d4ff') : lit ? '#bdf3ff' : '#9a8ab8';
-    slowEl.style.textShadow = abilOn ? (phantom ? '0 0 10px #d94dff' : '0 0 10px #3a9bff') : lit ? '0 0 8px #60d8ff' : 'none';
+    slowEl.style.color = abilOn ? '#e9b8ff' : lit ? '#bdf3ff' : '#9a8ab8';
+    slowEl.style.textShadow = abilOn ? '0 0 10px #d94dff' : lit ? '0 0 8px #60d8ff' : 'none';
   });
 
   const boss = game.boss;
@@ -349,7 +348,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     const p = Math.min(FILL_GOAL, Math.round(game.crystalPoints));
     set('fill', `${game.fills}:${p}`, () => { fill.style.transform = `scaleX(${p / FILL_GOAL})`; label.textContent = `CRYSTALS ${p} / ${FILL_GOAL}   (${game.fills + 1} of 2)`; });
   }
-  const shipKey = game.skepp2 ? 'skepp2' : game.raptor ? 'jakt' : 'klinga';
+  const shipKey = game.skepp2 ? 'skepp2' : 'klinga';
   const results = (won: boolean): EndStats => { // rekordet jämförs och sparas en gång när slutskärmen visas
     const record = getRecord(shipKey, game.level), isNew = game.score > record;
     if (isNew) saveRecord(shipKey, game.level, game.score);

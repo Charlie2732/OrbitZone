@@ -25,8 +25,7 @@ describe('?skepp', () => {
     expect(parseParams('?skepp=2').shipModel).toBe('skepp2'); // testskeppet: bara utseendet
     expect(parseParams('?skepp=2').ship).toBe('pil'); // samma rörelse, vapen och storlek som Klinga
     expect(parseParams('').shipModel).toBe('klinga');
-    expect(parseParams('?skepp=3').shipModel).toBe('jakt'); // testskeppet jakt: bara utseendet
-    expect(parseParams('?skepp=3').ship).toBe('pil'); // samma rörelse, vapen och storlek som Klinga
+    expect(parseParams('?skepp=3').shipModel).toBe('klinga'); // Raptor är borttagen: ?skepp=3 faller tillbaka på Phantom
     for (const bad of ['hammare', 'tvilling', 'x', '']) expect(parseParams('?skepp=' + bad).ship).toBe('pil');
   });
 });

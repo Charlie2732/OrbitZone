@@ -14,11 +14,11 @@ function setup() {
   return { g, c, hooks };
 }
 /** Ett spelarskott rakt i fienden. Fienden fryses (ingen AI-rörelse mellan skotten). */
-function hitWith(g: Game, kind: EnemyKind, hooks: Hooks, dmg = 1, pierce = false): void {
+function hitWith(g: Game, kind: EnemyKind, hooks: Hooks, dmg = 1): void {
   const e = g.enemies.find((x) => x.alive)!;
   e.kind = kind; e.velTheta = 0; e.velY = 0;
   const b = g.bullets.find((x) => !x.alive)!;
-  b.alive = true; b.theta = e.theta; b.y = e.y; b.velTheta = 0; b.velY = 0; b.life = 1; b.dmg = dmg; b.pierce = pierce; b.hits.length = 0;
+  b.alive = true; b.theta = e.theta; b.y = e.y; b.velTheta = 0; b.velY = 0; b.life = 1; b.dmg = dmg;
   g.update(1 / 600, none, hooks);
 }
 describe('Differentierad tålighet på bana 1', () => {
@@ -43,14 +43,6 @@ describe('Differentierad tålighet på bana 1', () => {
     expect(r.hp).toBe(2);
     hitWith(g, 'skold', hooks); expect(c.kills).toBe(1); hitWith(g, 'skold', hooks); expect(c.kills).toBe(2);
   });
-  it('Raptors delade skada: tre skott à 1/1,5 fäller Enforcer (samma skada per sekund som Phantom), två gör det inte', () => {
-    const { g, c, hooks } = setup(); const d = 1 / TUNING.raptorFireMul;
-    hitWith(g, 'skold', hooks, d); hitWith(g, 'skold', hooks, d); expect(c.kills).toBe(0);
-    hitWith(g, 'skold', hooks, d); expect(c.kills).toBe(1);
-  });
-  it('pierce-skott (dubbel skada) fäller Enforcer och Hunter på en träff', () => {
-    for (const k of ['skold', 'fat'] as EnemyKind[]) { const { g, c, hooks } = setup(); hitWith(g, k, hooks, 1, true); expect(c.kills, k).toBe(1); }
-  });
   it('Interceptor och Gemini ger aldrig pansarträff', () => {
     for (const k of ['spets', 'tvilling'] as EnemyKind[]) { const { g, c, hooks } = setup(); hitWith(g, k, hooks); expect(c.armor, k).toBe(0); expect(c.kills, k).toBe(1); }
   });
@@ -59,7 +51,7 @@ describe('Differentierad tålighet på bana 1', () => {
     const hooks = { shot() {}, enemyShot() {}, enemyKilled() { c.kills++; }, shipKilled() {}, armorHit() { c.armor++; } } as unknown as Hooks;
     const g = new Game(1, true); g.startLevel(2); g.ship.shield = 99; g.ship.arrive = 0;
     const e = g.enemies[0]; e.alive = true; e.kind = 'skold'; e.theta = g.ship.theta + 0.5; e.y = g.ship.y; e.velTheta = 0; e.velY = 0; e.hp = 0;
-    const b = g.bullets.find((x) => !x.alive)!; b.alive = true; b.theta = e.theta; b.y = e.y; b.velTheta = 0; b.velY = 0; b.life = 1; b.dmg = 1; b.pierce = false;
+    const b = g.bullets.find((x) => !x.alive)!; b.alive = true; b.theta = e.theta; b.y = e.y; b.velTheta = 0; b.velY = 0; b.life = 1; b.dmg = 1;
     g.update(1 / 600, none, hooks);
     expect(c.armor).toBe(0); expect(c.kills).toBe(1);
   });

@@ -113,7 +113,6 @@ export interface Tuning {
   level3Pause: number; // bana 3: pausen mellan stegen i turordningen (s)
   railCharge: number; // skepp 2: railgunens laddtid (s)
   railDamage: number; // skepp 2: strålens skada, i vanliga skott (halvmånen tål 3, bossen räknar likadant)
-  missileCount: number; // Raptor: antal robotar per salva (bomb-knappen)
   burstTime: number; // Phantom: så länge överdriften varar (s)
   burstMul: number; // Phantom: eldhastigheten under överdriften (gånger)
   burstCooldown: number; // Phantom: tid tills den kan användas igen (s)
@@ -247,22 +246,10 @@ export interface Tuning {
   rouletteSpin: number; // hur länge rouletten snurrar innan den stannar (s)
   weaponUpTime: number; // WEAPON UP: så länge det varar (s)
   weaponUpFan: number; // WEAPON UP på Phantom: vinkeln (grader) mellan mittskottet och sidoskotten i solfjädern
-  weaponUpRaptorDmg: number; // WEAPON UP på Raptor: skadan per skott (gånger) med den tredje kanonen i mitten
   shieldGrace: number; // SHIELD: sekunder skydd efter att den burna skölden tagit en träff
   maxLives: number; // flest liv man kan ha (EXTRA LIFE)
-  pierceTime: number; // Raptor: så länge pansarbrytande skott varar (s)
-  pierceCooldown: number; // Raptor: laddtid (s)
   mkTilt: number; mkMetal: number; mkRough: number; mkEnv: number; mkNormal: number; mkEmis: number; mkFill: number; mkEnvNew: number; mkSmooth: number; mkRotSpeed: number; mkTurnSoft: number; mkReturn: number; mkSig: number; gfdProfile: number; alnAccX: number; alnBrakeX: number; alnRevX: number; alnAccY: number; alnBrakeY: number; motionSlow: number; alrTime: number; alrEnergy: number; gfdAccX: number; gfdBrakeX: number; gfdRevX: number; gfdAccY: number; gfdBrakeY: number; mkEnergy: number; mkDirect: number; // Phantom Mark II (dev, ?markii): lutning, material (standard = GLB:ns egna värden) och eget fyllnadsljus (3,8 i stället för shipFill 38)
-  raptorWuRate: number; // Raptor WEAPON UP (testvariant): skott/s medan WEAPON UP är aktiv. standard 9; 0 = av (gamla beteendet, raptorFireMul). Skadan per skott är oförändrad.
-  raptorFireMul: number; // Raptor: eldhastighet (gånger); skadan per skott delas med samma tal, så totala styrkan är densamma
-  vaporWidth: number; // Raptors ångstrimmor: bandets bredd som andel av planets längd
-  raptorDodge: number; // Raptors väjning: 1 = Hollywood (hård kräng mot kameran, svep ut mot bilden, ångstrimmor från vingspetsarna, full efterbrännare), 2 = enkel vridning. Båda behåller din höjdstyrning
-  pierceDamage: number; // Raptor: skadan per träff under det (gånger), och skotten går igenom fienderna
-  missileBlast: number; // Raptor: explosionens radie runt en träff (enheter); allt inom den dör
-  missileSpeed: number; // Raptor: robotarnas toppfart (enheter/s)
   enemyMissileTurn: number; // fiendens sökande robotar: hur snabbt de svänger mot dig (rad/s)
-  missileTurn: number; // Raptor: hur snabbt robotarna svänger mot sitt mål (rad/s)
-  missileLife: number; // Raptor: så länge en robot flyger (s)
   railCount: number; // skepp 2: antal railgunskott när banan börjar (som bomberna)
   shockRadius: number; // skepp 2: chockvågens radie (enheter)
   shockCooldown: number; // skepp 2: vila mellan chockvågorna (s)
@@ -409,7 +396,6 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'level3Pause', group: 'Turordning (bana 3)', label: 'Paus mellan stegen (s)', min: 0, max: 15, step: 0.5, value: 3 },
   { key: 'railCharge', group: 'Skepp 2', label: 'Railgun: laddtid (s)', min: 0.1, max: 4, step: 0.1, value: 0.6 },
   { key: 'railDamage', group: 'Skepp 2', label: 'Railgun: skada (skott)', min: 1, max: 30, step: 1, value: 5 },
-  { key: 'missileCount', group: 'Raptor', label: 'Robotar: antal per salva', min: 1, max: 12, step: 1, value: 2 },
   { key: 'burstTime', group: 'Phantom', label: 'Överdrift: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
   { key: 'burstMul', group: 'Phantom', label: 'Överdrift: eldhastighet (x)', min: 1, max: 5, step: 0.1, value: 2.9 },
   { key: 'rouletteBomb', group: 'Roulett', label: 'Vikt: BOMB', min: 0, max: 100, step: 1, value: 30 },
@@ -423,7 +409,6 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'rouletteSpin', group: 'Roulett', label: 'Snurr (s)', min: 0.2, max: 2, step: 0.1, value: 0.6 },
   { key: 'weaponUpTime', group: 'Roulett', label: 'WEAPON UP: längd (s)', min: 3, max: 30, step: 1, value: 10 },
   { key: 'weaponUpFan', group: 'Roulett', label: 'WEAPON UP: solfjäderns vinkel (°)', min: 2, max: 25, step: 1, value: 9 },
-  { key: 'weaponUpRaptorDmg', group: 'Roulett', label: 'WEAPON UP Raptor: skada (x)', min: 1, max: 2, step: 0.05, value: 1.5 },
   { key: 'shieldGrace', group: 'Roulett', label: 'SHIELD: skydd efter träff (s)', min: 0.3, max: 3, step: 0.1, value: 1.2 },
   { key: 'maxLives', group: 'Roulett', label: 'Flest liv', min: 3, max: 9, step: 1, value: 5 },
   { key: 'boss1Size', group: 'Boss bana 1 (tefat)', label: 'Storlek: diameter (enheter)', min: 5, max: 16, step: 0.5, value: 8.5 },
@@ -545,18 +530,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'boss1TractorPull', group: 'Boss bana 1 (tefat)', label: 'Tractor Beam: dragkraft (1 = normal)', min: 0.3, max: 2, step: 0.1, value: 1 },
   { key: 'boss1Aggro', group: 'Boss bana 1 (tefat)', label: 'Ryck och flankering (x)', min: 0, max: 2, step: 0.1, value: 1 },
   { key: 'burstCooldown', group: 'Phantom', label: 'Överdrift: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
-  { key: 'pierceTime', group: 'Raptor', label: 'Pierce: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
-  { key: 'pierceCooldown', group: 'Raptor', label: 'Pierce: laddtid (s)', min: 2, max: 40, step: 1, value: 14 },
-  { key: 'raptorWuRate', group: 'Roulett', label: 'WEAPON UP Raptor: skott/s (9 = standard, 0 = gamla 6/s)', min: 0, max: 14, step: 1, value: 9 },
-  { key: 'raptorFireMul', group: 'Raptor', label: 'Snabbeld (x), skadan per skott delas med samma', min: 1, max: 3, step: 0.1, value: 1.5 },
-  { key: 'vaporWidth', group: 'Raptor', label: 'Ångstrimma: bredd (andel av längden)', min: 0.01, max: 0.8, step: 0.01, value: 0.4 },
-  { key: 'raptorDodge', group: 'Raptor', label: 'Väjning: 1 = Hollywood, 2 = enkel vridning', min: 1, max: 2, step: 1, value: 1 },
-  { key: 'pierceDamage', group: 'Raptor', label: 'Pierce: skada (x)', min: 1, max: 6, step: 1, value: 2 },
-  { key: 'missileBlast', group: 'Raptor', label: 'Robotar: explosionens radie', min: 0, max: 15, step: 0.5, value: 5 },
-  { key: 'missileSpeed', group: 'Raptor', label: 'Robotar: fart', min: 10, max: 60, step: 1, value: 30 },
   { key: 'enemyMissileTurn', group: 'Fiende', label: 'Fiendens robotar: styrning', min: 0.5, max: 8, step: 0.1, value: 2.2 },
-  { key: 'missileTurn', group: 'Raptor', label: 'Robotar: styrning', min: 1, max: 12, step: 0.5, value: 5 },
-  { key: 'missileLife', group: 'Raptor', label: 'Robotar: flygtid (s)', min: 1, max: 6, step: 0.5, value: 3 },
   { key: 'railCount', group: 'Skepp 2', label: 'Railgun: antal', min: 0, max: 9, step: 1, value: 2 },
   { key: 'shockRadius', group: 'Skepp 2', label: 'Chockvåg: radie', min: 3, max: 25, step: 0.5, value: 10 },
   { key: 'shockCooldown', group: 'Skepp 2', label: 'Chockvåg: cooldown (s)', min: 1, max: 30, step: 0.5, value: 10 },

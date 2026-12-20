@@ -142,9 +142,9 @@ describe('Plasma Beam: förloppet', () => {
 // ---------- träffsäkerhet och rättvisa (några få fall, inte en stor simulering) ----------
 type Ctl = (t: number) => Input;
 /** Kör ett skott: skeppet startar \`offs\` enheter från bossen på höjd y med fart (vx, vy) via ctl; returnerar om det dog, och sekunder från attackens start till eld. */
-function shot(kind: 'plain' | 'phantom' | 'raptor' | 'skepp2', y: number, offs: number, ctl: Ctl, seed = 1): { dead: boolean; fired: boolean } {
+function shot(kind: 'plain' | 'phantom' | 'skepp2', y: number, offs: number, ctl: Ctl, seed = 1): { dead: boolean; fired: boolean } {
   const s = setup(seed, y, offs);
-  if (kind === 'raptor') s.g.raptor = true; if (kind === 'skepp2') s.g.skepp2 = true; if (kind === 'phantom') s.g.burst = false;
+  if (kind === 'skepp2') s.g.skepp2 = true; if (kind === 'phantom') s.g.burst = false;
   s.g.brain.forcePlasma = true; let t0 = -1, fired = false;
   for (let i = 0; i < 2400; i++) {
     const t = t0 < 0 ? 0 : i * DT - t0;
@@ -157,8 +157,8 @@ function shot(kind: 'plain' | 'phantom' | 'raptor' | 'skepp2', y: number, offs: 
   return { dead: s.h.deaths > 0, fired };
 }
 /** Jämnt tillstånd: medan bossen väntar på att få starta hålls skeppet kvar `offs` enheter från den och på höjden y med farten (vx, vy) (så att bossens bild av dig har rätt fart); när attacken startat flyger skeppet fritt med samma input. */
-function steady(kind: 'plain' | 'raptor' | 'skepp2', y: number, offs: number, vx: number, vy: number, ctl?: Ctl, seed = 1): { dead: boolean; fired: boolean } {
-  const s = setup(seed, y, offs); if (kind === 'raptor') s.g.raptor = true; if (kind === 'skepp2') s.g.skepp2 = true;
+function steady(kind: 'plain' | 'skepp2', y: number, offs: number, vx: number, vy: number, ctl?: Ctl, seed = 1): { dead: boolean; fired: boolean } {
+  const s = setup(seed, y, offs); if (kind === 'skepp2') s.g.skepp2 = true;
   s.g.brain.forcePlasma = true; let t0 = -1, fired = false;
   for (let i = 0; i < 2400; i++) {
     if (t0 < 0) { s.g.ship.theta = wrapAngle(s.b.theta + offs / R); s.g.ship.y = y; s.g.ship.velTheta = (vx * TUNING.shipSpeedAngular) / R; s.g.ship.velY = vy * TUNING.shipSpeedVertical; }
@@ -197,7 +197,7 @@ describe('Plasma Beam: träffsäkerhet mot en spelare i rörelse', () => {
 });
 
 describe('Plasma Beam: rättvisa med realistisk reaktionstid (räknat från att uppladdningen börjar)', () => {
-  const kinds = ['plain', 'raptor', 'skepp2'] as const;
+  const kinds = ['plain', 'skepp2'] as const;
   it('alla skepp klarar sig med 0,2 s och 0,25 s reaktion: flyg lodrätt ur strålen, släpp en lodrät flykt, eller flyg ur efter att ha flugit i sidled', () => {
     for (const kind of kinds) for (const r of [0.2, 0.25]) for (const y of [8, 12]) {
       const dy = y < 10 ? 1 : -1;

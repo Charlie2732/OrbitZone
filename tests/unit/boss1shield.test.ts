@@ -108,7 +108,7 @@ const toPhase = (s: G, ph: number): void => { s.g.brain.forceShield = true; let 
 /** Lägger ett skott på avståndet fromX (enh) från bossens mitt, i riktning mot den, och kör några ticks; returnerar bossens HP-förlust, och om skottet dog. */
 function shot(s: G, ex = 7, ey = 0, eye = false): { dmg: number; hits: number } {
   const hp0 = s.b.hp, n0 = s.b.shieldHitN, sh = bossShape(), dir = angleDiff(s.g.ship.theta, s.b.theta) >= 0 ? 1 : -1;
-  const bu = s.g.bullets.find((x) => !x.alive)!; bu.alive = true; bu.pierce = false; bu.dmg = 1; bu.life = 1; bu.velTheta = (TUNING.bulletSpeed / R) * (ex > 0 ? -1 : 1);
+  const bu = s.g.bullets.find((x) => !x.alive)!; bu.alive = true; bu.dmg = 1; bu.life = 1; bu.velTheta = (TUNING.bulletSpeed / R) * (ex > 0 ? -1 : 1);
   bu.theta = s.b.theta + (eye ? dir * sh.eyeDx : ex) / R + (eye ? dir * 3 / R : 0); bu.y = s.b.y + (eye ? sh.eyeDy : ey); if (eye) bu.velTheta = -dir * (TUNING.bulletSpeed / R);
   for (let i = 0; i < 40; i++) s.g.update(DT, mv(), s.h);
   return { dmg: hp0 - s.b.hp, hits: s.b.shieldHitN - n0 };

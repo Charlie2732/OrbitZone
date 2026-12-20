@@ -1,7 +1,7 @@
 // Skärmbilder av spelet, så att utvecklaren (och Claude) kan se vad som ritas. Kör: node scripts/screenshot.mjs "<url-parametrar>" "<steg>" [prefix]
 // Mappen screenshots/ töms på .png-filer i början av varje körning.
-// Exempel (Raptor, väjning, 6 bilder var 0,1 s):
-//   node scripts/screenshot.mjs "?skepp=3&fiender=0" "start,wait:500,down:ShiftLeft,up:ShiftLeft,shots:vaj:6:100" raptor
+// Exempel (Phantom, Stealth, 6 bilder var 0,1 s):
+//   node scripts/screenshot.mjs "?fiender=0" "start,wait:500,down:ShiftLeft,up:ShiftLeft,shots:vaj:6:100" phantom
 // Steg (kommaseparerade):
 //   start               hoppar förbi studiobilden, namnbilden och skeppsvalet (Enter) och väntar på banintrot
 //   wait:ms             väntar

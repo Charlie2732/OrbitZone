@@ -12,7 +12,7 @@ export function gradeFor(score: number): Grade {
   return score >= TUNING.gradeS ? 'S' : score >= TUNING.gradeA ? 'A' : score >= TUNING.gradeB ? 'B' : 'C';
 }
 
-/** Rekordet sparas i webbläsaren, separat per skepp och per bana. ship = 'klinga' | 'jakt' | 'skepp2'. */
+/** Rekordet sparas i webbläsaren, separat per skepp och per bana. ship = 'klinga' | 'skepp2'. */
 const key = (ship: string, level: number) => `phantomstrike.record.${ship}.${level}`;
 export function getRecord(ship: string, level: number): number {
   try { return Number(localStorage.getItem(key(ship, level))) || 0; } catch { return 0; }

@@ -102,8 +102,8 @@ export function buildMainMenu(parent: HTMLElement, actions: MenuActions, initial
   };
   const openLeaders = (): void => mkPage('LEADERBOARDS', (p) => { // lokala rekord ur webbläsarens lagring (samma data som slutskärmen sparar), per skepp och bana
     const t = document.createElement('table'), hr = t.insertRow();
-    for (const h of ['LEVEL', 'PHANTOM', 'RAPTOR']) { const c = document.createElement('th'); c.textContent = h; hr.append(c); }
-    for (let lv = 1; lv <= 4; lv++) { const r = t.insertRow(); r.insertCell().textContent = String(lv); for (const id of ['klinga', 'jakt']) r.insertCell().textContent = getRecord(id, lv) ? getRecord(id, lv).toLocaleString('en-US') : '—'; }
+    for (const h of ['LEVEL', 'PHANTOM']) { const c = document.createElement('th'); c.textContent = h; hr.append(c); }
+    for (let lv = 1; lv <= 4; lv++) { const r = t.insertRow(); r.insertCell().textContent = String(lv); for (const id of ['klinga']) r.insertCell().textContent = getRecord(id, lv) ? getRecord(id, lv).toLocaleString('en-US') : '—'; }
     const note = document.createElement('p'); note.textContent = 'Best scores on this device.'; p.append(t, note);
   });
   const openQuit = (): void => { // en webbsida får inte stänga en flik som användaren öppnat själv: försök, och visa annars ett tydligt besked

@@ -35,9 +35,9 @@ describe('Cryo Pulse: effekten på spelaren', () => {
     hit(g); step(g, h, 0.05); expect(r.hits).toBe(1); expect(r.resist).toBe(2); // under immunitet
     step(g, h, CRYO_IMM + 0.2); hit(g); step(g, h, 0.05); expect(r.hits).toBe(2); expect(g.ship.cryoT).toBeGreaterThan(0);
   });
-  it('en faktiskt aktiverad undanmanöver (Phantom: Cloak, Raptor: Break Turn) bryter effekten och startar immuniteten; en otillgänglig gör inte det', () => {
-    for (const raptor of [false, true]) {
-      const { h } = mkHooks(), g = fresh(); g.raptor = raptor; g.burst = !raptor;
+  it('en faktiskt aktiverad undanmanöver (Phantom: Stealth Mode) bryter effekten och startar immuniteten; en otillgänglig gör inte det', () => {
+    {
+      const { h } = mkHooks(), g = fresh(); g.burst = true;
       hit(g); step(g, h, 0.1);
       expect(g.ship.cryoT).toBeGreaterThan(0);
       g.ship.dodgeRest = 5; g.update(1 / 120, { ...idle, dodge: true } as never, h); // förmågan är inte tillgänglig

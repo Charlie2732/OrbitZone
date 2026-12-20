@@ -64,10 +64,10 @@ describe('Plasma Burst: öppningar i mönstren', () => {
   });
 });
 
-type Kind = 'plain' | 'raptor' | 'skepp2';
+type Kind = 'plain' | 'skepp2';
 function setup(kind: Kind = 'plain', y = 9, offs = 14, seed = 1) {
   const g = new Game(0, false), h = mkH(); applyProductionConfig(g); g.bossSeed = seed; g.ship.theta = 0; g.ship.y = y;
-  if (kind === 'raptor') g.raptor = true; if (kind === 'skepp2') g.skepp2 = true;
+  if (kind === 'skepp2') g.skepp2 = true;
   g.startBoss(h);
   let t = 0; while (g.boss.enter > 0 || t < 6) { g.update(DT, mv(0), h); t += DT; if (t > 60) throw new Error('entrén klar aldrig'); }
   g.ship.theta = wrapAngle(g.boss.theta + offs / R); g.ship.y = y; g.ship.velY = 0; g.ship.velTheta = 0; g.ship.facing = -1; g.enemyBullets.forEach((e) => { e.alive = false; }); g.brain.forgetShip(); // bossen ligger framför skeppets nos (som den gör i spelet)
@@ -162,7 +162,7 @@ describe('Plasma Burst: Phantom, val och samspel', () => {
 });
 
 describe('Plasma Burst: rättvisa med realistisk reaktionstid (räknat från att skotten avfyrats)', () => {
-  const kinds: Kind[] = ['plain', 'raptor', 'skepp2'];
+  const kinds: Kind[] = ['plain', 'skepp2'];
   it('alla skepp klarar solfjädern: flyg ur mittlinjen och stanna i öppningen (åt båda hållen) med 0,25 s reaktion', () => {
     for (const kind of kinds) for (const y of [8, 12]) for (const dy of [1, -1]) {
       const s = setup(kind, y, 14); fire(s, U.BP_FAN, (t) => mv(0, t >= 0.25 && t < 0.5 ? dy : 0), 9); // ur mittlinjen och stopp i öppningen

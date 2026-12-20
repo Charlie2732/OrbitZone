@@ -2,7 +2,7 @@
 // så texten kan aldrig skilja sig från hur spelet faktiskt beter sig. Ren text och DOM: inga trianglar, ingen kostnad för fps.
 import { TUNING } from './tuning';
 import { PHANTOM_TAGLINE } from './phantomdossier';
-import { LIVES, BOMBS, MAX_BOMBS, BOMB_BOSS, SWERVE_TIME, SWERVE_REST, CLOAK_TIME } from './entities';
+import { LIVES, BOMBS, MAX_BOMBS, BOMB_BOSS, SWERVE_REST, CLOAK_TIME } from './entities';
 
 export interface ShipFacts {
   name: string;
@@ -19,7 +19,7 @@ export interface ShipFacts {
 
 const num = (v: number, d = 1): string => String(Number(v.toFixed(d)));
 
-/** Det som är lika för båda planen. (Väjningen är olika: Phantom är osynlig, Raptor gör en hård sväng. Den står på varje skepps eget kort.) */
+/** Det som är lika för båda planen. (Väjningen, Stealth Mode, står på skeppets eget kort.) */
 export function sharedFacts(): [string, string][] {
   return [
     ['LIVES', String(LIVES)],
@@ -28,9 +28,8 @@ export function sharedFacts(): [string, string][] {
   ];
 }
 
-export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
+export function shipFacts(): { klinga: ShipFacts } {
   const od = TUNING.burstMul, rate = TUNING.fireRate, range = num(TUNING.bulletSpeed * TUNING.bulletLife, 0);
-  const rRate = rate * TUNING.raptorFireMul, rDmg = 1 / TUNING.raptorFireMul;
   return {
     klinga: {
       name: 'PHANTOM',
@@ -54,26 +53,6 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
         `Overdrive lasts ${num(TUNING.burstTime)} s and then needs ${num(TUNING.burstCooldown, 0)} s to recharge.`,
         `Slow motion from Perfect Stealth comes at most once every ${num(TUNING.slowEvery, 0)} s.`,
         `The gravity drive glides: ${num(TUNING.shipSpeedAngular / TUNING.alnBrakeX)} units to a stop at full speed, so stopping precisely takes practice.`,
-      ],
-    },
-    jakt: {
-      name: 'RAPTOR',
-      colour: '#3a9bff',
-      story: "Designed by human engineers. Fast, precise and battle-proven, it is humanity's answer to the invasion. Built for one mission: take back our skies.",
-      weapon: `two guns, ${num(rRate)} volleys/s, ${num(rDmg * 100, 0)}% damage per shot (same total), range ${range} units`,
-      rows: [
-        ['SPECIAL [V]', 'PIERCE', `longer shots go through enemies, x${num(TUNING.pierceDamage, 0)} damage to half-moons, heavy drones and bosses, ${num(TUNING.pierceTime)} s, recharge ${num(TUNING.pierceCooldown, 0)} s`],
-        ['BOMB [B]', 'HOMING MISSILES', `${num(TUNING.missileCount, 0)} per volley, they pick their own targets, blast radius ${num(TUNING.missileBlast)} units, fly up to ${num(TUNING.missileLife)} s`],
-        ['DODGE [SHIFT]', 'BREAK TURN', `a hard banked turn, the nose pulls into the move. ${num(SWERVE_TIME)} s untouchable, ready again ${num(SWERVE_REST)} s after you start.
-PERFECT BREAK TURN: start the turn at the last moment before a shot or enemy reaches you and you get slow motion, at most once every ${num(TUNING.slowEvery, 0)} s.`],
-      ],
-      strengths: [
-        'Pierce hits every enemy lined up in the path of a shot, and each shot keeps going.',
-        'The missiles pick targets for you, so you do not have to aim them.',
-      ],
-      limits: [
-        `Only ${num(TUNING.missileCount, 0)} missiles per bomb, and each one goes for a single target.`,
-        `Pierce lasts ${num(TUNING.pierceTime)} s and then needs ${num(TUNING.pierceCooldown, 0)} s to recharge.`,
       ],
     },
   };
@@ -104,7 +83,7 @@ function list(title: string, items: string[], colour: string, sign: string): HTM
 }
 
 /** Det valda planets sida: tre kort (special, bomb, väjning), styrkor och begränsningar, och en liten rad med det som är lika på båda. */
-export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
+export function buildShipCards(id: 'klinga'): HTMLDivElement {
   const f = shipFacts()[id];
   const root = document.createElement('div');
   Object.assign(root.style, { width: '100%', height: '100%', boxSizing: 'border-box', pointerEvents: 'none', display: 'flex', flexDirection: 'column' }); // fyller sin ruta: kortraden överst och vapenraden längst ner, lika på båda skeppen
@@ -166,23 +145,13 @@ export function buildShipCards(id: 'klinga' | 'jakt'): HTMLDivElement {
 export interface ShipSummary { name: string; sub: string; tagline: string; colour: string; items: { key: string; title: string; text: string }[] }
 
 /** Den korta sammanfattningen i skeppsvalet (tre förmågor). Siffrorna läses live ur samma värden som de fullständiga korten (SHIP DETAILS), så de kan inte skilja sig åt. */
-export function shipSummary(id: 'klinga' | 'jakt'): ShipSummary {
-  if (id === 'klinga') {
-    return {
-      name: 'PHANTOM', sub: '', colour: '#19e6ff', tagline: PHANTOM_TAGLINE,
-      items: [
-        { key: 'V', title: 'OVERDRIVE', text: `${num(TUNING.burstMul)}× fire rate · ${num(TUNING.burstTime)} s · ${num(TUNING.burstCooldown, 0)} s recharge` },
-        { key: 'B', title: 'SHOCK WAVE', text: `${num(TUNING.bombRange, 0)}-unit radius · destroys enemies and shots` },
-        { key: 'SHIFT', title: 'STEALTH MODE', text: `${num(CLOAK_TIME, 0)} s untouchable · keep flying and shooting` },
-      ],
-    };
-  }
+export function shipSummary(_id: 'klinga'): ShipSummary {
   return {
-    name: 'RAPTOR', sub: 'STEALTH FIGHTER', colour: '#3a9bff', tagline: 'Designed by human engineers. Built to take back our skies.',
+    name: 'PHANTOM', sub: '', colour: '#19e6ff', tagline: PHANTOM_TAGLINE,
     items: [
-      { key: 'V', title: 'PIERCE', text: `Piercing shots · ${num(TUNING.pierceTime)} s · ${num(TUNING.pierceCooldown, 0)} s recharge` },
-      { key: 'B', title: 'HOMING MISSILES', text: `${num(TUNING.missileCount, 0)} missiles · ${num(TUNING.missileBlast)}-unit blast radius` },
-      { key: 'SHIFT', title: 'BREAK TURN', text: `${num(SWERVE_TIME)} s untouchable · ${num(SWERVE_REST)} s cooldown` },
+      { key: 'V', title: 'OVERDRIVE', text: `${num(TUNING.burstMul)}× fire rate · ${num(TUNING.burstTime)} s · ${num(TUNING.burstCooldown, 0)} s recharge` },
+      { key: 'B', title: 'SHOCK WAVE', text: `${num(TUNING.bombRange, 0)}-unit radius · destroys enemies and shots` },
+      { key: 'SHIFT', title: 'STEALTH MODE', text: `${num(CLOAK_TIME, 0)} s untouchable · keep flying and shooting` },
     ],
   };
 }

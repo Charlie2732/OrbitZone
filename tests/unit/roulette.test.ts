@@ -7,10 +7,10 @@ beforeAll(() => { TUNING.rewardBag = 0; });
 afterAll(() => { TUNING.rewardBag = 1; });
 
 const idle = { moveX: 0, moveY: 0, fire: false };
-const mk = (level = 1, raptor = false) => {
+const mk = (level = 1) => {
   const log: Reward[] = []; let broke = 0, lost = 0;
   const hooks: Hooks = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() { lost++; }, roulette(r) { log.push(r); }, shieldBroke() { broke++; } };
-  const g = new Game(0, false); g.raptor = raptor; g.startLevel(level); g.firstFillDone = true; /* testar den vanliga rouletten; den första belöningen testas i phantomenergy.test.ts */ g.ship.arrive = 0; g.introHold = 0;
+  const g = new Game(0, false); g.startLevel(level); g.firstFillDone = true; /* testar den vanliga rouletten; den första belöningen testas i phantomenergy.test.ts */ g.ship.arrive = 0; g.introHold = 0;
   return { g, hooks, log, broke: () => broke, lost: () => lost };
 };
 const run = (g: Game, hooks: Hooks, s: number, input: object = idle) => { for (let i = 0; i < Math.round(s * 60); i++) g.update(1 / 60, { ...input } as never, hooks); };
@@ -92,14 +92,5 @@ describe('WEAPON UP', () => {
     expect(g.weaponT).toBe(0);
     g.bullets.forEach((b) => (b.alive = false));
     expect(shoot(g, hooks).length).toBe(1);
-  });
-  it('Raptor: en tredje kanon i mitten, och skadan följer med', () => {
-    const { g, hooks } = mk(1, true); fill(g, hooks, 0.7);
-    g.bullets.forEach((b) => (b.alive = false));
-    const [b] = shoot(g, hooks);
-    expect(b.gunCount).toBe(3);
-    expect(b.dmg).toBeCloseTo((1 / TUNING.raptorFireMul) * TUNING.weaponUpRaptorDmg);
-    g.weaponT = 0; g.bullets.forEach((x) => (x.alive = false)); g.ship.fireCooldown = 0;
-    expect(shoot(g, hooks)[0].gunCount).toBe(2);
   });
 });

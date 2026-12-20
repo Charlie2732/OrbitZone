@@ -54,7 +54,6 @@ import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP } from './enemies';
 import { ENF_CHARGE } from './enforcerai';
 import { CRYO_TIME, HIT_FLASH, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
 import { JetFlames } from './jetflame';
-import { VaporTrails } from './vapor';
 import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
@@ -99,7 +98,6 @@ const NEW_SHOT_ASPECT = 256 / 1024; // bildens höjd i förhållande till längd
 const NEW_SHOT_LEN = [0.36, 0.43, 0.5]; // längd som andel av skeppets längd i världsenheter (kalibrerad mot skärmbild: ger ca 22 / 26 / 30 % av det synliga skeppet): Normal, Weapon Up, Overdrive
 const NEW_SHOT_WID = [1.3, 1.4, 1.6]; // bredd i förhållande till Normal
 const PHANTOM_SHOT_LEN = 0.75, PHANTOM_SHOT_WID = 0.85; // D2.1: Phantoms skott visuellt 25 % kortare och 15 % smalare (bara bilden; träff och fart är oförändrade) // Phantoms skottbild (public/vfx/phantom_skott.png): höjd i förhållande till längd, behålls exakt
-const RAPTOR_ASPECT = 64 / 512; // Raptors skottbild (public/vfx/raptor_skott.png): 8:1
 const BLASTS = 24; // högst så många träffblixtar samtidigt
 const BLAST_FLASH_LIFE = 0.22; // sekunder
 /** Träffblixtens färg per bana (1–4): neon, öken, is, lava. */
@@ -225,12 +223,8 @@ function fitTable(geometry: THREE.BufferGeometry, size: number): number[] {
   });
 }
 
-const SWERVE_NOSE = 1.2; // nosens toppvärde följer bågen (radianer, i praktiken ungefär 0,77 av detta, alltså runt 53°): planet drar nosen åt det håll det går
-const SWERVE_NOSE_FREE = 0.6; // Raptor som väjer medan den klättrar eller dyker: nosen pekar åt det håll den faktiskt flyger (ca 34°), hela vägen, och rätas upp mjukt
-const HOLLY_BANK = 1.3; // Raptors Hollywood-väjning: kräng mot kameran (radianer, ca 75°), så att ovansidan och vingarna syns
-const HOLLY_OUT = 2.4; // och planet svänger så här långt ut mot kameran under väjningen (enheter)
+const SWERVE_NOSE_FREE = 0.6; // väjning med fri höjd: nosen pekar åt det håll skeppet faktiskt flyger (ca 34°), och rätas upp mjukt
 const SWERVE_NOSE_ROLL = 0.3; // Phantoms rullning: nosen följer bågen bara lite
-const SWERVE_BANK = 0.6; // måttlig kräng (radianer, ungefär 34°): kroppen vinklas mot rörelsen, planet välts inte mot kameran
 
 const LAND_TIME = 0.8; // så länge efterdyningen vid landningen varar (s)
 
@@ -295,18 +289,6 @@ function glowNeon(m: THREE.MeshStandardMaterial, boost: { value: number }, charg
         + (emissiveColor.rgb * 0.9 + vec3(0.06, 0.42, 0.12)) * uCharge; // laddningen: hela planet lyser upp, med grön ton`);
   };
   m.customProgramCacheKey = () => 'neon';
-}
-
-/** Raptor (?skepp=3, modellen x09.glb): de ljusa detaljerna i texturen (ljusgrå och vita linjer och skrift mot det mörkblå skrovet) glöder, så att bloom tar dem. Skrovet är oförändrat. */
-function glowLight(m: THREE.MeshStandardMaterial): void {
-  m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = 1;
-  m.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float lum = dot(emissiveColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-      float lightZ = smoothstep(0.1, 0.4, lum); // mörkt skrov ger ~0, ljusa linjer och skrift ger högt
-      totalEmissiveRadiance = lightZ * (lum * 7.0 + 0.6) * vec3(0.45, 0.75, 1.0);`);
-  };
-  m.customProgramCacheKey = () => 'x09glod';
 }
 
 /** Halvmånens röda kula och röda linjer glöder (de röda bildpunkterna i texturen); aGlow styr styrkan per skepp: laddning och träffblänk. */
@@ -386,7 +368,6 @@ export class Renderer {
   private blasts: { x: number; y: number; z: number; age: number; size: number; r: number; g: number; b: number }[] = [];
   private newShotTex: THREE.Texture[] = []; private newShotLoaded = 0;
   private tracerTex!: THREE.Texture; private phantomTex!: THREE.Texture; // de vanliga strimmorna och Phantoms egen skottbild
-  private raptorTex!: THREE.Texture; private raptorOk = false; // Raptors skottbild
   private phantomOk = false; // true när bilden har laddats (annars, till exempel om filen saknas, används de vanliga skotten)
   private greenCount = 0;
   private phaseTier = 3; // kvalitetsnivå 1–3 för bossfasernas gnistor och rök (samma gränser som de andra bosseffekterna)
@@ -409,8 +390,6 @@ export class Renderer {
   /** Krängningen in i svängen (radianer), med tecken efter vilket håll det vänder. */
   private turnBank = 0;
   private jets: JetFlames | null = null;
-  private vapor: VaporTrails | null = null; // Raptors ångstrimmor (band från vingspetsarna)
-  private wingTips: { x: number; y: number; z: number } | null = null; // vingspetsarna i skeppsmodellens egna mått, uppmätta på modellen (Raptors ångstrimmor)
   private shipMeshUnit = 1; // modelUnit() när glb-skeppet laddades, så storleksreglaget kan skala det
   /** Skeppets självlysande kuber (E, A, C). Oskuggat material, så färgen går rakt till bloom. */
   private glow: THREE.InstancedMesh;
@@ -516,8 +495,6 @@ export class Renderer {
     const phantomSrc = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_skott.png', (t) => { this.phantomTex = turquoiseShot(t.image as CanvasImageSource & { width: number; height: number }) ?? phantomSrc; this.phantomOk = true; }, undefined, () => { this.phantomOk = false; }); // D2: samma bild, nyanserna flyttade från lila till turkos en gång vid laddning
     phantomSrc.colorSpace = THREE.SRGBColorSpace; this.phantomTex = phantomSrc;
     if (PHANTOM_NEW_SHOTS) for (const [i, nm] of ['normal', 'wu', 'od'].entries()) { const t = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/phantom_skott_' + nm + '.png', () => { this.newShotLoaded++; }); t.colorSpace = THREE.SRGBColorSpace; this.newShotTex[i] = t; }
-    this.raptorTex = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'vfx/raptor_skott.png', () => { this.raptorOk = true; }, undefined, () => { this.raptorOk = false; });
-    this.raptorTex.colorSpace = THREE.SRGBColorSpace;
     this.streaks = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
       map: this.tracerTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }), STREAKS);
@@ -876,11 +853,7 @@ export class Renderer {
       g.matrixAutoUpdate = false;
       if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.chanU, this.coreU, this.noseU, this.coreG, this.noseG, this.zapU, this.zapTU); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
       else if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
-      else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
       hideLines(g); // före motorlågorna, som är genomskinliga
-      this.wingTips = measureWingTips(g);
-      if (this.vapor) { this.scene.remove(this.vapor.group); this.vapor = null; }
-      if (this.shipModel === 'jakt') { this.vapor = new VaporTrails(import.meta.env.BASE_URL + 'vfx/raptor_angstrimma.png'); this.scene.add(this.vapor.group); }
       if (def.magenta || wraith) g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
       this.bolts = [];
       if (def.magenta || wraith) {
@@ -895,7 +868,7 @@ export class Renderer {
         }
       }
       this.shipMesh = g;
-      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, afterburner: this.shipModel === 'jakt', energy: wraith ? false : def.energy, purple: wraith && !markii, teal: markii, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
+      this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, energy: wraith ? false : def.energy, purple: wraith && !markii, teal: markii, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
@@ -1857,21 +1830,13 @@ export class Renderer {
         const bob = gust * (Math.sin(this.time * 7.3) * 0.07 + Math.sin(this.time * 13.7 + 1) * 0.04);
         const sway = gust * (Math.sin(this.time * 3.1) * 0.22 + Math.sin(this.time * 8.9 + 2) * 0.08);
         const nod = gust * (Math.sin(this.time * 4.7 + 1) * 0.045 + Math.sin(this.time * 11.3) * 0.02);
-        // väjningen: Raptor gör en hård undanmanöver (kränger, drar nosen åt det håll det går, håller svängen och rätar upp sig); Phantom gör ett helt varv runt längdaxeln
-        const hardTurn = this.shipModel === 'jakt';
         const done = ship.dodgeLeft > 0 ? 1 - ship.dodgeLeft / SWERVE_TIME : 0;
         const rise = ship.dodgePeak - ship.dodgeFrom;
         const way = Math.abs(rise) > 3 && this.shipModel !== 'klinga' ? Math.sign(rise) : 0; // Phantoms Cloak har ingen båge: rise följer bara din egen höjdändring, så ingen nosvridning // nosen följer bara en stor båge; i det lilla lyftet hålls den plan
-        const holly = hardTurn && TUNING.raptorDodge < 2 && done > 0; // Raptors Hollywood-väjning
-        const env = holly ? smooth(0, 0.2, done) * (1 - smooth(0.62, 1, done)) : 0; // snabbt in, hålls, mjukt ut
-        const nose = done > 0 && ship.dodgeFree ? way * Math.sin(Math.PI * done) * SWERVE_NOSE_FREE : done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
-        const bank = SWERVE_BANK * (way !== 0 ? 1 : 0.55) * smooth(0, 0.25, done) * (1 - smooth(0.62, 1, done)); // snabbt in, hålls, mjukt ut
+        const nose = done > 0 && ship.dodgeFree ? way * Math.sin(Math.PI * done) * SWERVE_NOSE_FREE : done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * SWERVE_NOSE_ROLL : 0; // pekar ut på vägen dit och in på vägen hem
         const jolt = this.landing(ship);
-        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y + (this.pivOn() ? 0.1 * Math.sin(this.time * 1.1) * (1 - Math.min(1, Math.hypot(ship.velTheta * RADIUS / 16, ship.velY / 11.5) * 2)) : 0), ship.facing, ship.pitch + (holly ? env * (0.22 + 0.25 * Math.max(-1, Math.min(1, ship.velY / 8))) : nose) + nod + jolt.nose, (this.pivOn() ? 0 : ship.roll) + (baseRollDeg(this.shipModel) * Math.PI) / 180 + sway + jolt.roll + (hardTurn ? (holly ? HOLLY_BANK * env : bank) : this.shipModel === 'klinga' ? 0 : Math.PI * 2 * smooth(0, 1, done)), holly ? HOLLY_OUT * env : 0); // Phantom rullar inte: osynlighet i stället (se cloakShift)
+        this.placeShipMesh(ship.theta + arriveOffset(ship) - (ship.facing * this.recoil) / RADIUS, ship.y + bob + jolt.y + (this.pivOn() ? 0.1 * Math.sin(this.time * 1.1) * (1 - Math.min(1, Math.hypot(ship.velTheta * RADIUS / 16, ship.velY / 11.5) * 2)) : 0), ship.facing, ship.pitch + nose + nod + jolt.nose, (this.pivOn() ? 0 : ship.roll) + (baseRollDeg(this.shipModel) * Math.PI) / 180 + sway + jolt.roll + (this.shipModel === 'klinga' ? 0 : Math.PI * 2 * smooth(0, 1, done))); // Phantom rullar inte: osynlighet i stället (se cloakShift)
         if (this.shipModel === 'klinga') this.cloakShift(ship.dodgeLeft > 0 ? CLOAK_TIME - ship.dodgeLeft : -1, ship.saves);
-        if (holly && this.vapor && this.wingTips && env > 0.05) { // ångstrimmor: ett band från vardera vingspetsen
-          [1, -1].forEach((side, i) => this.vapor!.add(i as 0 | 1, new THREE.Vector3(this.wingTips!.x, this.wingTips!.y, side * this.wingTips!.z).applyMatrix4(this.shipMesh!.matrix), this.time));
-        }
         if (this.wraithOn && this.shipMesh) { const mk = this.markii;
           let tiltDeg = TUNING.mkTilt;
           if (mk && TUNING.mkSmooth >= 1) { // Alien Smooth Flight: lutningen följer rörelsen, bara visuellt (ingen fysik, träffyta eller styrning läser den)
@@ -1905,11 +1870,10 @@ export class Renderer {
           this.noseU.value = lut(e, NOSE_TOT) - ch; this.noseG.value = this.coreG.value; { const pk = this.zapT > 0 ? Math.max(0, 1 - (1.2 - this.zapT) / 0.35) : 0; this.coreG.value += 1.6 * pk; this.coreU.value += 2.0 * pk; } // aktiveringspuls vid gravitationskärnorna (första ca 0,35 s) /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
         }
         { const od = game.burstT > 0; if (od && !this.burstPrev) this.zapT = 1.2; this.burstPrev = od; this.zapT = Math.max(0, this.zapT - dt); const el = 1.2 - this.zapT, fk = Math.min(1, Math.max(0, (1.2 - el) / 0.6)); this.zapU.value = this.zapT > 0 ? fk * fk * (3 - 2 * fk) : 0; this.zapTU.value = Math.min(1.25, el / 0.95 * 1.25) - 0.15; } // Overdrive aktiveras: en kort elektrisk urladdning över skrovet som tonas bort på ca 1,2 s (bara utseende)
-        this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship), game.burstT > 0, (this.pivOn() ? Math.sin(Math.PI * this.shipTurn) * TUNING.alrEnergy : 0), this.pivOn()); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
+        this.jets!.update(this.time, dt, game.burstT > 0 ? 1 : shipThrust(ship), game.burstT > 0, (this.pivOn() ? Math.sin(Math.PI * this.shipTurn) * TUNING.alrEnergy : 0), this.pivOn()); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);
     }
     else this.setGlow(0);
-    this.vapor?.frame(this.time, this.camera.position, TUNING.vaporWidth * this.shipDef.length * modelUnit() * TUNING.shipScale); // banden byggs och tonar ut varje bildruta
     this.enfFxN = 0; this.intFxN = 0; this.gemFxN = 0; this.hunFxN = 0;
     let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ne = 0, ni = 0, ng = 0, nh = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
@@ -2097,7 +2061,6 @@ export class Renderer {
     if (game.ship.arrive <= 0 && !this.markii) n = this.writeBlinker(n, m, col, e, game); // Mark II har ingen röd blinkande lampa (bara dekoration)
     else if (!this.markii) n = this.writeArrivalStreaks(n, m, col, e, game); // Phantom (Mark II): inga fartstreck, bara energidetaljerna på skrovet lyser under entrén
     n = this.writeTracers(n, m, col, e, game);
-    n = this.writeMissiles(n, m, col, e, game);
     n = this.writeCrystals(n, m, col, e, game);
     this.placeShield(game);
     this.placeCarriedShield(game);
@@ -2141,23 +2104,6 @@ export class Renderer {
     return n;
   }
 
-  /** Raptors robotar: ett lysande blått streck med vit spets och en svans som bleknar. */
-  private writeMissiles(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
-    const PARTS = 16, MS = TUNING.modelScale;
-    for (const mi of game.missiles) {
-      if (!mi.alive || n + PARTS + 3 > MAX_PARTICLES) continue;
-      const vt = mi.velTheta * RADIUS, speed = Math.hypot(vt, mi.velY) || 1;
-      const length = Math.min(3.6, mi.age * speed + 0.3); // svansen växer ut ur skeppet
-      for (let i = PARTS - 1; i >= 0; i--) {
-        const f = i / PARTS, back = f * length, k = 1 - f;
-        const th = mi.theta - ((vt / speed) * back) / RADIUS, y = mi.y - (mi.velY / speed) * back;
-        n = this.puff(n, m, col, e, (RADIUS + 0.3) * Math.sin(th), y, (RADIUS + 0.3) * Math.cos(th), (0.14 + 0.3 * k) * MS, 0.15 * k * k + 0.05, 0.9 * k + 0.2, 2.8 * k + 0.6);
-      }
-      n = this.puff(n, m, col, e, (RADIUS + 0.3) * Math.sin(mi.theta), mi.y, (RADIUS + 0.3) * Math.cos(mi.theta), 0.5 * MS, 1.8, 2.6, 3.4);
-    }
-    return n;
-  }
-
   private writeBlinker(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
     const ship = game.ship, t = this.time % 2.2;
     if (!ship.alive || n + 2 > MAX_PARTICLES || t > 0.4) return n;
@@ -2181,11 +2127,10 @@ export class Renderer {
   private writeTracers(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
     const view = [-e[8], -e[9], -e[10]]; // kamerans blickriktning
     this.streakN[0] = 0; this.streakN[1] = 0; this.streakN[2] = 0;
-    const isRaptor = this.shipModel === 'jakt';
-    const sprite = isRaptor ? this.raptorOk : this.shipModel === 'klinga' && this.phantomOk;
-    const nsv = !isRaptor && PHANTOM_NEW_SHOTS && this.newShotLoaded >= 3 ? (game.burstT > 0 ? 2 : game.weaponT > 0 ? 1 : 0) : -1; // D2.2: vilken av de tre nya skottbilderna (-1 = D2.1)
+    const sprite = this.shipModel === 'klinga' && this.phantomOk;
+    const nsv = PHANTOM_NEW_SHOTS && this.newShotLoaded >= 3 ? (game.burstT > 0 ? 2 : game.weaponT > 0 ? 1 : 0) : -1; // D2.2: vilken av de tre nya skottbilderna (-1 = D2.1)
     const shipLen = this.shipDef.length * modelUnit() * TUNING.shipScale; // Phantom: skottet ritas som den egna bilden, exakt som den är (additiv blandning, svart = osynligt)
-    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? (isRaptor ? this.raptorTex : nsv >= 0 ? this.newShotTex[0] : this.phantomTex) : this.tracerTex;
+    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? (nsv >= 0 ? this.newShotTex[0] : this.phantomTex) : this.tracerTex;
     if (smat.map !== want) { smat.map = want; smat.needsUpdate = true; }
     if (nsv >= 0) for (let k = 1; k < 3; k++) { const mm = this.streakSet[k].material as THREE.MeshBasicMaterial; if (mm.map !== this.newShotTex[k]) { mm.map = this.newShotTex[k]; mm.needsUpdate = true; } }
     for (const b of game.bullets) {
@@ -2193,7 +2138,7 @@ export class Renderer {
       if (!b.alive || n + 4 > MAX_PARTICLES || this.streakN[k] + b.gunCount > STREAKS) continue;
       let s = this.streakN[k]; const sm = this.streakSm[k], sc = this.streakSc[k];
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
-      const length = Math.min(sprite && !isRaptor ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * (sprite && b.pierce ? 1.5 : 1) * (sprite && !isRaptor ? PHANTOM_SHOT_LEN : 1) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
+      const length = Math.min(sprite ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * (sprite ? PHANTOM_SHOT_LEN : 1) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
       const width = 0.3 * TUNING.modelScale;
       const nsLen = bm >= 0 ? Math.min(NEW_SHOT_LEN[bm] * shipLen, (TUNING.bulletLife - b.life) * speed + 0.3) : 0; // D2.2: fast längd (andel av skeppet), bara begränsad av skottets ålder precis vid mynningen
       let gi = 0;
@@ -2209,16 +2154,16 @@ export class Renderer {
         const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
         const hx = r * sn, hz = r * cs, o = s * 16;
         sm[o] = dx * len; sm[o + 1] = dy * len; sm[o + 2] = dz * len; sm[o + 3] = 0;
-        const wd = sprite ? len * (isRaptor ? RAPTOR_ASPECT : bm >= 0 ? NEW_SHOT_ASPECT * NEW_SHOT_WID[bm] : PHANTOM_ASPECT * PHANTOM_SHOT_WID / PHANTOM_SHOT_LEN) : width; // bildens proportioner (ungefär 5:1) behålls
+        const wd = sprite ? len * (bm >= 0 ? NEW_SHOT_ASPECT * NEW_SHOT_WID[bm] : PHANTOM_ASPECT * PHANTOM_SHOT_WID / PHANTOM_SHOT_LEN) : width; // bildens proportioner (ungefär 5:1) behålls
         sm[o + 4] = sx * wd; sm[o + 5] = sy * wd; sm[o + 6] = sz * wd; sm[o + 7] = 0;
         sm[o + 8] = view[0]; sm[o + 9] = view[1]; sm[o + 10] = view[2]; sm[o + 11] = 0;
         sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
-        if (sprite && bm >= 0) { sc[s * 3] = 1; sc[s * 3 + 1] = 1; sc[s * 3 + 2] = 1; } else if (sprite) { const od = !isRaptor && game.burstT > 0, wu = isRaptor && game.weaponT > 0 && TUNING.raptorWuRate > 0; sc[s * 3] = od ? 0.6 : wu ? 0.8 : 1; sc[s * 3 + 1] = od ? 1.35 : wu ? 1.15 : 1; sc[s * 3 + 2] = od ? 1.45 : wu ? 1.7 : 1; } // Raptor WEAPON UP-testvariant: svagt intensivare blå (ingen extra glöd) // Phantom i Overdrive: samma bild, intensivare energisken (färgmultiplikatorn, inga extra partiklar) else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
+        if (sprite && bm >= 0) { sc[s * 3] = 1; sc[s * 3 + 1] = 1; sc[s * 3 + 2] = 1; } else if (sprite) { const od = game.burstT > 0; sc[s * 3] = od ? 0.6 : 1; sc[s * 3 + 1] = od ? 1.35 : 1; sc[s * 3 + 2] = od ? 1.45 : 1; } // Phantom i Overdrive: samma bild, intensivare energisken (färgmultiplikatorn, inga extra partiklar)
         s++;
         this.streakN[k] = s;
-        if (sprite && !b.pierce) continue; // bilden har sin egen glöd (V/pierce får en blå glöd i spetsen så de syns): ingen extra spets eller glöd ovanpå
-        n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, ...(b.pierce ? [0.5, 1.3, 3.2] : [1.5, 0.6, 0.1]) as [number, number, number]); // varm glöd runt spetsen
-        n = this.puff(n, m, col, e, hx, y, hz, 0.34 * TUNING.modelScale, ...(b.pierce ? [3.4, 4.3, 5.0] : [4.4, 4.0, 3.2]) as [number, number, number]); // het vit spets
+        if (sprite) continue; // bilden har sin egen glöd: ingen extra spets eller glöd ovanpå
+        n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, ...[1.5, 0.6, 0.1] as [number, number, number]); // varm glöd runt spetsen
+        n = this.puff(n, m, col, e, hx, y, hz, 0.34 * TUNING.modelScale, ...[4.4, 4.0, 3.2] as [number, number, number]); // het vit spets
       }
     }
     for (let k = 0; k < 3; k++) { const mm = this.streakSet[k]; mm.count = this.streakN[k]; if (k === 0 || mm.count > 0 || mm.userData.dirty) { mm.instanceMatrix.needsUpdate = true; mm.instanceColor!.needsUpdate = true; } mm.userData.dirty = mm.count > 0; }
@@ -2798,25 +2743,6 @@ function makeTracerTexture(): THREE.Texture {
  * Vingspetsarna på en skeppsmodell: medelvärdet av punkterna längst ut i sidled (de yttersta 10 % av spännvidden), i gruppens egna mått (nosen längs +x).
  * Uppmätt på själva modellen, inte gissat. Ger null om modellen saknar mesh.
  */
-function measureWingTips(g: THREE.Group): { x: number; y: number; z: number } | null {
-  g.updateWorldMatrix(true, true);
-  const box = new THREE.Box3().setFromObject(g);
-  const midZ = (box.min.z + box.max.z) / 2, half = (box.max.z - box.min.z) / 2;
-  if (!(half > 0)) return null;
-  const v = new THREE.Vector3();
-  let sx = 0, sy = 0, sz = 0, n = 0;
-  g.traverse((o) => {
-    const m = o as THREE.Mesh;
-    const pos = m.isMesh ? m.geometry.getAttribute('position') : undefined;
-    if (!pos) return;
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      if (Math.abs(v.z - midZ) >= half * 0.9) { sx += v.x; sy += v.y; sz += Math.abs(v.z - midZ); n++; }
-    }
-  });
-  return n ? { x: sx / n, y: sy / n, z: sz / n } : null;
-}
-
 function makePuff(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;

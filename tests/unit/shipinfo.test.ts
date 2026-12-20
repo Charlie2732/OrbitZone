@@ -10,8 +10,6 @@ describe('skeppsinfo', () => {
     const f = shipFacts();
     expect(text(f.klinga.rows)).toContain(`x${Number(TUNING.burstMul.toFixed(1))}`);
     expect(text(f.klinga.rows)).toContain(`${TUNING.bombRange} units`);
-    expect(text(f.jakt.rows)).toContain(`${TUNING.missileCount} per volley`);
-    expect(text(f.jakt.rows)).toContain(`x${TUNING.pierceDamage}`);
     expect(text(sharedFacts())).toContain(String(LIVES));
     expect(text(sharedFacts())).toContain(`${BOMBS} at the start`);
   });
@@ -24,11 +22,9 @@ describe('skeppsinfo', () => {
 });
 
 describe('skeppsinfo: vapen', () => {
-  it('Phantom skjuter ett skott och Raptor två med högre takt, ur spelets värden', () => {
+  it('Phantom skjuter ett skott, ur spelets värden', () => {
     const f = shipFacts();
     expect(f.klinga.weapon).toContain('one shot');
-    expect(f.jakt.weapon).toContain('two guns');
-    expect(f.jakt.weapon).toContain(String(Number((TUNING.fireRate * TUNING.raptorFireMul).toFixed(1))));
     expect(text(sharedFacts())).not.toContain('WEAPON');
   });
 });

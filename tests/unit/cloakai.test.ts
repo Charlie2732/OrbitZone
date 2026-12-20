@@ -30,9 +30,4 @@ describe('Cloak och AI:ns uppfattade mål', () => {
     tick(g, 150); // 2,5 s senare har alla återupptäckt dig
     for (const s of [0.11, 0.83, 0.5]) expect(g.perceive(s).theta).toBeCloseTo(g.ship.theta, 5);
   });
-  it('Raptor (ingen cloak): AI:n ser alltid det verkliga läget', () => {
-    const g = new Game(1, true); g.raptor = true; tick(g, 30); tick(g, 30, true);
-    g.ship.theta += 1; tick(g, 5);
-    expect(g.perceive(0.4).theta).toBe(g.ship.theta);
-  });
 });

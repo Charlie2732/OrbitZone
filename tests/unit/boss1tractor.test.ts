@@ -11,10 +11,10 @@ const mkH = (): Hooks & { deaths: number } => { const h = { deaths: 0, shot() {}
 const mv = (x: number, y = 0, dodge = false): Input => ({ moveX: x, moveY: y, fire: false, fireDir: x >= 0 ? 1 : -1, dodge });
 beforeEach(() => { resetTuning(); TUNING.boss1Ambush = 0; });
 
-type Kind = 'plain' | 'phantom' | 'raptor' | 'skepp2';
+type Kind = 'plain' | 'phantom' | 'skepp2';
 function setup(seed = 1, shipY = 7, kind: Kind = 'plain') {
   const g = new Game(0, false), h = mkH(); applyProductionConfig(g); g.bossSeed = seed; g.ship.theta = 0; g.ship.y = shipY;
-  if (kind === 'raptor') g.raptor = true; if (kind === 'skepp2') g.skepp2 = true;
+  if (kind === 'skepp2') g.skepp2 = true;
   g.startBoss(h);
   let t = 0; while (g.boss.enter > 0 || t < 6) { g.update(DT, mv(0), h); t += DT; if (t > 60) throw new Error('entrén klar aldrig'); }
   g.enemyBullets.forEach((e) => { e.alive = false; }); g.ship.y = shipY; g.ship.velY = 0; g.ship.velTheta = 0;
@@ -160,7 +160,7 @@ describe('Tractor Beam: förloppet', () => {
 });
 
 describe('Tractor Beam: alla skepp kan flyga loss', () => {
-  const kinds: Kind[] = ['plain', 'phantom', 'raptor', 'skepp2'];
+  const kinds: Kind[] = ['plain', 'phantom', 'skepp2'];
   const ctls: Record<string, (t: number) => Input> = {
     'rakt ut åt höger': () => mv(1), 'rakt ut åt vänster': () => mv(-1), 'ner': () => mv(0, -1), 'ner och åt sidan': () => mv(1, -1),
   };
@@ -247,7 +247,7 @@ describe('Tractor Beam: opportunistisk variant (du flyger själv in under tefate
     expect(again).toBe(true); // ingen tidsbaserad vila blockerar den nya passagen
   });
   it('greppet: kommer du in i full fart tar strålen din rörelsemängd (farten är nästan borta efter 0,3 s trots full input), och du kommer ändå loss med aktiv styrning', () => {
-    for (const kind of ['plain', 'raptor', 'skepp2', 'phantom'] as const) {
+    for (const kind of ['plain', 'skepp2', 'phantom'] as const) {
       const u = under(1, 3, 0, kind); let i = 0;
       while (u.s.b.tractor && u.s.b.tractorPhase < T.TR_BEAM && i < 120 * 8) { u.place(); u.s.g.update(DT, mv(0), u.s.h); u.s.g.enemyBullets.forEach((e) => { e.alive = false; }); i++; }
       expect(u.s.b.tractorPhase).toBe(T.TR_BEAM);
@@ -269,7 +269,7 @@ describe('Tractor Beam: opportunistisk variant (du flyger själv in under tefate
       T.pullVelocity(dx, h, k, A, V, o2, true); expect(Math.abs(o2.vx)).toBeLessThanOrEqual(T.PULL_LAT_CAP_STRONG * A + 1e-9); expect(o2.vy).toBeLessThanOrEqual(T.PULL_UP_CAP_STRONG * V + 1e-9);
     }
   });
-  const kinds: Kind[] = ['plain', 'phantom', 'raptor', 'skepp2'];
+  const kinds: Kind[] = ['plain', 'phantom', 'skepp2'];
   const ctls: Record<string, () => Input> = { 'ut åt höger och ned': () => mv(1, -1), 'ut åt vänster och ned': () => mv(-1, -1) }; // 5 enh/s rakt upp motverkas bara av att du styr nedåt (11,5 enh/s) och åt sidan: enbart sidled räcker inte // nedåt prövas inte: på den här höjden (ca 5) är marken nära och att dyka in i staden är vanlig krasch
   for (const kind of kinds) for (const [name, ctl] of Object.entries(ctls)) for (const react of [0, 0.25]) {
     it(`${kind}: ${name} tar dig ur den starka strålen från närmaste tillåtna position (2,2 under, mitt under), även om du reagerar ${react} s efter att strålen tänds`, () => {
@@ -356,7 +356,7 @@ describe('Tractor Beam: motanfallets dragkraft hela vägen upp till tefatet', ()
     }
     throw new Error('fick inget motanfall');
   }
-  for (const kind of ['plain', 'phantom', 'raptor', 'skepp2'] as const) {
+  for (const kind of ['plain', 'phantom', 'skepp2'] as const) {
     for (const react of [0, 0.25]) {
       it(`${kind}: fångad nära tefatet kommer du loss med aktiv styrning (${react} s reaktionstid)`, () => {
         const s = nearBeam(kind), d0 = s.h.deaths; let free = false, j = 0;

@@ -1,3 +1,7 @@
+# Raptor är borttaget (aktuell status)
+
+Phantom Mark II (`klinga`) är spelets enda spelbara skepp (testskeppet `skepp2`, `?skepp=2`, finns kvar som dev-test). Raptor (`jakt`) är borttaget ur koden, resurserna, menyerna, HUD:en, tuningvärdena och testerna: Pierce, Homing Missiles, Break Turn, Raptors WEAPON UP och ångstrimmorna finns inte längre. Ett gammalt sparat skeppsval `jakt` och adressen `?skepp=3` faller tillbaka på Phantom. Gemensamma system som Phantom använder är bevarade: väjningslogiken (`SWERVE_*`, `dodgeLeft`/`dodgeRest`/`dodgeFree`, som Stealth och Perfect Stealth bygger på), fiendernas sökande robotar (`homingMissiles`, `?robot`), `JetFlames` och skepp 2. Ship Select behåller sin presentation med Phantom som enda val; ett nytt skepp kan läggas till i `PICKABLE` (`src/shipchoice.ts`) och `IDS` (`src/shipselect.ts`). **Alla avsnitt nedan som nämner Raptor, Pierce, Break Turn, robotar (spelarens) eller `raptor*`-tuningvärden är historiska och beskriver kod som inte längre finns.** Verifierat vid borttagningen: identisk simuleringsspårning mot `73ad130` för Phantom (3 frön, 70 s), tsc ren, 806 tester, produktionsbygge utan Raptor-strängar; FPS ej mätt.
+
 # Arbetsregler
 
 - Gissa aldrig. Säg vad du vet, och säg tydligt när du är osäker.
@@ -435,6 +439,7 @@ Koden: `src/entities.ts` (`REWARD_BAG`, `refillBag`, `pickFromBag`, `crystalValu
 - Mätt i tester: värden, bonusgränser, att värdet bestäms vid kill, att bomb-kills inte ger kristaller, +25 en gång per räddning och att fylld mätare startar rouletten. **Inte mätt:** någon effekt på spelbalans med flaggorna på (hur snabbt mätaren fylls, hur ofta rouletten kommer). Det kräver en separat A/B-körning.
 
 ## Utredning: Raptors WEAPON UP (inget ändrat, vapnen orörda)
+_Historiskt: Raptor är borttaget (se avsnittet överst); koden och reglagen som beskrivs finns inte längre._
 - Nuvarande: en tredje kanon i mitten och 1,5× skada per skott (`weaponUpRaptorDmg`), ingen spridning. Phantoms: tre skott i solfjäder. Tidigare mätning (bot): Phantom +13 % kills, Raptor ingen ökning.
 - **Trolig orsak (resonemang, ej bevisat):** skadan spelar bara roll mot fiender med flera liv (Enforcer, Hunter, halvmåne); de flesta fiender dör på en träff, så 1,5× skada ger i praktiken ingenting, medan Phantoms solfjäder ger *täckning*.
 - **Förslag (kräver mätning före införande):** ge Raptor en täckningsfördel som passar dess identitet (precision, Pierce, robotar) utan att kopiera solfjädern, till exempel mjuk målsökning på de tre skotten (böjer lätt mot närmaste fiende inom en smal kon) eller en smal spridning med bibehållen mittkanon. Behåll 1,5× skada. Pierce och robotarna förblir Raptors egna förmågor. Alternativen är ej provade; välj efter en A/B-mätning av kills och träffar.
@@ -510,6 +515,7 @@ Summa över tre frön (kills / POWER skapad / POWER intjänad / fyllningar / fö
 - **Förslag (design, ej mätt):** (1) banpoäng läggs till en körningstotal som visas på slutskärmen, banrekorden behålls; (2) liv och bomber följer med men begränsade, till exempel liv upp till 3 och bomber upp till 2 vid starten av varje bana (alltså inget nytt övertag, men inga förluster av det intjänade i form av färre än i dag); (3) POWER, roulett, sköld, WEAPON UP och combo börjar om (annars staplas styrka mot bossarna); (4) skicklighet belönas via POWER-värdena och Perfect-bonusen, som är desamma på alla banor, så belöningen växer med skickligheten och inte med banans nummer; (5) EXTRA LIFE kvar som sällsynt (1 av 10) med maxgräns, överflödet blir poäng. Att låta liv/bomber följa med över tak 3/2 är en balansändring som kräver ditt beslut.
 
 ## Raptors WEAPON UP: alternativ (ingenting ändrat, ej mätt)
+_Historiskt: Raptor är borttaget (se avsnittet överst); koden och reglagen som beskrivs finns inte längre._
 Orsaken (resonemang, ej bevisad): 1,5× skada spelar liten roll eftersom de flesta fiender dör på en träff; Phantoms solfjäder ger *täckning*. Identiteter som ska bevaras: Phantom bred och kraftfull, Raptor snabb, koncentrerad, precis. Inget målsökande huvudvapen.
 1. **Eldhastighet (rekommenderas att mäta först):** under WEAPON UP ×1,3–1,5 på salvfrekvensen med den tredje kanonen i mitten (skadan oförändrad per skott). Ger mer träffar per sekund mot *alla* fiender, passar "snabb och precis", gör uppgraderingen känd direkt och kopierar inte Phantoms bredd.
 2. **Tät fokuserad spridning:** de tre skotten med en mycket smal vinkel (ca ±2–3° mot Phantoms 9°) så att de konvergerar på ett avstånd; koncentrerad skada och en liten täckningsvinst, men mindre skillnad mot dagens läge.
@@ -542,9 +548,11 @@ Koden: `src/entities.ts` (`FIRST_FILL_GOAL` 300, `firstFillDone`, `fillGoal()`, 
 - Rewardsrutan på HUD:en för `perfect`-texten ligger vid `left: calc(50% + 280px)` och är inte kontrollerad mot smala fönster.
 
 ## Raptors WEAPON UP och progression
+_Historiskt: Raptor är borttaget (se avsnittet överst); koden och reglagen som beskrivs finns inte längre._
 Inget implementerat. Förslaget (eldhastighet ×1,3–1,5 med tredje kanonen först, därefter tät fokuserad spridning) står i fas A2-avsnittet och väntar på granskning. Framtida standard för fem banor: totalpoäng genom alla banor, banrekord kvar, liv och intjänad POWER följer med, påsen fortsätter över banor, bomber och vapenuppgraderingar balanseras över hela spelet, och den snabba första fyllningen gäller en gång per spelomgång.
 
 # Raptor Weapon Upgrade, fas B: testvariant 9 skott/s (under manuell granskning, produktionsbalansen oförändrad)
+_Historiskt: Raptor är borttaget (se avsnittet överst); `raptorWuRate`, `?raptorwu`, `&pierceon` och `skepp=3` finns inte längre._
 
 Koden: `src/tuning.ts` (`raptorWuRate`, standard **0 = av**), `src/entities.ts` (eldtakten i skjutloopen), `src/render.ts` (svagt blåare skottfärg, ingen extra glöd), `src/audio.ts` (`playShotUp`), `src/main.ts` (väljer ljudet), `src/devtools.ts` (länkparametrar, bara dev). Test: `tests/unit/raptorwu.test.ts` (7).
 - **Variant:** när `raptorWuRate` > 0 och Raptor har WEAPON UP är takten det värdet (test: 9/s, nuvarande 6/s) i stället för `fireRate × raptorFireMul`. Skadan per skott är oförändrad (grund 0,667; WEAPON UP ×1,5 = 1,0; Pierce ×2), tredje kanonen, 10 s och Pierce är orörda. WEAPON UP + Pierce = 2,0 per skott: Enforcer och Hunter (2 skadepoäng) dör på en träff (testat).
@@ -558,6 +566,7 @@ Koden: `src/tuning.ts` (`raptorWuRate`, standard **0 = av**), `src/entities.ts` 
 - **Ej mätt:** FPS, känslan av ljud och färg, ljudöverlapp (ett oscillatorljud per skott: 9/s i stället för 6/s, mindre än Phantoms Overdrive 11,6/s). Ingen ny render-loop, shader eller allokering per bildruta. Skottljudet saknar eget tak.
 
 ## Beslut: 9 skott/s är nu standard för Raptors WEAPON UP
+_Historiskt: Raptor är borttaget (se avsnittet överst); koden och reglagen som beskrivs finns inte längre._
 - `raptorWuRate` är **9 som standard** (var 0 under testfasen). Skadebonus ×1,5 (1,0 per skott), tredje kanonen, 10 s, de blåare skotten och det anpassade skottljudet är oförändrade; grundvapnet, Pierce och Phantom är orörda. WEAPON UP + Pierce fäller fortfarande Enforcer och Hunter på en träff (testat).
 - **A/B kvar (bara dev):** `&raptorwu=0` ger gamla 6/s, `&raptorwu=9` den nya. Länkar: `http://localhost:5199/?skepp=3&ododlig&wu&pierceon` (nu 9/s) och med `&raptorwu=0` (gamla). Inställningen finns även som reglage i dev-panelen (grupp Roulett). Parametrarna `raptorwu`, `wu` och `pierceon` ingår inte i produktionsbygget (kontrollerat); reglaget och själva värdet finns i bygget.
 - **Skeppsvalets information:** nämner inte WEAPON UP och är därför oförändrad.

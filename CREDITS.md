@@ -24,10 +24,9 @@
 - Fiendemodell bana 4 (alien-stridsflygare): Meshy AI (`public/models/fiende4.glb`)
 - Fiendemodell bana 4 (tung alien-drönare med ring): Meshy AI (`public/models/dronare.glb`)
 - Musik startsida och skeppsval: "The Mountain" (retrowave), Pixabay (`public/musik/meny.mp3`)
-- Skeppsmodell Raptor (?skepp=3, modellen x09): genererad av användaren i Meshy (Meshy Pro), optimerad av Claude (`public/models/x09.glb`)
+- Raptor (borttagen ur spelet): skeppsmodellen x09 var genererad av användaren i Meshy (Meshy Pro) och optimerad av Claude; ångstrimman var genererad av användaren i Meshy (Meshy Pro) och beskuren av Claude; skottbilden var ritad av Claude med kod. Filerna (`x09.glb`, `raptor_angstrimma.png`, `raptor_skott.png`) är raderade men finns kvar i git-historiken (före commiten "Remove Raptor and simplify shared gameplay systems"). Anmärkning: licensläget för Meshy-modellen är aldrig kontrollerat.
 - Skeppsmodell Phantom Mark II (standard-Phantom, `public/models/Phantom_MarkII_Game.glb`, 30 000 trianglar; högupplöst referens `referens/models/Phantom_MarkII_High.glb`, ingår inte i spelet): filerna är exporterade med Khronos glTF Blender I/O v4.3.47 (uppgift ur GLB-metadata; material "MarkII_Brushed_Titanium"). Visuell förlaga: `referens/Phantom_MarkII_Concept.png.png`. **Upphovsperson, skapandeverktyg och licens är INTE dokumenterade i repot och har inte kunnat verifieras av Claude; Charlie måste fylla i dem här (vem som modellerade eller genererade modellen, med vilket verktyg och på vilka villkor den får användas kommersiellt).**
 - Tidigare Phantom-modell phantom4 (Meshy AI, borttagen ur spelet; menybilderna `public/plan-start-p4.webp` och `plan-start-eld-p4.webp` är gjorda av samma referensbild `referens/phantom4_reference.png.png` och används fortfarande av menyn)
 - Elektriska slingor (Phantoms osynlighet): ritade av Claude med kod (`makeBoltAtlas` i `src/render.ts`), ingen extern bild
-- Skottbild Phantom och ångstrimma Raptor: genererade av användaren i Meshy (Meshy Pro), beskurna och justerade av Claude (`public/vfx/phantom_skott.png`, `public/vfx/raptor_angstrimma.png`)
-- Skottbild Raptor: ritad av Claude med kod, ingen extern källa (`public/vfx/raptor_skott.png`)
+- Skottbild Phantom: genererad av användaren i Meshy (Meshy Pro), beskuren och justerad av Claude (`public/vfx/phantom_skott.png`)
 - Plasma storm (Phantoms bomb, ?plasma): blixtbild och träffbild genererade av användaren i Meshy (Meshy Pro), beskurna av Claude (`public/vfx/plasma_blixt.png`, `public/vfx/plasma_traff.png`)

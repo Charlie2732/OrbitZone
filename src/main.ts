@@ -7,7 +7,7 @@ import { Quality } from './quality';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
-import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playShotUp, playCrystal, playPerfectPower, playRewardSfx, playBossBeam, playRift, playWind, muffle } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playCrystal, playPerfectPower, playRewardSfx, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu, setRestartHandler } from './hud';
 import { COMBO_MAX } from './score';
@@ -29,7 +29,6 @@ import { RADIUS, angleDiff, modelUnit } from './world';
 import { TUNING } from './tuning';
 
 const STEP = 1 / 120; // simuleringen går alltid i 120 Hz, oavsett skärmens bildhastighet
-const JAKT_SCALE = 1.2; // standardstorleken för skepp 3 (jakt)
 const startShip: ShipModelId = new URLSearchParams(window.location.search).has('skepp') ? parseParams(window.location.search).shipModel : savedShip(); // adressen går före det sparade valet
 const params = parseParams(window.location.search);
 const ship = getShip(params.ship);
@@ -93,17 +92,13 @@ const quality = new Quality();
 if (IS_MOBILE) TUNING.shipSpeedVertical = Math.min(20, TUNING.shipSpeedVertical * 1.5);
 // Fingerstyrning: kameran närmare (allt större) och halv träffyta, eftersom elden och styrningen är enklare att hantera då.
 if (IS_MOBILE) { TUNING.camMobile = 0.8; TUNING.shipHit /= 2; }
-// Skeppsvalet: jakt har standardstorlek 1,2 (klinga 1,1) och träffytan växer med samma andel. Byts valet i menyn räknas båda om från klingas värden.
-const BASE_SCALE = TUNING.shipScale, BASE_HIT = TUNING.shipHit, HIT_REF_SCALE = 1.1;
+// Skeppsvalet: storlek och träffyta utgår från grundvärdena (Phantom är det enda spelbara skeppet).
+const BASE_SCALE = TUNING.shipScale, BASE_HIT = TUNING.shipHit;
 function applyShip(id: ShipModelId): void {
-  const k = id === 'jakt' ? JAKT_SCALE / BASE_SCALE : 1;
-  const kHit = id === 'jakt' ? JAKT_SCALE / HIT_REF_SCALE : 1; // träffytan räknas från den ursprungliga storleken 1,1 (den synliga storleken 1,3 ändrar inte Raptors träffyta)
-  TUNING.shipScale = BASE_SCALE * k; TUNING.shipHit = BASE_HIT * kHit;
-  game.raptor = id === 'jakt'; // Raptor: robotar i stället för bomben
+  TUNING.shipScale = BASE_SCALE; TUNING.shipHit = BASE_HIT;
   game.gravityFlight = id === 'klinga'; // Phantom (Mark II): Alien-flygprofilen (gfdProfile 2) är ordinarie flygfysik, även i produktion
   game.burst = id === 'klinga'; // Phantom: överdrift på V/X (bomben är kvar)
   game.noseDrop = id === 'klinga' ? MARKII_NOSE_DROP : NOSE_DROP; // Mark II:s nosspets är uppmätt ur modellen (se ships.ts)
-  game.pierce = id === 'jakt'; // Raptor: pierce på V/X (missilerna är kvar)
 }
 applyShip(startShip);
 if (PICKABLE.some((p) => p.id === startShip)) setShipPicker(PICKABLE, startShip, (id) => { applyShip(id as ShipModelId); renderer.setShipModel(id as ShipModelId); saveShip(id as ShipModelId); });
@@ -144,7 +139,7 @@ window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic()
 const EXPLOSION_LIGHT: Record<string, [number, number, number]> = { skold: [10, 0xff5a30, 5.5], spets: [7, 0x60ff70, 3.4], tvilling: [7, 0x70c8ff, 4.0], fat: [9, 0xffa030, 5.0] };
 const hooks: Hooks = {
   shot() {
-    if (game.raptor && game.weaponT > 0 && TUNING.raptorWuRate > 0) playShotUp(); else playShot();
+    playShot();
     rumble(0, 0.25, 40, TUNING.rumble); // lätt puls i kontrollen
     renderer.kick(); // rekyl
     const s = game.ship;
@@ -163,13 +158,13 @@ const hooks: Hooks = {
   hunterCharge() { playHunterCharge(); },
   cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind, mode) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1, mode); },
-  cloakOn(perfect) { playVoice(perfect ? 'perfect' : 'stealth'); }, // Phantom: lyckad Cloak; Perfect Cloak ersätter Stealth engaged (Raptor har ingen Cloak)
+  cloakOn(perfect) { playVoice(perfect ? 'perfect' : 'stealth'); }, // Phantom: lyckad Cloak; Perfect Cloak ersätter Stealth engaged
   cloakOff() { playVoice('stealthOff'); },
   cloakReady() { playVoice('stealthReady'); },
   burstReady() { playVoice('overdriveReady'); },
   entrance() { playVoice('online'); }, // skeppet blir synligt i entrén efter banintrot (inte vid respawn)
   burst() {
-    if (game.burst) playVoice('overdrive'); // bara Phantom (Raptors Pierce använder samma hook)
+    if (game.burst) playVoice('overdrive'); // bara Phantom
     rumble(0.4, 0.8, 300, TUNING.rumble);
     renderer.addTrauma(0.12); // (den gamla orange aktiveringsblixten är borttagen: Overdrive har nu bara Energy Sweep)
   },
@@ -349,7 +344,7 @@ function frame(now: number): void {
     saves = game.ship.saves; slowLeft = game.burst ? PHANTOM_SLOW_TIME : SLOW_TIME; // Phantom: kort slow motion när ett skott passerar nära medan skeppet är osynligt
     hitstop = Math.max(hitstop, 0.07); // en kort frysning markerar ögonblicket
     renderer.flashFocus();
-    announce(game.burst ? 'PERFECT STEALTH' : game.raptor ? 'PERFECT BREAK TURN' : 'PERFECT DODGE'); // Phantom: samma ruta, men det är osynligheten som räddade
+    announce(game.burst ? 'PERFECT STEALTH' : 'PERFECT DODGE'); // Phantom: samma ruta, men det är osynligheten som räddade
     rumble(0.3, 0.7, 220, TUNING.rumble);
   }
   slowLeft = Math.max(0, slowLeft - dt);

@@ -6,8 +6,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /** Rotation som lägger modellens nos längs +x, uppåt längs +y (radianer, Euler XYZ). Hittas genom att titta på modellen. */
 export const MODEL_ROT: [number, number, number] = [0, Math.PI, 0];
-/** Spelarskeppets modell. ?skepp=2 väljer skepp2.glb och ?skepp=3 Raptor (x09.glb) (bara utseendet: samma rörelse, vapen och storlek som Klinga). */
-export type ShipModelId = 'klinga' | 'skepp2' | 'jakt';
+/** Spelarskeppets modell. ?skepp=2 väljer testskeppet skepp2.glb; annars Phantom (klinga). */
+export type ShipModelId = 'klinga' | 'skepp2';
 /**
  * Per modell: fil, motorernas avstånd ut från mitten som andel av längden (uppmätt på modellens akter) och om de gröna
  * neonlinjerna i texturen ska glöda. Båda ligger med nosen längs -x i filen, så MODEL_ROT gäller båda.
@@ -59,8 +59,6 @@ export const MARKII_MODEL: ShipModelDef = { file: 'Phantom_MarkII_Game.glb', eng
 export const SHIP_MODELS: Record<ShipModelId, ShipModelDef> = {
   klinga: MARKII_MODEL, // Phantom = Mark II (Phantom_MarkII_Game.glb, 30 000 trianglar); den gamla phantom4-modellen är borttagen
   skepp2: { file: 'skepp2.glb', engineSide: 0.104, neon: true }, // motorerna på z = ±0,198 av längden 1,905
-  // jakt = Raptor, modellen x09.glb: nosen längs -x; två runda utblås på z = ±0,144 och y = −0,082, radie 0,06 (längden 1,903, uppmätt på användarens bakifrånbild, spännvidd 1,605); blå motorlåga som är lika tjock som utblåset, ljusa detaljer i texturen glöder
-  jakt: { file: 'x09.glb', engineSide: 0.0757, engineY: -0.043, neon: false, blue: true, light: true, flameSize: 0.65 },
 };
 
 /**

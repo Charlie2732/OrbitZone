@@ -1,25 +1,23 @@
 /**
  * Skeppsvalet (Ship Select, fas A: Hangar Design). Ren DOM/CSS ovanpå statiska WebP-hangarer: ingen 3D-scen, inga shaders, inga rAF-loopar, intervall eller lyssnare på fönstret.
- * Skeppen är spelets egna bilder (titleplane.ts). Allt mäts i --u (1 u = 1 % av bredden på en 16:9-yta), så gränssnittet följer upplösningen.
+ * Allt mäts i --u (1 u = 1 % av bredden på en 16:9-yta), så gränssnittet följer upplösningen.
  * Valet i den här vyn är bara en förhandsvisning: det bekräftade skeppet ändras först med SELECT SHIP (onConfirm). BACK ändrar inget.
  * destroy() avbryter alla animationer och tar bort element, stil och timer.
  */
 import { playMenuMove, playMenuSelect, playMenuBack } from './audio';
-import { makeTitlePlane } from './titleplane';
-import { buildShipCards, shipSummary, shipFacts } from './shipinfo';
+import { shipSummary } from './shipinfo';
 import { buildPhantomDossier, DOSSIER_CSS, type Dossier } from './phantomdossier';
 
 export interface ShipSelectActions { onConfirm(id: string): void; onBack(confirmed: boolean): void }
 export interface ShipSelect { move(dir: -1 | 1): void; focus(dir: -1 | 1): void; activate(): void; back(): void; destroy(): void }
-type Id = 'klinga' | 'jakt';
-const IDS: Id[] = ['klinga']; // Raptor är tillfälligt dold ur skeppsvalet (modell, kod, bilder och rekord finns kvar: lägg tillbaka 'jakt' här och i PICKABLE)
+type Id = 'klinga';
+const IDS: Id[] = ['klinga']; // Phantom är det enda skeppet; fler läggs till här och i PICKABLE
 const BASE = import.meta.env.BASE_URL;
-const THUMB: Record<Id, string> = { klinga: '', jakt: 'plan-start-jakt.webp' }; // Phantom Mark II: utsnitt ur phantom-menu-background.png (ingen gammal Phantom-bild)
-const HANGAR: Record<Id, string> = { klinga: 'menu/phantom-ship-select.png', jakt: 'menu/raptor-hangar.webp' };
+const THUMB: Record<Id, string> = { klinga: '' }; // Phantom Mark II: utsnitt ur phantom-menu-background.png (ingen gammal Phantom-bild)
+const HANGAR: Record<Id, string> = { klinga: 'menu/phantom-ship-select.png' };
 
 const CSS = `
 .ss-root{--u:min(1vw,1.7778vh);position:fixed;inset:0;z-index:26;background:#050b1c;color:#e9dcff;font-family:Orbitron,'Eurostile','Bank Gothic','Segoe UI',system-ui,sans-serif;user-select:none;opacity:0;transition:opacity .45s ease,background-color .45s ease;overflow:hidden;pointer-events:auto}
-.ss-root.ss-r{background:#040a14}
 .ss-root.ss-in{opacity:1}.ss-root.ss-out{opacity:0;transition-duration:.25s}
 .ss-stage{position:absolute;left:50%;top:50%;width:calc(var(--u)*100);height:calc(var(--u)*56.25);transform:translate(-50%,-50%)}
 .ss-bg{position:absolute;left:50%;top:50%;width:100vw;height:100vh;transform:translate(-50%,-50%);background-size:cover;background-position:center;background-repeat:no-repeat;opacity:0;transition:opacity .5s ease}
@@ -63,12 +61,10 @@ const CSS = `
 .ss-pick.ss-cur.ss-pk::after{background:linear-gradient(90deg,transparent,#19e6ff 30%,#19e6ff 70%,transparent);box-shadow:0 0 calc(var(--u)*.7) #19e6ff}
 .ss-thumb{width:calc(var(--u)*9.2);height:calc(var(--u)*4.9);background:url(${BASE}menu/phantom-menu-background.png) calc(var(--u)*-2.65) calc(var(--u)*-.34)/calc(var(--u)*11.2) auto no-repeat;opacity:.75;transition:opacity .2s ease;pointer-events:none}
 .ss-pick.ss-cur .ss-thumb,.ss-pick:hover .ss-thumb{opacity:1}
-.ss-shipbox{position:absolute;left:calc(var(--u)*12);top:calc(var(--u)*.6);pointer-events:none;transition:transform .5s ease}
-.ss-r .ss-shipbox{transform:translate(calc(var(--u)*4.4),calc(var(--u)*7)) scale(.85)} /* Raptors bild är högre (planet uppifrån): mindre och lägre så att det står över plattformen */
 .ss-det{position:absolute;left:calc(var(--u)*5);top:calc(var(--u)*9);width:calc(var(--u)*90);max-height:calc(var(--u)*40);overflow:hidden;box-sizing:border-box;padding:calc(var(--u)*1.6) calc(var(--u)*2.2);background:rgba(5,3,14,.88);border:1px solid var(--c);box-shadow:0 0 calc(var(--u)*2.4) var(--c);opacity:0;pointer-events:none;transition:opacity .3s ease}
 .ss-det h2{margin:0 0 calc(var(--u)*1.1);font-size:calc(var(--u)*1.7);letter-spacing:.24em;font-weight:600;color:#f6efff;text-shadow:0 0 calc(var(--u)*.6) var(--c)}
 .ss-det.ss-act{opacity:1;pointer-events:auto}
-.ss-dethide .ss-left,.ss-dethide .ss-shipbox,.ss-dethide .ss-detbtn{opacity:0!important;pointer-events:none}
+.ss-dethide .ss-left,.ss-dethide .ss-detbtn{opacity:0!important;pointer-events:none}
 .ss-dethide .ss-picks,.ss-dethide .ss-sel{pointer-events:none;opacity:.35}
 @media (max-aspect-ratio:1/1){
 .ss-root{--u:min(2.4vw,1.7778vh)}
@@ -90,10 +86,11 @@ const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
   if (text) e.textContent = text;
   return e;
 };
-const theme = (id: Id): { c: string; c2: string } => (id === 'klinga' ? { c: '#19e6ff', c2: '#c8f8ff' } : { c: '#4aa8ff', c2: '#a9d8ff' });
+const theme = (_id: Id): { c: string; c2: string } => ({ c: '#19e6ff', c2: '#c8f8ff' });
 
 export function buildShipSelect(parent: HTMLElement, current: string, actions: ShipSelectActions): ShipSelect {
-  const confirmed: Id = current === 'jakt' ? 'jakt' : 'klinga';
+  void current;
+  const confirmed: Id = 'klinga';
   let dossier: Dossier | null = null;
   let sel: Id = confirmed, detail = false, focus = 0, timer = 0, dead = false;
   const style = mk('style'); style.textContent = CSS + DOSSIER_CSS;
@@ -116,11 +113,6 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
     lefts.set(id, l); stage.append(l);
   }
 
-  // Skeppen: spelets egna bilder med svävande rörelse och en övertoning vid byte (titleplane.ts, Web Animations: avbryts i destroy)
-  const box = mk('div', 'ss-shipbox');
-  const plane = makeTitlePlane(100, 'jakt', {}, 0); // bara Raptors bild laddas; Phantom Mark II visas av hangarbakgrunden
-  Object.assign(plane.el.style, { width: 'calc(var(--u)*100)', height: 'calc(var(--u)*40)' });
-  box.append(plane.el); stage.append(box);
 
   const picks = mk('div', 'ss-picks'), pickBtns = new Map<Id, HTMLButtonElement>();
   for (const id of IDS) {
@@ -145,8 +137,7 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
   for (const id of IDS) {
     const d = mk('div', 'ss-det'), t = theme(id);
     d.style.setProperty('--c', t.c);
-    if (id === 'klinga') { dossier = buildPhantomDossier(); d.append(dossier.el); } // Phantom: militär dossier med fyra flikar
-    else d.append(mk('h2', '', `${shipFacts()[id].name} – SHIP DETAILS`), buildShipCards(id));
+    dossier = buildPhantomDossier(); d.append(dossier.el); // Phantom: militär dossier med fyra flikar
     dets.set(id, d); stage.append(d);
   }
   const bDetBack = mk('button', 'ss-act-btn ss-back', 'BACK'); bDetBack.type = 'button'; bDetBack.tabIndex = -1;
@@ -159,7 +150,7 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
     const t = theme(sel);
     root.style.setProperty('--c', t.c); root.style.setProperty('--c2', t.c2);
     stage.style.setProperty('--c', t.c);
-    root.classList.toggle('ss-r', sel === 'jakt'); root.classList.toggle('ss-k', sel === 'klinga'); box.style.visibility = sel === 'jakt' ? '' : 'hidden';
+    root.classList.toggle('ss-k', sel === 'klinga');
     for (const id of IDS) {
       bgs.get(id)!.classList.toggle('ss-act', id === sel);
       lefts.get(id)!.classList.toggle('ss-act', id === sel);
@@ -175,7 +166,7 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
   }
   function setShip(id: Id): void {
     if (dead || id === sel) return;
-    sel = id; if (id === 'jakt') plane.setShip(id); playMenuMove(); paint();
+    sel = id; playMenuMove(); paint();
   }
   function mark(i: number, sound: boolean): void {
     if (dead || detail || i === focus) return;
@@ -192,7 +183,6 @@ export function buildShipSelect(parent: HTMLElement, current: string, actions: S
   }
   paint();
   requestAnimationFrame(() => { if (!dead) root.classList.add('ss-in'); });
-  void plane.ready;
 
   return {
     move(dir) { if (timer) return; if (detail) { if (sel === 'klinga' && dossier) { dossier.step(dir); playMenuMove(); } return; } setShip(IDS[(IDS.indexOf(sel) + dir + IDS.length) % IDS.length]); },

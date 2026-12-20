@@ -76,7 +76,7 @@ export class JetFlames {
   private tail = new THREE.Color();
 
   /** `length` = planets längd i modellens egna mått. `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på en tidigare skeppsmodell). */
-  /** Motorlågans färger: orange som standard (svansen styrs av reglaget i ?debug), blå för jakt. */
+  /** Motorlågans färger: orange som standard (svansen styrs av reglaget i ?debug). */
   private fixedHue: number | null = null;
   private root = new THREE.Color(1.0, 0.86, 0.45);
   private mid = new THREE.Color(1.0, 0.42, 0.04);
@@ -86,15 +86,13 @@ export class JetFlames {
    * `side` = utblåsens avstånd ut från mitten som andel av längden (0,147 = uppmätt på en tidigare skeppsmodell). `opts.y` = utblåsens höjd över mitten som andel av
    * längden (0 = i mitten), `opts.blue` = blå låga i stället för orange/rosa, `opts.size` = lågans tjocklek i förhållande till standard (1).
    */
-  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number; afterburner?: boolean; energy?: boolean; tilt?: number; purple?: boolean; teal?: boolean } = {}) {
+  constructor(private length: number, private side = 0.147, private opts: { y?: number; blue?: boolean; size?: number; energy?: boolean; tilt?: number; purple?: boolean; teal?: boolean } = {}) {
     if (opts.teal) { this.group.rotation.x = opts.tilt ?? 0; return; } // Phantom Mark II: ingen jetlåga och inga externa glödpunkter; energin räknas här men ritas som kärnpuls i skrovets emissive (render.ts, C7)
     if (opts.energy) { this.group.rotation.x = opts.tilt ?? 0; this.buildEnergy(); return; } // Phantom: inga lågor, bara ett rosa sken från de två motorkapslarna
     if (opts.teal) { // Phantom Mark II: turkos låga med ljus kärna (samma system, inga nya ljuskällor)
       this.fixedHue = 172; this.root.set(0.85, 1.0, 1.0); this.mid.set(0.05, 0.85, 0.8); this.glowCol.set(0.15, 0.9, 0.85);
     } else if (opts.purple) { // Phantom Wraith: lila låga med ljus kärna (samma system som övriga skepp, inga nya ljuskällor)
       this.fixedHue = 280; this.root.set(0.95, 0.85, 1.0); this.mid.set(0.6, 0.12, 1.0); this.glowCol.set(0.65, 0.25, 1.0);
-    } else if (opts.afterburner) { // Raptor: kort blåvit kärna vid motorn, orangegul låga utåt
-      this.fixedHue = 38; this.root.set(0.35, 0.65, 1.0); this.mid.set(1.0, 0.52, 0.07); this.glowCol.set(0.55, 0.72, 1.0);
     } else if (opts.blue) {
       this.fixedHue = 215; this.root.set(0.75, 0.93, 1.0); this.mid.set(0.12, 0.5, 1.0); this.glowCol.set(0.25, 0.6, 1.0);
     }
@@ -107,8 +105,8 @@ export class JetFlames {
           vertexShader: VERT, fragmentShader: FRAG, ...additive,
           uniforms: { uLen: { value: 0 }, uRad: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0 }, uSeed: { value: side * 4.7 + core }, uCore: { value: core }, uPower: { value: 1 }, uBlue: { value: 0 }, uTail: { value: this.tail }, uRoot: { value: this.root }, uMid: { value: this.mid } },
         });
-        mat.uniforms.uCoreCol = { value: opts.teal ? new THREE.Color(0.8, 1.0, 1.0) : opts.purple ? new THREE.Color(0.9, 0.75, 1.0) : opts.afterburner ? new THREE.Color(0.55, 0.8, 1.0) : new THREE.Color(1.0, 0.96, 0.8) };
-        mat.uniforms.uDia = { value: opts.afterburner ? 1.5 : 2.4 }; mat.uniforms.uAB = { value: opts.afterburner ? 1 : 0 };
+        mat.uniforms.uCoreCol = { value: opts.teal ? new THREE.Color(0.8, 1.0, 1.0) : opts.purple ? new THREE.Color(0.9, 0.75, 1.0) : new THREE.Color(1.0, 0.96, 0.8) };
+        mat.uniforms.uDia = { value: 2.4 }; mat.uniforms.uAB = { value: 0 };
         this.add(new THREE.Mesh(tube, mat), -0.498, side);
         this.flames.push({ mat, len, rad });
       }
@@ -177,15 +175,15 @@ export class JetFlames {
     }
     this.tail.setHSL((this.fixedHue ?? TUNING.flameHue) / 360, 1, 0.5);
     const power = TUNING.flamePower * (1 + 0.35 * s + 0.5 * kick);
-    const flicker = 1 + 0.02 * Math.sin(time * 47) + 0.015 * Math.sin(time * 83) + s * 0.03 * Math.sin(time * 29) + (this.opts.afterburner ? 0.03 * Math.sin(time * 61) : 0); // stadigare låga (efterbrännaren flimrar lite mer)
-    const blue = this.fixedHue === null ? 0.75 * s : 0; // Raptor har redan blå låga
+    const flicker = 1 + 0.02 * Math.sin(time * 47) + 0.015 * Math.sin(time * 83) + s * 0.03 * Math.sin(time * 29); // stadigare låga
+    const blue = this.fixedHue === null ? 0.75 * s : 0; // (fast färgton: ingen skiftning)
     for (const f of this.flames) {
       f.mat.uniforms.uTime.value = time;
       f.mat.uniforms.uSpeed.value = s;
       f.mat.uniforms.uPower.value = power;
       f.mat.uniforms.uBlue.value = blue;
-      f.mat.uniforms.uLen.value = (0.24 + (this.opts.afterburner ? 0.05 : 0.12) * s + 0.08 * kick) * TUNING.flameLength * f.len * flicker * this.length;
-      f.mat.uniforms.uRad.value = 0.052 * (this.opts.afterburner ? 1.05 : 1 - 0.2 * s) * f.rad * this.length * (this.opts.size ?? 1);
+      f.mat.uniforms.uLen.value = (0.24 + 0.12 * s + 0.08 * kick) * TUNING.flameLength * f.len * flicker * this.length;
+      f.mat.uniforms.uRad.value = 0.052 * (1 - 0.2 * s) * f.rad * this.length * (this.opts.size ?? 1);
     }
     for (const g of this.glows) { g.uniforms.uTime.value = time; g.uniforms.uSpeed.value = s; g.uniforms.uPower.value = power; }
   }
