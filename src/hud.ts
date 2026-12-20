@@ -8,7 +8,12 @@ const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(
 // Premium HUD (D3.9): alla mått i enheten --hu (en procent av bredden på en 16:9-yta, begränsad av höjden), så ramen följer skärmstorleken utan att skymma stridsområdet.
 document.documentElement.style.setProperty('--hu', 'min(1vw, 1.7778vh)');
 const H = (n: number): string => `calc(var(--hu) * ${n})`;
-const FAM = "'Segoe UI', 'Trebuchet MS', Arial, sans-serif"; // ingen webbfont är inbäddad (som huvudmenyn)
+// Exo 2 (SIL OFL, lokala WOFF2-filer i public/fonts/, ingen extern hämtning): SemiBold 600 för etiketter och mätare, Bold 700 för poäng och stora siffror.
+const FONT_BASE = import.meta.env.BASE_URL;
+const fontStyle = document.createElement('style');
+fontStyle.textContent = `@font-face{font-family:'Exo 2';font-weight:600;font-style:normal;font-display:swap;src:url(${FONT_BASE}fonts/exo-2-latin-600-normal.woff2) format('woff2')}@font-face{font-family:'Exo 2';font-weight:700;font-style:normal;font-display:swap;src:url(${FONT_BASE}fonts/exo-2-latin-700-normal.woff2) format('woff2')}`;
+document.head.append(fontStyle);
+const FAM = "'Exo 2', 'Segoe UI', Arial, sans-serif";
 const HF = `600 ${H(1)} ${FAM}`;
 const SVGNS = 'http://www.w3.org/2000/svg';
 /** Ramarna som i referensen (öppna, tunna, utan bakgrundslåda): vänster och höger har sina egna vinklar, den nedre linjen tonar bort mot mitten och en kort anslutning leder till kraftmätaren. Måtten är avmätta ur Godkänd HUD.png.png (px / 16,72 = enheter). */
@@ -68,7 +73,7 @@ bar.append(label, track);
 css(end, { position: 'fixed', inset: '0', zIndex: '20', display: 'none', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '18px', background: 'rgba(2,4,10,0.72)', color: '#fff', font: 'bold 40px monospace', letterSpacing: '6px', textAlign: 'center', textShadow: '0 0 14px #4de1ff' });
 
 const news = document.createElement('div');
-css(news, { position: 'fixed', top: H(4.45), left: '0', right: '0', zIndex: '6', pointerEvents: 'none', display: 'none', textAlign: 'center', alignItems: 'center', justifyContent: 'center', gap: H(1.8), font: `500 ${H(1.4)} ${FAM}`, letterSpacing: '0.2em', color: '#fff', textShadow: '0 0 12px #4de1ff' });
+css(news, { position: 'fixed', top: H(4.45), left: '0', right: '0', zIndex: '6', pointerEvents: 'none', display: 'none', textAlign: 'center', alignItems: 'center', justifyContent: 'center', gap: H(1.8), font: `600 ${H(1.4)} ${FAM}`, letterSpacing: '0.2em', color: '#fff', textShadow: '0 0 12px #4de1ff' });
 const newsText = document.createElement('span'), newsL = document.createElement('span'), newsR = document.createElement('span');
 for (const [e, d] of [[newsL, 'to left'], [newsR, 'to right']] as const) css(e, { width: H(3), height: '1px', background: `linear-gradient(${d}, rgba(120,230,255,0.6), rgba(120,230,255,0))`, flex: 'none' });
 news.append(newsL, newsText, newsR);
@@ -118,7 +123,7 @@ const slowFill = document.createElement('div');
 css(slowFill, { height: '100%', background: 'currentColor', width: '0%' });
 slowTrack.append(slowFill);
 const slowStatus = document.createElement('span');
-css(slowStatus, { color: '#35e0f0', font: `700 ${H(1)} ${FAM}`, letterSpacing: '0.12em', whiteSpace: 'nowrap', marginLeft: H(1.1) });
+css(slowStatus, { color: '#35e0f0', font: `600 ${H(1)} ${FAM}`, letterSpacing: '0.12em', whiteSpace: 'nowrap', marginLeft: H(1.1) });
 slowEl.append(slowLabel, slowTrack, slowStatus);
 
 // Rouletten när POWER-mätaren blivit full (bana 1–2): en liten ruta under mätaren som snurrar och stannar, och en stor text mitt på skärmen när den stannat.
@@ -138,12 +143,12 @@ const REWARD_ICON: Record<Reward, string> = {
 // POWER-mätarens återkoppling (fas B): ett kort ljuspuls per kristall, ökande neon när mätaren närmar sig full, och +25 POWER vid Perfect. En animation åt gången.
 let lastP = -1, lastFills = -1, pulseAnim: Animation | null = null, perfectSeen = 0, perfectAnim: Animation | null = null;
 const perfectEl = document.createElement('div');
-css(perfectEl, { position: 'fixed', top: H(1.2), left: `calc(50% + ${H(17.5)})`, zIndex: '5', pointerEvents: 'none', opacity: '0', font: `700 ${H(0.85)} ${FAM}`, letterSpacing: '0.12em', color: '#7dfcff', textShadow: '0 0 8px #30b8ff', whiteSpace: 'nowrap' });
+css(perfectEl, { position: 'fixed', top: H(1.2), left: `calc(50% + ${H(17.5)})`, zIndex: '5', pointerEvents: 'none', opacity: '0', font: `600 ${H(0.85)} ${FAM}`, letterSpacing: '0.12em', color: '#7dfcff', textShadow: '0 0 8px #30b8ff', whiteSpace: 'nowrap' });
 const REWARD_ORDER: Reward[] = ['bomb', 'shield', 'weapon', 'life'];
 const rouletteEl = document.createElement('div');
-css(rouletteEl, { position: 'fixed', top: H(6.7), left: '50%', transform: 'translateX(-50%)', zIndex: '5', pointerEvents: 'none', display: 'none', minWidth: H(9), padding: `${H(0.2)} ${H(0.9)}`, boxSizing: 'border-box', textAlign: 'center', font: `700 ${H(0.95)} ${FAM}`, letterSpacing: '0.15em', border: '2px solid currentColor', background: 'rgba(4,14,24,0.75)' });
+css(rouletteEl, { position: 'fixed', top: H(6.7), left: '50%', transform: 'translateX(-50%)', zIndex: '5', pointerEvents: 'none', display: 'none', minWidth: H(9), padding: `${H(0.2)} ${H(0.9)}`, boxSizing: 'border-box', textAlign: 'center', font: `600 ${H(0.95)} ${FAM}`, letterSpacing: '0.15em', border: '2px solid currentColor', background: 'rgba(4,14,24,0.75)' });
 const rewardBig = document.createElement('div');
-css(rewardBig, { position: 'fixed', top: H(8.8), left: '0', right: '0', zIndex: '6', pointerEvents: 'none', textAlign: 'center', font: `700 ${H(1.3)} ${FAM}`, letterSpacing: '0.25em', opacity: '0' }); // liten rad under mätaren: skymmer inga fiender eller skott
+css(rewardBig, { position: 'fixed', top: H(8.8), left: '0', right: '0', zIndex: '6', pointerEvents: 'none', textAlign: 'center', font: `600 ${H(1.3)} ${FAM}`, letterSpacing: '0.25em', opacity: '0' }); // liten rad under mätaren: skymmer inga fiender eller skott
 let rewardTimer = 0;
 // WEAPON UP: nedräkning (samma stil som de andra staplarna)
 const weaponEl = document.createElement('div');
