@@ -13,6 +13,7 @@ import { updateHud, announce, padMenu, setRestartHandler } from './hud';
 import { COMBO_MAX } from './score';
 import { makePops } from './scorepop';
 import { bossShape } from './boss';
+import { preloadVoice, playVoice, stopVoice } from './voice';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel, restartMusic } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
@@ -50,6 +51,7 @@ const pops = makePops((theta, y, out) => renderer.project(theta, y, out)); // po
 let pendingStage = params.level; // banintrot visas först när startbilden är borta (och vid varje ny bana)
 function goToLevel(level: number): void {
   pendingStage = level;
+  stopVoice();
   game.startLevel(level);
   game.ship.arrive = ARRIVE_TIME;
   renderer.setLevel(level);
@@ -62,6 +64,7 @@ function goToLevel(level: number): void {
 function restartRun(): void {
   blasts.length = 0; hitstop = 0; // väntande efterexplosioner och ett pågående hitstop hör till den gamla omgången
   pendingStage = game.level; // banintrot (STAGE N) visas igen, som vid en ny bana
+  stopVoice();
   game.startLevel(game.level); // liv, poäng, förmågor, mätare, våg- och bossmanus och skeppet nollställs
   game.ship.arrive = ARRIVE_TIME;
   restartMusic(); // banans låt från början, som vid ordinarie banstart
@@ -117,7 +120,7 @@ preloadMusic(); // låten (7,7 MB) laddas medan studiobilden visas, så den kan 
 const restarting = ((): boolean => { try { const r = sessionStorage.getItem('ps.restart') === '1'; sessionStorage.removeItem('ps.restart'); return r; } catch { return false; } })();
 const introUp = (): boolean => !restarting && introVisible();
 if (restarting) skipTitle(); else startIntro(); // "DUTCH GAME STUDIOS presents": tyst, spelet står still, och inget startar förrän den är klar
-for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { unlockMenuMusic(); if (introUp()) return; initAudio(); startMenuMusic(); if (musicOn) startMusic(); });
+for (const ev of ['keydown', 'pointerdown'] as const) window.addEventListener(ev, () => { unlockMenuMusic(); if (introUp()) return; initAudio(); preloadVoice(); startMenuMusic(); if (musicOn) startMusic(); });
 window.addEventListener('keydown', (e) => { // namnbilden: valfri tangent går vidare. Skeppsvalet: vänster/höger (och A/D) byter skepp, Enter bekräftar
   if (introUp()) return;
   if (titleStage() === 'menu') { // huvudmenyn: upp/ner (W/S), Enter eller mellanslag väljer, Escape går tillbaka från en undersida
@@ -160,7 +163,10 @@ const hooks: Hooks = {
   hunterCharge() { playHunterCharge(); },
   cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind, mode) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1, mode); },
+  cloakOn() { playVoice('stealth'); }, // Phantom: lyckad Cloak (Raptor har ingen Cloak)
+  entrance() { playVoice('online'); }, // skeppet blir synligt i entrén efter banintrot (inte vid respawn)
   burst() {
+    if (game.burst) playVoice('overdrive'); // bara Phantom (Raptors Pierce använder samma hook)
     rumble(0.4, 0.8, 300, TUNING.rumble);
     renderer.addTrauma(0.12); // (den gamla orange aktiveringsblixten är borttagen: Overdrive har nu bara Energy Sweep)
   },
@@ -231,6 +237,7 @@ const hooks: Hooks = {
     playExplosion(true);
   },
   shipKilled(s) {
+    stopVoice();
     hitstop = Math.max(hitstop, (TUNING.hitstop * 3) / 1000);
     renderer.flashEdge(); // röd blixt i skärmkanten
     rumble(1, 1, 700, TUNING.rumble);
@@ -321,7 +328,7 @@ function frame(now: number): void {
   const frozen = holding || game.introHold > 0 || game.ship.arrive > 0; // banintrot och skeppets entré
   if (frozen) input.dodge = false; // inget som trycks under dem följer med in i spelet
   if (frozen) input.bomb = false; // tryck på start- eller vridsidan ska inte följa med in i spelet
-  if (pad.any && !introUp()) { initAudio(); startMenuMusic(); if (musicOn) startMusic(); }
+  if (pad.any && !introUp()) { initAudio(); preloadVoice(); startMenuMusic(); if (musicOn) startMusic(); }
   if (pad.start && !introUp() && !title) toggleMusic();
   padMenu(pad.nav, pad.ok);
   if (title && !introUp()) { // handkontrollen: valfri knapp på namnbilden; i skeppsvalet byter vänster/höger skepp och Start/A bekräftar

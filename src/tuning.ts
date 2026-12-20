@@ -277,6 +277,7 @@ export interface Tuning {
   windowBlink: number; // bana 1: andel av husens fönster som tänds och släcks långsamt (resten ändras aldrig)
   windowBlinkSpeed: number; // bana 1: takten på de blinkande fönstren (1 = normal)
   musicVolume: number; // 0 = ingen musik
+  voiceVolume: number; // Phantoms AI-röst: 0 = av (och då dämpas inte musiken), 1 = normaliserad nivå
   camMobile: number; // telefon liggande: kamerans avstånd gånger det här (lägre = närmare, cylindern och allt i den blir större, men du ser mindre åt sidorna)
   camArc: number; // hur stor del av banan som syns: halva bågen i grader (45 = en fjärdedel av omkretsen). Lägre = närmare
   camLead: number; // kameran siktar så här många sekunder före skeppet i flygriktningen
@@ -577,6 +578,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'windowBlink', group: 'Stad (bana 1)', label: 'Blinkande fönster (andel)', min: 0, max: 0.5, step: 0.01, value: 0.15 },
   { key: 'windowBlinkSpeed', group: 'Stad (bana 1)', label: 'Blinkhastighet (x)', min: 0.2, max: 4, step: 0.1, value: 1 },
   { key: 'musicVolume', group: 'Ljud', label: 'Musikvolym', min: 0, max: 1, step: 0.01, value: 0.5 },
+  { key: 'voiceVolume', group: 'Ljud', label: 'Röstvolym (VOICE)', min: 0, max: 1.5, step: 0.01, value: 1 },
   { key: 'camMobile', group: 'Kamera', label: 'Närmare på telefon (x)', min: 0.6, max: 1.2, step: 0.01, value: 1 },
   { key: 'camArc', group: 'Kamera', label: 'Synlig båge (halv, grader)', min: 20, max: 60, step: 1, value: 38 },
   { key: 'camLead', group: 'Kamera', label: 'Framförhållning (s)', min: 0, max: 1.2, step: 0.05, value: 0.5 },

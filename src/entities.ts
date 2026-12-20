@@ -316,6 +316,10 @@ export interface Hooks {
   bomb?(s: Ship): void;
   /** Phantoms överdrift startade. */
   burst?(s: Ship): void;
+  /** Phantoms Cloak aktiverades (lyckad aktivering). */
+  cloakOn?(): void;
+  /** Skeppet blir synligt under entrén efter banintrot (röstmeddelandet). Inte vid vanlig respawn. */
+  entrance?(): void;
   /** Ett skott träffade något (en fiende eller bossens kropp): här kommer gnistorna. */
   hit?(theta: number, y: number, kind?: string, mode?: number): void;
   /** En jägare börjar ladda sitt spjutskott. */
@@ -500,6 +504,8 @@ export class Game {
    * som vid banstart. Skeppet och banan kör som vanligt under tiden.
    */
   introHold = 0;
+  /** Sekunder tills skeppet är synligt i entrén och rösten spelas; 0 = inget väntar. */
+  voiceEntryT = 0;
   private heldTarget = 0;
   holdIntro(seconds: number): void {
     if (this.introHold <= 0) this.heldTarget = this.targetEnemies;
@@ -509,7 +515,7 @@ export class Game {
 
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
-    this.level = level;
+    this.level = level; this.voiceEntryT = 0;
     if (level === 1 || this.state === 'over') this.firstFillDone = false; // ny spelomgång (bana 1 eller efter game over): den snabba första belöningen gäller igen, annars bara en gång
     this.state = 'play'; this.lives = LIVES; this.fills = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
@@ -1358,7 +1364,7 @@ export class Game {
     if (this.bombSumT > 0 && (this.bombSumT -= dt) <= 0) { hooks.scored?.(this.bombSum, 1, this.ship.theta, this.ship.y + 2, 'sum'); this.bombSum = 0; } // bomben är slut: en summa vid skeppet
     if (this.state === 'play' && this.introHold <= 0) { this.runTime += dt; if (this.comboT > 0 && (this.comboT -= dt) <= 0) { this.comboT = 0; this.combo = 1; } }
     this.stormT = this.level === 2 ? this.stormT + dt : 0; // samma klocka som sandstormens utseende (render.ts): 0 utanför bana 2
-    if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); } // banintrot är slut: nu kommer fienderna
+    if (this.introHold > 0 && (this.introHold -= dt) <= 0) { this.introHold = 0; this.targetEnemies = this.heldTarget; this.placeLevelEnemies(); if (this.ship.alive && this.ship.arrive > 0) this.voiceEntryT = 0.35; } // banintrot är slut: nu kommer fienderna
     const ship = this.ship;
     if (ship.alive && ship.shield > 0) ship.shield -= dt;
     if (ship.grace > 0) ship.grace -= dt;
@@ -1377,6 +1383,7 @@ export class Game {
       this.cryoTick(dt / this.timeScale, hooks); // verklig tid: slow motion förlänger inte effekten
       const cloakWas = ship.dodgeLeft;
       stepShip(ship, input, dt);
+      if (ship.cloak && cloakWas <= 0 && ship.dodgeLeft > 0) hooks.cloakOn?.();
       if (ship.cloak && cloakWas <= 0 && ship.dodgeLeft > 0 && !(ship.shield > 0 || ship.grace > 0 || ship.arrive > 0 || this.boss.enter > 0)) { // Perfect Cloak (D3.5): bedöms bara i ögonblicket du aktiverar Cloak, aldrig senare under osynligheten
         ship.judged = true;
         if (this.alwaysSlow || (ship.slowRest <= 0 && this.lastMoment())) { ship.saves++; ship.slowRest = TUNING.slowEvery; this.perfectPower(hooks); }
@@ -1391,6 +1398,7 @@ export class Game {
         else this.killShip(hooks, false); // krock med husen: skyddet hjälper inte
       }
     }
+    if (this.voiceEntryT > 0 && this.introHold <= 0 && (this.voiceEntryT -= dt) <= 0) { this.voiceEntryT = 0; if (ship.alive && ship.arrive > 0) hooks.entrance?.(); } // röstmeddelandet när skeppet blir synligt i entrén
     if (ship.arrive > 0 && this.introHold <= 0) ship.arrive -= dt; // under banintrot står skeppet still: entrén börjar först när texten är borta
     if (ship.alive && ship.arrive <= 0) {
       ship.fireCooldown -= dt / this.timeScale;
@@ -2475,6 +2483,7 @@ export class Game {
   private killShip(hooks: Hooks, absorbable = true): void {
     const ship = this.ship;
     if (absorbable && ship.carried) { ship.carried = false; ship.grace = TUNING.shieldGrace; hooks.shieldBroke?.(ship); return; } // den burna skölden tar träffen: inget liv förloras
+    this.voiceEntryT = 0;
     ship.alive = false; this.push.active = false; ship.cryoT = 0; ship.cryoImm = 0; ship.cryoF = 0;
     this.combo = 1; this.comboT = 0; // blir du träffad nollställs kombot
     if (this.level === 3) this.boss.pressure = -0.5; // tefatet blir lugnare när du dött

@@ -11,6 +11,9 @@ export function muffle(amount: number): void {
 let noise: AudioBuffer;
 let lastExplosion = 0;
 
+/** Spelets AudioContext och huvudvolym (för röstmeddelanden i voice.ts); null innan ljudet låsts upp. */
+export function audioOut(): { ctx: AudioContext; out: GainNode } | null { return ctx ? { ctx, out: master } : null; }
+
 /** Måste anropas efter en användarhandling (tangent/tryck) enligt webbläsarens regler. */
 export function initAudio(): void {
   if (ctx) { void ctx.resume(); return; }

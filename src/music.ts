@@ -10,6 +10,12 @@ let track: HTMLAudioElement | null = null;
 let playing = false;
 let muted = false;
 let wired = false;
+let base = 0; // musikens egen nivå (inklusive inledande fade-in)
+let duck = 1, duckTo = 1; // röstdämpning: 1 = ingen, 0,75 medan AI-rösten talar
+const DUCK_LEVEL = 0.75, DUCK_DOWN = (1 - DUCK_LEVEL) / 2, DUCK_UP = (1 - DUCK_LEVEL) / 7; // per 50 ms-tick: ner på ca 100 ms, upp på ca 350 ms
+
+/** AI-rösten talar: dämpa musiken till 75 % av musikvolymen (mjukt), och tillbaka när rösten är slut. Musiken spelar hela tiden. */
+export function duckMusic(on: boolean): void { duckTo = on ? DUCK_LEVEL : 1; }
 
 /** Skapar ljudet och börjar ladda filen, men spelar inte än. Anropas en gång direkt vid start. */
 export function preloadMusic(): void {
@@ -17,7 +23,7 @@ export function preloadMusic(): void {
   track = new Audio(url(song));
   track.loop = true;
   track.preload = 'auto';
-  track.volume = 0;
+  track.volume = 0; base = 0;
   track.load();
 }
 
@@ -32,7 +38,9 @@ export function startMusic(): void {
     if (!track || !playing) return;
     const target = muted ? 0 : TUNING.musicVolume;
     const step = Math.max(0.01, TUNING.musicVolume) / 20; // 20 steg à 50 ms: låten tonas in på en sekund
-    track.volume = target > track.volume ? Math.min(target, track.volume + step) : Math.max(target, track.volume - step);
+    base = target > base ? Math.min(target, base + step) : Math.max(target, base - step);
+    duck = duckTo < duck ? Math.max(duckTo, duck - DUCK_DOWN) : Math.min(duckTo, duck + DUCK_UP);
+    track.volume = base * duck;
   }, 50);
   document.addEventListener('visibilitychange', () => {
     if (!track || !playing) return;
@@ -45,7 +53,7 @@ export function setMusicLevel(level: number): void {
   if (level === song) return;
   song = level;
   if (!track) return;
-  track.volume = 0; // den nya låten tonas också in
+  track.volume = 0; base = 0; // den nya låten tonas också in
   track.src = url(song);
   if (playing) void track.play().catch(() => { playing = false; });
 }
@@ -53,7 +61,7 @@ export function setMusicLevel(level: number): void {
 /** PLAY AGAIN: banans låt börjar om från början och tonas in som vid ordinarie banstart. Samma ljudelement (inga nya instanser), volym och mute styrs som förut. */
 export function restartMusic(): void {
   if (!track) { startMusic(); return; }
-  track.volume = 0; // tonas in igen av det befintliga intervallet
+  track.volume = 0; base = 0; // tonas in igen av det befintliga intervallet
   track.currentTime = 0;
   if (playing) void track.play().catch(() => { playing = false; });
   else startMusic();
