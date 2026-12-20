@@ -240,10 +240,9 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     leftPanel.append(frameSvg(false), r1, r2, r3); rightPanel.append(scoreEl); extras.append(cryoEl, weaponEl);
     document.body.append(alarm, topShade, leftPanel, rightPanel, extras, rouletteEl, rewardBig, perfectEl, bar, end);
   }
-  // banintrot: kristallmätaren är dold medan STAGE-texten visas och tonar in när den är borta (hjärtan och BOMB står kvar)
+  // banintrot (Game.introHold): hela gameplay-HUD:en är dold medan STAGE-texten visas och tonar in samtidigt (200 ms) när texten är borta, innan skeppets entré är slut och du får kontroll. Vanlig respawn rör inte introHold.
   const hideBar = game.introHold > 0 && !(game.boss.active && game.boss.enter > 0 && game.entranceOn); // bana 1:s boss-entré visar sin mätare även om banintrots text ligger kvar (testlänken ?boss)
-  set('introbar', hideBar ? 1 : 0, () => { bar.style.transition = hideBar ? 'none' : 'opacity 0.8s ease'; bar.style.opacity = hideBar ? '0' : '1'; });
-  set('introscore', hideBar ? 1 : 0, () => { scoreEl.style.opacity = hideBar ? '0' : '1'; });
+  set('introhud', hideBar ? 1 : 0, () => { for (const el of [leftPanel, rightPanel, extras, topShade, bar]) { el.style.transition = hideBar ? 'none' : 'opacity 0.2s ease'; el.style.opacity = hideBar ? '0' : '1'; } });
   set('score', game.score, () => { scoreText.textContent = game.score.toLocaleString('en-US'); });
   set('combo', game.combo, () => { // ju högre kombo, desto färgstarkare: från svagt blått (x1) via grönt och gult till orange och rosa (x8), med starkare sken
     const c = COMBO_COLORS[Math.min(COMBO_MAX, game.combo) - 1];
