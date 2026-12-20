@@ -145,6 +145,7 @@ function hunterFace(geo: THREE.BufferGeometry): void {
   geo.setAttribute('aFace', new THREE.BufferAttribute(f, 1));
 }
 const GEMINI_ROT: [number, number, number] = [Math.PI / 2, 0, 0]; // nosen (öppningen mellan armarna) redan mot +x i filen; ryggen (kupolen) mot kameran (+z)
+const SKY_DRIFT = 0.9; // &skylinerorlig: texturen vrids 90 % av kamerans bana tillbaka, så den rör sig bara ca 10 % av vad en oändligt avlägsen bakgrund skulle göra
 const DOME_RING = 0.2; // kupolens fotradie i modellens normaliserade mått (för glöden)
 /** Lägger ett hörnattribut aDomeD: avstånd i bildplanet från kupolens mitt (kupolen = hörnen närmast kameran, +z). Hörn på undersidan får stort värde (ingen glöd). Körs en gång per modell. */
 function domeDistance(geo: THREE.BufferGeometry): void {
@@ -1666,6 +1667,8 @@ export class Renderer {
   private stormClock = 0;
   // felsökning av svart flimrande streck: ?utanbloom, ?utanstreck, ?utanring, ?utancylinder stänger av en sak i taget, för test
   /** Dev-länk &barriargammal: den gamla energibarriären på bana 1 (före/efter). Finns bara i dev-bygget. */
+  /** Bana 1:s panoramiska stadssiluett (standard: diskret rörlig, 2). Dev-länkar för jämförelse (bara dev-bygget): &skylinestilla = fast i världen, &skylinegammal = den tidigare bakgrunden utan panorama. */
+  private skyMode = import.meta.env.DEV ? ((q) => q.has('skylinegammal') ? 0 : q.has('skylinestilla') ? 1 : 2)(new URLSearchParams(location.search)) : 2;
   private oldBarrier = import.meta.env.DEV && new URLSearchParams(location.search).has('barriargammal');
   private test = ((q) => ({ bloom: q.has('utanbloom'), lines: q.has('utanstreck'), ring: q.has('utanring'), cylinder: q.has('utancylinder') }))(new URLSearchParams(location.search));
   private forceStorm = new URLSearchParams(location.search).has('storm'); // ?storm: stormen ligger på hela tiden, för test
@@ -1960,7 +1963,7 @@ export class Renderer {
     this.game1Alert = game.cityAlert;
     if (game.level === 1) this.life.update(dt, { level: game.level, bossActive: game.boss.active, entranceOn: game.entranceOn, entrT: game.entr.t, bossDone: game.bossDone, bossTheta: game.boss.theta }, this.mood); // stadens stämning ur spelets befintliga tillstånd (läser bara)
     this.updateWindows();
-    if (game.level === 1) this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow);
+    if (game.level === 1) this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow, this.skyMode, this.skyMode === 2 ? SKY_DRIFT * this.camTheta : 0); this.ground.material.uniforms.uSky.value = this.skyMode > 0 ? 1 : 0;
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till
