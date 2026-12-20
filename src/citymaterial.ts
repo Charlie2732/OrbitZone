@@ -115,9 +115,9 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
  */
 export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uSky: { value: 0 }, uRadius: { value: radius }, uRoads: { value: (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q && q.has('vagar') ? Number(q.get('vagar')) : 1; })() }, uDetail: { value: 1 }, uRoadMap: { value: makeRoadMask() } }, // uRoads: ?vagar= styrka (0 = av), uDetail: 0 låg, 1 medel, 2 hög
+    uniforms: { uSky: { value: 0 }, uRadius: { value: radius }, uRoads: { value: (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q && q.has('vagar') ? Number(q.get('vagar')) : 1; })() }, uDetail: { value: 1 }, uInfra: { value: import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('infra') === '0' ? 0 : 1 }, uRoadMap: { value: makeRoadMask() } }, // uRoads: ?vagar= styrka (0 = av), uDetail: 0 låg, 1 medel, 2 hög
     vertexShader: 'varying vec3 vWorld; void main() { vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
-    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky; uniform sampler2D uRoadMap;
+    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra; uniform sampler2D uRoadMap;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
         vec2 p = vWorld.xz;
@@ -129,6 +129,24 @@ export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, 
         float vis = 1.0 - 0.5 * smoothstep(70.0, 140.0, dCam);
         col = mix(col, vec3(0.034, 0.025, 0.07), rm.r * 0.95 * min(uRoads, 1.0)); // mörk vägbana (ytan, kantstenen och slitaget ligger i masken)
         col += ((vec3(0.10, 0.75, 1.0) * rm.g + vec3(1.0, 0.18, 0.75) * rm.b) * 0.62 * vis + vec3(0.9, 0.85, 0.7) * rm.a * 0.1 * step(0.5, uDetail)) * uRoads;
+        // Urban Infrastructure: trottoar under husraderna (r 42,4-49,3), yttre ringväg utanför husen (r 49,8-51,6) och korta anslutningsvägar mellan innerringen och trottoaren; allt analytiskt, ingen ny textur
+        float infraDark = 0.0;
+        if (uInfra > 0.5) {
+          float aa = 0.03 + dCam * 0.0016; // kantmjukhet växer med avståndet (ingen derivata)
+          float tau = 6.2831853, ang = atan(p.y, p.x) / tau + 0.5;
+          float walk = smoothstep(42.4 - aa, 42.4 + aa, r) * (1.0 - smoothstep(49.3 - aa, 49.3 + aa, r));
+          float kerb = exp(-pow((r - 49.3) / 0.07, 2.0)) + exp(-pow((r - 42.4) / 0.07, 2.0));
+          float orr = smoothstep(49.8 - aa, 49.8 + aa, r) * (1.0 - smoothstep(51.6 - aa, 51.6 + aa, r));
+          float eIn = exp(-pow((r - 49.8) / 0.06, 2.0)), eOut = exp(-pow((r - 51.6) / 0.06, 2.0));
+          float dash = exp(-pow((r - 50.7) / 0.05, 2.0)) * step(0.5, fract(ang * 180.0));
+          float k = 24.0, ca = (fract(ang * k) - 0.5) * tau * r / k; // anslutningsväg: 24 korta länkar i rutnätet av vinklar
+          float conn = (1.0 - smoothstep(0.34 - aa, 0.34 + aa, abs(ca))) * smoothstep(42.4, 42.9, r) * (1.0 - smoothstep(43.7, 44.2, r));
+          col = mix(col, vec3(0.05, 0.038, 0.09), walk * 0.92);
+          col *= 1.0 - 0.4 * exp(-pow((r - 48.7) / 0.55, 2.0)); // kontaktskugga där husens fot möter trottoaren
+          col = mix(col, vec3(0.008, 0.006, 0.02), conn);
+          col = mix(col, vec3(0.004, 0.003, 0.011), orr); infraDark = orr;
+          col += (vec3(0.1, 0.75, 1.0) * eOut + vec3(1.0, 0.18, 0.75) * eIn + vec3(0.1, 0.75, 1.0) * dash * 0.9 + vec3(0.55, 0.5, 0.85) * kerb * 0.6) * 0.3 * vis * (walk + orr + step(0.5, kerb)) ;
+        }
         // gatljus: en ljuspunkt i ungefär var fjärde ruta (9 enheter), varmvit, cyan eller rosa
         vec2 cell = floor(p / 9.0), f = fract(p / 9.0);
         float rnd = h21(cell);
@@ -138,7 +156,7 @@ export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, 
         vec3 lc = rnd > 0.94 ? vec3(1.3, 0.25, 0.9) : rnd > 0.86 ? vec3(0.2, 0.9, 1.3) : vec3(1.3, 0.8, 0.4);
         col += lc * dotL * 0.9 * exp(-dCam * 0.007);
         // lila dimma närmast husen
-        col += vec3(0.1, 0.035, 0.22) * exp(-abs(r - uRadius) * 0.07) * (r > uRadius ? 0.4 : 0.2);
+        col += vec3(0.1, 0.035, 0.22) * exp(-abs(r - uRadius) * 0.07) * (r > uRadius ? 0.4 : 0.2) * (1.0 - 0.8 * infraDark);
         col = mix(col, mix(vec3(0.004, 0.004, 0.012), vec3(0.085, 0.036, 0.13), uSky), smoothstep(mix(250.0, 80.0, uSky), 480.0, dCam)); // ut mot horisonten: mörkt (med panoramabakgrunden: samma violetta ton som texturens nedre del, ingen svart linje)
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
