@@ -2658,6 +2658,9 @@ export class Renderer {
     return n;
   }
 
+  /** Respawn: kameran klipper direkt till återkomstplatsen i sidled (annars svepte den upp till ett halvt varv över banan med ca 12 rad/s när du dött långt bort). Höjd, följsamhet och skakning är oförändrade. */
+  snapCamera(theta: number): void { this.camTheta = wrapAngle(theta); this.camVelTheta = 0; }
+
   private updateCamera(dt: number, shipTheta: number, shipVel: number, shipY: number): void {
     // Kameran släpar efter skeppet och tittar lite framåt, vilket ger känsla av fart.
     const target = shipTheta + shipVel * TUNING.camLead; // lite före skeppet i flygriktningen

@@ -236,6 +236,7 @@ const hooks: Hooks = {
     }
   },
   respawn(s) { // Phantom: kort turkos energipuls (gravitationssystemet återaktiveras): befintlig ljuskälla som avtar på ca 0,3 s och några turkosa gnistor
+    renderer.snapCamera(s.theta); // kameran följer med till återkomstplatsen i stället för att svepa över banan
     if (!game.burst) return;
     renderer.addExplosionLight(s.theta, s.y, 10, 0x2fe8ff);
     particles.emitHitSparks(s.theta, s.y, quality.level, 2, 0);
