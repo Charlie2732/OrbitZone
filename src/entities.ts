@@ -1371,7 +1371,12 @@ export class Game {
       ship.gfd = this.gravityFlight && TUNING.gfdProfile >= 1; ship.gfdAlien = this.gravityFlight && TUNING.gfdProfile >= 2;
       ship.cloak = this.burst; // Phantom
       this.cryoTick(dt / this.timeScale, hooks); // verklig tid: slow motion förlänger inte effekten
+      const cloakWas = ship.dodgeLeft;
       stepShip(ship, input, dt);
+      if (ship.cloak && cloakWas <= 0 && ship.dodgeLeft > 0 && !(ship.shield > 0 || ship.grace > 0 || ship.arrive > 0 || this.boss.enter > 0)) { // Perfect Cloak (D3.5): bedöms bara i ögonblicket du aktiverar Cloak, aldrig senare under osynligheten
+        ship.judged = true;
+        if (this.alwaysSlow || (ship.slowRest <= 0 && this.lastMoment())) { ship.saves++; ship.slowRest = TUNING.slowEvery; this.perfectPower(hooks); }
+      }
       this.tractorPull(dt);
       this.repulsorPush(dt);
       if (this.level === 4) { input.moveX = keepX; input.fireDir = keepDir; ship.facing = 1; }
@@ -2652,9 +2657,8 @@ export class Game {
     if (!ship.alive || ship.shield > 0 || ship.grace > 0) return; // under skyddet kan varken fiender eller skott skada skeppet
     if (ship.arrive > 0) return; // inte heller under entrén
     if (this.boss.enter > 0) return; // under entrén skadar ingenting
-    if (ship.dodgeLeft > 0 && ship.cloak) { // Phantom: osynlig, allt går förbi. Bedöms hela tiden: passerar ett skott nära ger det slow motion (en gång per vilotid)
+    if (ship.dodgeLeft > 0 && ship.cloak) { // Phantom: osynlig, allt går förbi. Perfect Cloak bedöms inte här utan bara vid aktiveringen (se update, D3.5)
       ship.dodgeFrom = ship.y;
-      if (this.alwaysSlow ? !ship.judged : ship.slowRest <= 0 && this.lastMoment()) { ship.judged = true; ship.saves++; ship.slowRest = TUNING.slowEvery; this.perfectPower(hooks); }
       return;
     }
     if (ship.dodgeLeft > 0) { // väjningen: allt går förbi
