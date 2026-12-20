@@ -1669,8 +1669,8 @@ export class Renderer {
   /** Dev-länk &barriargammal: den gamla energibarriären på bana 1 (före/efter). Finns bara i dev-bygget. */
   /** Bana 1:s panoramiska stadssiluett (standard: diskret rörlig, 2). Dev-länkar för jämförelse (bara dev-bygget): &skylinestilla = fast i världen, &skylinegammal = den tidigare bakgrunden utan panorama. */
   private skyMode = import.meta.env.DEV ? ((q) => q.has('skylinegammal') ? 0 : q.has('skylinestilla') ? 1 : 2)(new URLSearchParams(location.search)) : 2;
-  /** Cylinderjämförelse på bana 1 (dev-länk &cyl=a|b|c): A = öppen arena (standard), B = den ursprungliga cylindern, C = mycket diskret transparent energivägg med tunn kontur, D = tunn kontur + B:s lodräta linjer svagt, starkast vid sidorna, E = Energy Containment Field: kontur med kärna och turkosa segment + 16 lodräta linjer, starkast nära kameran. */
-  private cylMode = import.meta.env.DEV ? ((q) => { const v = q.get('cyl'); return v === 'b' || q.has('barriargammal') ? 'b' : v === 'c' ? 'c' : v === 'd' ? 'd' : v === 'e' ? 'e' : 'a'; })(new URLSearchParams(location.search)) : 'a';
+  /** Cylinderjämförelse på bana 1 (dev-länk &cyl=a|b|c): E = standard (Energy Containment Field). Jämförelselägen (bara dev): A = öppen arena, B = den ursprungliga cylindern, C = mycket diskret transparent energivägg med tunn kontur, D = tunn kontur + B:s lodräta linjer svagt, starkast vid sidorna, E = Energy Containment Field: kontur med kärna och turkosa segment + 16 lodräta linjer, starkast nära kameran. */
+  private cylMode = import.meta.env.DEV ? ((q) => { const v = q.get('cyl'); return v === 'a' ? 'a' : v === 'b' || q.has('barriargammal') ? 'b' : v === 'c' ? 'c' : v === 'd' ? 'd' : 'e'; })(new URLSearchParams(location.search)) : 'e';
   private oldBarrier = this.cylMode === 'b';
   private test = ((q) => ({ bloom: q.has('utanbloom'), lines: q.has('utanstreck'), ring: q.has('utanring'), cylinder: q.has('utancylinder') }))(new URLSearchParams(location.search));
   private forceStorm = new URLSearchParams(location.search).has('storm'); // ?storm: stormen ligger på hela tiden, för test
