@@ -859,7 +859,7 @@ export class Renderer {
     return p; // Gravity Pivot: fjädern ger redan mjuk start och slut
   }
   private mkTiltNow = 15; // Mark II: jämnad visuell lutning i grader (före spegling åt höger/vänster)
-  private coreG = { value: 0 }; private noseG = { value: 1 }; private noseU = { value: 0 }; private chanU = { value: 1 }; private coreU = { value: 0 }; // Mark II: emissive-multiplikator för alla energikanaler (1 = oförändrat) och extra för kärnorna (maskerat)
+  private zapU = { value: 0 }; private zapTU = { value: 0 }; private zapT = 0; private burstPrev = false; private coreG = { value: 0 }; private noseG = { value: 1 }; private noseU = { value: 0 }; private chanU = { value: 1 }; private coreU = { value: 0 }; // Mark II: emissive-multiplikator för alla energikanaler (1 = oförändrat) och extra för kärnorna (maskerat)
   private markii = false; // Phantom = Mark II (standard)
   private wraithOn = false; // dev: Phantom Wraith visas (?wraith); lutningen följer reglaget varje bildruta
   private loadShip(): void {
@@ -874,7 +874,7 @@ export class Renderer {
     loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length, THREE.MathUtils.degToRad(def.tilt ?? 0), def.rot).then((g) => {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
-      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.chanU, this.coreU, this.noseU, this.coreG, this.noseG); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
+      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.chanU, this.coreU, this.noseU, this.coreG, this.noseG, this.zapU, this.zapTU); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
       else if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
       else if (def.light) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowLight(m); });
       hideLines(g); // före motorlågorna, som är genomskinliga
@@ -1902,8 +1902,9 @@ export class Renderer {
           const k0 = ship.arrive > 0 && game.introHold <= 0 ? Math.min(1, ship.arrive / ARRIVE_TIME) : 0; // entrén: kraftig turkos energi som tonas ned till normalnivån medan skeppet bromsar (samma kurvor och masker, bara en högre energinivå; aldrig över Overdrive)
           const e = Math.max(this.jets!.energy, Math.min(1.4, this.jets!.energy + 0.55 * k0)), ch = lut(e, CH_LUT); // vertikal manöver höjer kärnorna något
           this.chanU.value = ch; this.coreG.value = lut(e, CORE_GLOW); this.coreU.value = lut(e, CORE_TOT) + 0.5 * Math.min(1, Math.abs(ship.velY) / 11.5) - ch; // C7.3: kärnornas totala multiplikator direkt (stilla 0,7, flygning 2,4, acceleration 3,2, Overdrive 4,2): tydlig skillnad mellan stilla och flygning
-          this.noseU.value = lut(e, NOSE_TOT) - ch; this.noseG.value = this.coreG.value; /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
+          this.noseU.value = lut(e, NOSE_TOT) - ch; this.noseG.value = this.coreG.value; { const pk = this.zapT > 0 ? Math.max(0, 1 - (1.2 - this.zapT) / 0.35) : 0; this.coreG.value += 1.6 * pk; this.coreU.value += 2.0 * pk; } // aktiveringspuls vid gravitationskärnorna (första ca 0,35 s) /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
         }
+        { const od = game.burstT > 0; if (od && !this.burstPrev) this.zapT = 1.2; this.burstPrev = od; this.zapT = Math.max(0, this.zapT - dt); const el = 1.2 - this.zapT, fk = Math.min(1, Math.max(0, (1.2 - el) / 0.6)); this.zapU.value = this.zapT > 0 ? fk * fk * (3 - 2 * fk) : 0; this.zapTU.value = Math.min(1.25, el / 0.95 * 1.25) - 0.15; } // Overdrive aktiveras: en kort elektrisk urladdning över skrovet som tonas bort på ca 1,2 s (bara utseende)
         this.jets!.update(this.time, dt, game.burstT > 0 || holly ? 1 : shipThrust(ship), game.burstT > 0, (this.pivOn() ? Math.sin(Math.PI * this.shipTurn) * TUNING.alrEnergy : 0), this.pivOn()); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);
     }

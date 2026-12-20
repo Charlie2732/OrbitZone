@@ -160,10 +160,9 @@ const hooks: Hooks = {
   hunterCharge() { playHunterCharge(); },
   cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind, mode) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1, mode); },
-  burst(s) {
+  burst() {
     rumble(0.4, 0.8, 300, TUNING.rumble);
-    renderer.addTrauma(0.12);
-    renderer.addExplosionLight(s.theta, s.y, 8);
+    renderer.addTrauma(0.12); // (den gamla orange aktiveringsblixten är borttagen: Overdrive har nu bara Energy Sweep)
   },
   bomb(s) {
     rumble(0.9, 0.6, 350, TUNING.rumble);
