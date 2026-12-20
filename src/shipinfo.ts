@@ -41,18 +41,18 @@ export function shipFacts(): { klinga: ShipFacts; jakt: ShipFacts } {
       rows: [
         ['SPECIAL [V]', 'OVERDRIVE', `fire rate x${num(od)} for ${num(TUNING.burstTime)} s, recharge ${num(TUNING.burstCooldown, 0)} s`],
         ['BOMB [B]', 'SHOCK WAVE', `reaches ${num(TUNING.bombRange, 0)} units around you, destroys enemies and enemy shots inside it, takes ${num(BOMB_BOSS * 100, 0)}% of a boss's health`],
-        ['DODGE [SHIFT]', 'CLOAK', `invisible for ${num(CLOAK_TIME, 0)} s like moving glass: enemy fire passes straight through, and you keep flying and shooting. Ready again ${num(SWERVE_REST)} s after you reappear.\nPERFECT CLOAK: a shot that passes close while you are invisible gives slow motion and a close-up of the ship, at most once every ${num(TUNING.slowEvery, 0)} s.`],
+        ['DODGE [SHIFT]', 'STEALTH MODE', `invisible for ${num(CLOAK_TIME, 0)} s like moving glass: enemy fire passes straight through, and you keep flying and shooting. Ready again ${num(SWERVE_REST)} s after you reappear.\nPERFECT STEALTH: activating Stealth Mode at the last possible moment temporarily slows the surrounding battlefield and lets you react to imminent threats, at most once every ${num(TUNING.slowEvery, 0)} s.`],
       ],
       strengths: [
         `Highest fire rate: ${num(rate * od)} shots/s in overdrive, against ${num(rate)} normally.`,
         'The shock wave also wipes enemy shots, so it works as an emergency button.',
-        `The cloak makes you untouchable for ${num(CLOAK_TIME, 0)} s, and you can still steer and shoot.`,
+        `Stealth Mode makes you untouchable for ${num(CLOAK_TIME, 0)} s, and you can still steer and shoot.`,
         `Gravity drive: quick to accelerate and to reverse (95% of top speed in ${num(Math.log(20) / TUNING.alnAccX, 2)} s).`,
       ],
       limits: [
         `The shock wave only reaches ${num(TUNING.bombRange, 0)} units around you.`,
         `Overdrive lasts ${num(TUNING.burstTime)} s and then needs ${num(TUNING.burstCooldown, 0)} s to recharge.`,
-        `Slow motion from a perfect cloak comes at most once every ${num(TUNING.slowEvery, 0)} s.`,
+        `Slow motion from Perfect Stealth comes at most once every ${num(TUNING.slowEvery, 0)} s.`,
         `The gravity drive glides: ${num(TUNING.shipSpeedAngular / TUNING.alnBrakeX)} units to a stop at full speed, so stopping precisely takes practice.`,
       ],
     },
@@ -173,7 +173,7 @@ export function shipSummary(id: 'klinga' | 'jakt'): ShipSummary {
       items: [
         { key: 'V', title: 'OVERDRIVE', text: `${num(TUNING.burstMul)}× fire rate · ${num(TUNING.burstTime)} s · ${num(TUNING.burstCooldown, 0)} s recharge` },
         { key: 'B', title: 'SHOCK WAVE', text: `${num(TUNING.bombRange, 0)}-unit radius · destroys enemies and shots` },
-        { key: 'SHIFT', title: 'CLOAK', text: `${num(CLOAK_TIME, 0)} s untouchable · keep flying and shooting` },
+        { key: 'SHIFT', title: 'STEALTH MODE', text: `${num(CLOAK_TIME, 0)} s untouchable · keep flying and shooting` },
       ],
     };
   }

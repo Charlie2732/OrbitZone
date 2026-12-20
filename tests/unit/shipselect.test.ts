@@ -11,7 +11,7 @@ const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 describe('Ship Select fas A: hangar', () => {
   it('sammanfattningen läser samma värden som SHIP DETAILS (tre förmågor per skepp, rätt namn)', () => {
     const p = shipSummary('klinga'), r = shipSummary('jakt');
-    expect(p.items.map((i) => i.title)).toEqual(['OVERDRIVE', 'SHOCK WAVE', 'CLOAK']);
+    expect(p.items.map((i) => i.title)).toEqual(['OVERDRIVE', 'SHOCK WAVE', 'STEALTH MODE']);
     expect(r.items.map((i) => i.title)).toEqual(['PIERCE', 'HOMING MISSILES', 'BREAK TURN']);
     expect(p.sub).toBe(''); expect(r.sub).toBe('STEALTH FIGHTER');
     expect(p.items[0].text).toContain(`${Number(TUNING.burstTime.toFixed(1))} s`);
@@ -21,7 +21,7 @@ describe('Ship Select fas A: hangar', () => {
   });
   it('SHIP DETAILS återanvänder de fullständiga korten (berättelse, Perfect Cloak/Break Turn, styrkor, begränsningar, vapen)', () => {
     expect(code).toMatch(/buildShipCards\(id\)/);
-    expect(shipFacts().klinga.rows[2][2]).toMatch(/PERFECT CLOAK/); expect(shipFacts().jakt.rows[2][2]).toMatch(/PERFECT BREAK TURN/);
+    expect(shipFacts().klinga.rows[2][2]).toMatch(/PERFECT STEALTH/); expect(shipFacts().jakt.rows[2][2]).toMatch(/PERFECT BREAK TURN/);
   });
   it('statisk WebP-hangar, ingen WebGL/three/shader, inga rAF-loopar, intervall eller fönsterlyssnare', () => {
     expect(code).toMatch(/phantom-ship-select[.]png/); expect(code).not.toMatch(/plan-start-p4/); expect(code).toMatch(/raptor-hangar\.webp/);
