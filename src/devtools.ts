@@ -4,7 +4,7 @@
  * Inget här har några top-level-effekter; allt sker först när installDevTools anropas.
  */
 import { TUNING } from './tuning';
-import { HIT_FLASH, HIT_FLASH_GAP } from './entities';
+import { HIT_FLASH, HIT_FLASH_GAP, ARRIVE_TIME } from './entities';
 import { RADIUS } from './world';
 import type { Game } from './entities';
 import type { EnemyKind } from './enemies';
@@ -68,6 +68,15 @@ export function installDevTools(game: Game, level: number, search: string, proje
       last = now;
       const c = g.crystals.find((x) => !x.alive);
       if (c) { c.alive = true; c.theta = g.ship.theta; c.y = g.ship.y; c.life = TUNING.crystalLife; c.velTheta = 0; c.velY = 0; c.value = 0; }
+    };
+  }
+  if (q.has('entrelopp')) { // ?entrelopp: skeppets entré spelas om var 5:e sekund, så du slipper starta om spelet (bara dev)
+    let t = 0, last = performance.now();
+    return (g: Game) => {
+      dbg?.(g);
+      const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+      if (g.state !== 'play' || g.introHold > 0 || g.ship.arrive > 0 || !g.ship.alive) { t = 0; return; }
+      if ((t += dt) >= 5) { t = 0; g.ship.arrive = ARRIVE_TIME; }
     };
   }
   return dbg;

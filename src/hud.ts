@@ -230,6 +230,8 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
   endShownAt = performance.now();
 }
 
+const HUD_FADE_LEAD = 0.22; // HUD:en tonar in (200 ms) under de sista ca 0,2 s av skeppets entré och är fullt synlig när du får kontroll
+
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
 export function updateHud(game: Game, nextLevel: () => void): void {
   if (!bar.isConnected) {
@@ -241,7 +243,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     document.body.append(alarm, topShade, leftPanel, rightPanel, extras, rouletteEl, rewardBig, perfectEl, bar, end);
   }
   // banintrot (Game.introHold): hela gameplay-HUD:en är dold medan STAGE-texten visas och tonar in samtidigt (200 ms) när texten är borta, innan skeppets entré är slut och du får kontroll. Vanlig respawn rör inte introHold.
-  const hideBar = game.introHold > 0 && !(game.boss.active && game.boss.enter > 0 && game.entranceOn); // bana 1:s boss-entré visar sin mätare även om banintrots text ligger kvar (testlänken ?boss)
+  const hideBar = (game.introHold > 0 || game.ship.arrive > HUD_FADE_LEAD) && !(game.boss.active && game.boss.enter > 0 && game.entranceOn); // bana 1:s boss-entré visar sin mätare även om banintrots text ligger kvar (testlänken ?boss)
   set('introhud', hideBar ? 1 : 0, () => { for (const el of [leftPanel, rightPanel, extras, topShade, bar]) { el.style.transition = hideBar ? 'none' : 'opacity 0.2s ease'; el.style.opacity = hideBar ? '0' : '1'; } });
   set('score', game.score, () => { scoreText.textContent = game.score.toLocaleString('en-US'); });
   set('combo', game.combo, () => { // ju högre kombo, desto färgstarkare: från svagt blått (x1) via grönt och gult till orange och rosa (x8), med starkare sken
