@@ -317,7 +317,13 @@ export interface Hooks {
   /** Phantoms överdrift startade. */
   burst?(s: Ship): void;
   /** Phantoms Cloak aktiverades (lyckad aktivering). */
-  cloakOn?(): void;
+  cloakOn?(perfect?: boolean): void;
+  /** Phantoms Cloak tog slut av sig själv. */
+  cloakOff?(): void;
+  /** Phantoms Cloak är laddad igen (bara efter en använd Cloak). */
+  cloakReady?(): void;
+  /** Phantoms Overdrive är laddad igen (nedkylningen tog slut). */
+  burstReady?(): void;
   /** Skeppet blir synligt under entrén efter banintrot (röstmeddelandet). Inte vid vanlig respawn. */
   entrance?(): void;
   /** Ett skott träffade något (en fiende eller bossens kropp): här kommer gnistorna. */
@@ -475,6 +481,7 @@ export class Game {
   pierce = false;
   burstT = 0; // kvarvarande tid av överdriften
   burstCool = 0; // kvarvarande laddtid
+  cloakPending = false; // en använd Cloak väntar på att laddas (för röstmeddelandet)
   missiles: Missile[] = Array.from({ length: 24 }, () => new Missile());
   /** Railgun: laddning (s), om knappen hålls in, och strålen som syns (fireT = sekunder sedan skottet, -1 = ingen). */
   rail = { charge: 0, charging: false, fireT: -1, theta: 0, y: 0, dir: 1 as 1 | -1, power: 1, left: 0 };
@@ -539,7 +546,7 @@ export class Game {
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
     for (const mi of this.missiles) mi.alive = false;
-    this.burstT = 0; this.burstCool = 0;
+    this.burstT = 0; this.burstCool = 0; this.cloakPending = false;
     this.rail.charging = false; this.rail.charge = 0; this.rail.fireT = -1; this.pulse.active = false; this.pulse.rest = 0;
     this.hunterPause = 2;
     this.fleetPause = 8;
@@ -1135,8 +1142,10 @@ export class Game {
   private updateBurst(dt: number, input: Input, hooks: Hooks): void {
     const press = !!input.power;
     input.power = false;
+    const coolWas = this.burstCool;
     this.burstT = Math.max(0, this.burstT - dt / this.timeScale);
     this.burstCool = Math.max(0, this.burstCool - dt / this.timeScale);
+    if (coolWas > 0 && this.burstCool <= 0 && this.burst && this.ship.alive && this.state === 'play') hooks.burstReady?.(); // färdigladdad på riktigt (inte vid återställning)
     if (!press || !(this.burst || this.pierce) || !this.ship.alive || this.state !== 'play' || this.burstCool > 0) return;
     this.burstT = this.powerTime;
     this.burstCool = this.powerCooldown + this.powerTime;
@@ -1381,13 +1390,16 @@ export class Game {
       ship.gfd = this.gravityFlight && TUNING.gfdProfile >= 1; ship.gfdAlien = this.gravityFlight && TUNING.gfdProfile >= 2;
       ship.cloak = this.burst; // Phantom
       this.cryoTick(dt / this.timeScale, hooks); // verklig tid: slow motion förlänger inte effekten
-      const cloakWas = ship.dodgeLeft;
+      const cloakWas = ship.dodgeLeft, restWas = ship.dodgeRest;
       stepShip(ship, input, dt);
-      if (ship.cloak && cloakWas <= 0 && ship.dodgeLeft > 0) hooks.cloakOn?.();
+      let perfectCloak = false;
+      if (ship.cloak && cloakWas > 0 && ship.dodgeLeft <= 0) hooks.cloakOff?.(); // Cloak tog slut av sig själv
+      if (ship.cloak && this.cloakPending && restWas > 0 && ship.dodgeRest <= 0) { this.cloakPending = false; hooks.cloakReady?.(); } // laddad igen efter en använd Cloak
       if (ship.cloak && cloakWas <= 0 && ship.dodgeLeft > 0 && !(ship.shield > 0 || ship.grace > 0 || ship.arrive > 0 || this.boss.enter > 0)) { // Perfect Cloak (D3.5): bedöms bara i ögonblicket du aktiverar Cloak, aldrig senare under osynligheten
         ship.judged = true;
-        if (this.alwaysSlow || (ship.slowRest <= 0 && this.lastMoment())) { ship.saves++; ship.slowRest = TUNING.slowEvery; this.perfectPower(hooks); }
+        if (this.alwaysSlow || (ship.slowRest <= 0 && this.lastMoment())) { ship.saves++; ship.slowRest = TUNING.slowEvery; this.perfectPower(hooks); perfectCloak = true; }
       }
+      if (ship.cloak && cloakWas <= 0 && ship.dodgeLeft > 0) { this.cloakPending = true; hooks.cloakOn?.(perfectCloak); }
       this.tractorPull(dt);
       this.repulsorPush(dt);
       if (this.level === 4) { input.moveX = keepX; input.fireDir = keepDir; ship.facing = 1; }

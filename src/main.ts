@@ -163,7 +163,10 @@ const hooks: Hooks = {
   hunterCharge() { playHunterCharge(); },
   cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind, mode) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1, mode); },
-  cloakOn() { playVoice('stealth'); }, // Phantom: lyckad Cloak (Raptor har ingen Cloak)
+  cloakOn(perfect) { playVoice(perfect ? 'perfect' : 'stealth'); }, // Phantom: lyckad Cloak; Perfect Cloak ersätter Stealth engaged (Raptor har ingen Cloak)
+  cloakOff() { playVoice('stealthOff'); },
+  cloakReady() { playVoice('stealthReady'); },
+  burstReady() { playVoice('overdriveReady'); },
   entrance() { playVoice('online'); }, // skeppet blir synligt i entrén efter banintrot (inte vid respawn)
   burst() {
     if (game.burst) playVoice('overdrive'); // bara Phantom (Raptors Pierce använder samma hook)
@@ -171,6 +174,7 @@ const hooks: Hooks = {
     renderer.addTrauma(0.12); // (den gamla orange aktiveringsblixten är borttagen: Overdrive har nu bara Energy Sweep)
   },
   bomb(s) {
+    if (game.burst) playVoice('shockwave'); // Shock Wave (Phantom)
     rumble(0.9, 0.6, 350, TUNING.rumble);
     renderer.addTrauma(0.3);
     if (game.burst) renderer.addExplosionLight(s.theta, s.y, 12, 0x2fe8ff); // Phantom: svagare, turkos blixt (ingen stor vit/orange blixt)
@@ -198,19 +202,21 @@ const hooks: Hooks = {
     announce('EXTRA BOMB'); // bana 1: bossen kommer när manuset är slut, inte när mätaren är full
     playPickup();
   },
-  roulette(r) { playRewardSfx(game.roulette.bonus > 0 ? 'overflow' : r); }, // rouletten har stannat (texten visas av hud.ts)
+  roulette(r) { playRewardSfx(game.roulette.bonus > 0 ? 'overflow' : r); if (game.burst && game.roulette.bonus <= 0) { if (r === 'weapon') playVoice('firepower'); else if (r === 'shield') playVoice('shieldOn'); } }, // rouletten har stannat (texten visas av hud.ts)
   shieldBroke(s) { // den burna skölden tog en träff: inget liv förloras
+    if (game.burst) playVoice('shieldDown');
     rumble(0.7, 0.5, 250, TUNING.rumble);
     renderer.addTrauma(0.2);
     renderer.addExplosionLight(s.theta, s.y, 14, 0xb6ff5a);
     playExplosion(true);
   },
   l1Event(name) { // bana 1:s manus: varje stor våg varnas i förväg
+    if (game.burst) { if (name === 'alert') playVoice('hostiles'); else if (name === 'heavy') playVoice('heavy'); } // bana 1:s befintliga varningar
     announce(name === 'alert' ? 'SWARM INCOMING' : name === 'heavy' ? 'HEAVY WAVE INCOMING' : name === 'warning' ? 'WARNING' : '');
   },
   enemyCharge() { playBossBeam(false); },
   bossBeam(phase) { playBossBeam(phase === 'fire'); },
-  bossSpawned() { playRift(); },
+  bossSpawned() { playRift(); if (game.burst) playVoice('threat'); },
   bossArrived(b) {
     rumble(0.6, 0.4, 400, TUNING.rumble);
     renderer.addTrauma(0.25);
@@ -225,6 +231,7 @@ const hooks: Hooks = {
     }
   },
   bossDied(b) {
+    if (game.burst) { playVoice('neutralized'); playVoice('complete'); } // bara bossar (hooken anropas bara från damageBoss); complete väntar på neutralized
     bossSlowLeft = BOSS_SLOW_TIME; // slow motion medan bossen sprängs
     rumble(1, 0.8, 1500, TUNING.rumble);
     const sh = bossShape();
@@ -250,8 +257,10 @@ const hooks: Hooks = {
       blasts.push({ at: performance.now() / 1000 + 0.1 + i * 0.11 + Math.random() * 0.05, theta: s.theta + (Math.random() - 0.5) * 0.05, y: s.y + (Math.random() - 0.5) * 2.5, fx: game.burst ? SHIP_DEATH_FX : undefined, color: game.burst ? 0x2fe8ff : undefined });
     }
   },
+  gameOver() { if (game.burst) playVoice('failed'); },
   respawn(s) { // Phantom: kort turkos energipuls (gravitationssystemet återaktiveras): befintlig ljuskälla som avtar på ca 0,3 s och några turkosa gnistor
     renderer.snapCamera(s.theta); // kameran följer med till återkomstplatsen i stället för att svepa över banan
+    if (game.burst && game.lives === 1) playVoice('lastLife');
     if (!game.burst) return;
     renderer.addExplosionLight(s.theta, s.y, 10, 0x2fe8ff);
     particles.emitHitSparks(s.theta, s.y, quality.level, 2, 0);

@@ -1,6 +1,7 @@
 // Ljud, helt egna: syntetiseras med WebAudio, inga ljudfiler.
 let ctx: AudioContext | null = null;
 let master: GainNode;
+let voiceBus: GainNode | undefined; // rösterna går förbi dovningen (muffler) men har samma huvudnivå som övriga ljud
 let muffler: BiquadFilterNode | undefined;
 const OPEN = 20000;
 
@@ -12,7 +13,7 @@ let noise: AudioBuffer;
 let lastExplosion = 0;
 
 /** Spelets AudioContext och huvudvolym (för röstmeddelanden i voice.ts); null innan ljudet låsts upp. */
-export function audioOut(): { ctx: AudioContext; out: GainNode } | null { return ctx ? { ctx, out: master } : null; }
+export function audioOut(): { ctx: AudioContext; out: GainNode } | null { if (!ctx || !voiceBus) return null; voiceBus.gain.value = master.gain.value; return { ctx, out: voiceBus }; }
 
 /** Måste anropas efter en användarhandling (tangent/tryck) enligt webbläsarens regler. */
 export function initAudio(): void {
@@ -26,6 +27,7 @@ export function initAudio(): void {
   muffler.type = 'lowpass';
   muffler.frequency.value = OPEN;
   master.connect(muffler).connect(ctx.destination);
+  voiceBus = ctx.createGain(); voiceBus.gain.value = master.gain.value; voiceBus.connect(ctx.destination);
   noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
