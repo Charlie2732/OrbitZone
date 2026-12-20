@@ -188,19 +188,21 @@ export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.C
     vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main() { vUv = uv; vN = normalMatrix * normal; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }',
     fragmentShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; uniform float uLines; uniform float uMajor; uniform float uFade; uniform float uHex; uniform vec3 uColor;
       void main() {
-        if (uHex > 0.5) { // bana 1: energifält med subtilt hexagonmönster, tydligare mot överkanten och sidorna (centrum mörkt)
-          vec2 p = vec2(vUv.x * 380.0, vUv.y * ${((380 * height) / (2 * Math.PI * (radius - 0.4))).toFixed(4)});
-          vec2 r = vec2(1.0, 1.7320508), h = r * 0.5;
-          vec2 a = mod(p, r) - h, b = mod(p - h, r) - h;
-          vec2 g = abs(dot(a, a) < dot(b, b) ? a : b);
-          float c = max(dot(g, vec2(0.5, 0.8660254)), g.x);
-          float e = 0.5 - c;
-          float line = 1.0 - smoothstep(0.018, 0.018 + fwidth(c) * 1.3, e);
-          float top = smoothstep(0.5, 1.0, vUv.y);
+        if (uHex > 0.5 && uHex < 1.5) { // variant C (test): mycket diskret, transparent energivägg, mjuk violett toning mot överkanten och sidorna; inga mönster eller linjer
+          float top = smoothstep(0.45, 1.0, vUv.y);
           float fres = pow(1.0 - abs(dot(normalize(vN), normalize(-vV))), 2.0);
           float low = mix(1.0, smoothstep(0.3, 0.75, vUv.y), uFade);
-          float k = (0.012 + 0.16 * top * top + 0.34 * fres) * low;
-          gl_FragColor = vec4(uColor * (line * k * uLines * 2.2 + (0.004 + 0.035 * top * top + 0.05 * fres) * low), 1.0);
+          gl_FragColor = vec4(uColor * (0.003 + 0.028 * top * top + 0.05 * fres) * low * uLines * 2.0, 1.0);
+          return;
+        }
+        if (uHex > 2.5) { // variant E (test): 16 lodräta energilinjer runt hela cylindern (ca 12-16 syns), tydligast nära kameran, helt transparent yta emellan
+          float x9 = vUv.x * 16.0;
+          float d9 = abs(fract(x9 - 0.5) - 0.5);
+          float ln = 1.0 - smoothstep(0.0045, 0.0035 + fwidth(x9) * 1.2, d9);
+          float fr = pow(1.0 - abs(dot(normalize(vN), normalize(-vV))), 2.0);
+          float near = 1.0 - 0.7 * smoothstep(70.0, 150.0, -vV.z);
+          float lo = smoothstep(0.1, 0.55, vUv.y);
+          gl_FragColor = vec4(vec3(0.66, 0.3, 1.0) * ln * 1.3 * near * (0.04 + 1.5 * fr) * lo, 1.0);
           return;
         }
         float x = vUv.x * ${CYL_LINES.toFixed(1)};
@@ -212,6 +214,12 @@ export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.C
         float line = 1.0 - smoothstep(w, w + aa, d);
         // bana 1: bara de starka strecken (var sjätte) tonas ner (uMajor) och ut mot botten (uFade), så de inte syns över husen; de tunna är oförändrade
         float strength = major ? 0.3 * uMajor * mix(1.0, smoothstep(0.35, 0.8, vUv.y), uFade) : 0.1;            // svaga som förut: ramen ska skönjas, inte dominera
+        if (uHex > 1.5) { // variant D (test): B:s lodräta linjer med 50 % av B:s styrka, tydligast vid sidorna (kantfaktor), mycket svaga i mitten och bortrodnade mot husen; ingen färgad vägg
+          float fres = pow(1.0 - abs(dot(normalize(vN), normalize(-vV))), 2.0);
+          float low = smoothstep(0.1, 0.5, vUv.y);
+          gl_FragColor = vec4(uColor * line * strength * uLines * (0.6 + 0.8 * fres) * low, 1.0);
+          return;
+        }
         gl_FragColor = vec4(uColor * (line * strength * uLines + 0.012), 1.0);
       }`,
   });

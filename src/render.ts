@@ -1669,7 +1669,9 @@ export class Renderer {
   /** Dev-länk &barriargammal: den gamla energibarriären på bana 1 (före/efter). Finns bara i dev-bygget. */
   /** Bana 1:s panoramiska stadssiluett (standard: diskret rörlig, 2). Dev-länkar för jämförelse (bara dev-bygget): &skylinestilla = fast i världen, &skylinegammal = den tidigare bakgrunden utan panorama. */
   private skyMode = import.meta.env.DEV ? ((q) => q.has('skylinegammal') ? 0 : q.has('skylinestilla') ? 1 : 2)(new URLSearchParams(location.search)) : 2;
-  private oldBarrier = import.meta.env.DEV && new URLSearchParams(location.search).has('barriargammal');
+  /** Cylinderjämförelse på bana 1 (dev-länk &cyl=a|b|c): A = öppen arena (standard), B = den ursprungliga cylindern, C = mycket diskret transparent energivägg med tunn kontur, D = tunn kontur + B:s lodräta linjer svagt, starkast vid sidorna, E = Energy Containment Field: kontur med kärna och turkosa segment + 16 lodräta linjer, starkast nära kameran. */
+  private cylMode = import.meta.env.DEV ? ((q) => { const v = q.get('cyl'); return v === 'b' || q.has('barriargammal') ? 'b' : v === 'c' ? 'c' : v === 'd' ? 'd' : v === 'e' ? 'e' : 'a'; })(new URLSearchParams(location.search)) : 'a';
+  private oldBarrier = this.cylMode === 'b';
   private test = ((q) => ({ bloom: q.has('utanbloom'), lines: q.has('utanstreck'), ring: q.has('utanring'), cylinder: q.has('utancylinder') }))(new URLSearchParams(location.search));
   private forceStorm = new URLSearchParams(location.search).has('storm'); // ?storm: stormen ligger på hela tiden, för test
   /** 0–1: stormens styrka just nu. */
@@ -1985,23 +1987,23 @@ export class Renderer {
     this.cylinder.material.uniforms.uLines.value = this.test.lines ? 0 : game.level >= 2 ? TUNING.desertLines : 0.4; // bana 1: lodräta strecken ca 60 % svagare
     this.cylinder.material.uniforms.uMajor.value = game.level === 1 ? TUNING.cityMajorLines : 1; // bana 1: de starka strecken tonas ner
     const slimBarrier = game.level === 1 && !this.oldBarrier; // ny barriär bara på bana 1: ingen vägg, bara övre konturen på bortre halvan som tonas ut nedåt mot sidorna
-    this.cylinder.material.uniforms.uHex.value = 0;
-    const rm = this.rings[0].material as THREE.MeshBasicMaterial & { userData: { uNear?: { value: number }; uCamD?: { value: number } } };
+    this.cylinder.material.uniforms.uHex.value = slimBarrier && this.cylMode === 'c' ? 1 : slimBarrier && this.cylMode === 'd' ? 2 : slimBarrier && this.cylMode === 'e' ? 3 : 0;
+    const rm = this.rings[0].material as THREE.MeshBasicMaterial & { userData: { uNear?: { value: number }; uCamD?: { value: number }; uSeg?: { value: number } } };
     if (!rm.userData.uNear) {
-      rm.userData.uNear = { value: 0 }; rm.userData.uCamD = { value: 0 }; const un = rm.userData.uNear, ud = rm.userData.uCamD;
+      rm.userData.uNear = { value: 0 }; rm.userData.uCamD = { value: 0 }; rm.userData.uSeg = { value: 0 }; const un = rm.userData.uNear, ud = rm.userData.uCamD, us = rm.userData.uSeg;
       rm.onBeforeCompile = (sh) => {
-        sh.uniforms.uNear = un; sh.uniforms.uCamD = ud;
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vDepth;').replace('#include <project_vertex>', '#include <project_vertex>\nvDepth = -mvPosition.z;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDepth; uniform float uNear, uCamD;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif (uNear > 0.5) gl_FragColor.a *= smoothstep(uCamD + 14.0, uCamD - 6.0, vDepth);');
+        sh.uniforms.uNear = un; sh.uniforms.uCamD = ud; sh.uniforms.uSeg = us;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vDepth; varying vec3 vWp; varying vec3 vNv; varying vec3 vVp;').replace('#include <project_vertex>', '#include <project_vertex>\nvDepth = -mvPosition.z; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vNv = normalMatrix * normal; vVp = mvPosition.xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDepth; varying vec3 vWp; varying vec3 vNv; varying vec3 vVp; uniform float uNear, uCamD, uSeg;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif (uSeg > 0.5) { float core = pow(abs(dot(normalize(vNv), normalize(-vVp))), 1.5); gl_FragColor.rgb *= 0.9 + 1.1 * core; float an = atan(vWp.z, vWp.x) / 6.2831853 + 0.5; float cn = floor(an * 40.0), fq = fract(an * 40.0); float hs = fract(sin(cn * 12.9898) * 43758.5453); float seg = step(0.55, hs) * smoothstep(0.0, 0.06, fq) * (1.0 - smoothstep(0.34, 0.4, fq)); vec3 sc = hs > 0.8 ? vec3(0.25, 0.95, 1.0) : vec3(1.0, 0.45, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, sc * (1.5 + 1.2 * core), seg); }\nif (uNear > 0.5) gl_FragColor.a *= smoothstep(uCamD + 14.0, uCamD - 6.0, vDepth);');
       };
       rm.needsUpdate = true;
     }
-    rm.userData.uNear.value = slimBarrier ? 1 : 0; rm.userData.uCamD!.value = -new THREE.Vector3(0, this.rings[0].position.y, 0).applyMatrix4(this.camera.matrixWorldInverse).z; rm.transparent = slimBarrier;
-    this.cylinder.visible = !slimBarrier;
+    rm.userData.uNear.value = slimBarrier ? 1 : 0; rm.userData.uSeg!.value = slimBarrier && this.cylMode === 'e' ? 1 : 0; rm.userData.uCamD!.value = -new THREE.Vector3(0, this.rings[0].position.y, 0).applyMatrix4(this.camera.matrixWorldInverse).z; rm.transparent = slimBarrier;
+    this.cylinder.visible = !slimBarrier || this.cylMode === 'c' || this.cylMode === 'd' || this.cylMode === 'e';
     // Orsaken till att den tidigare tunnare ringen inte syntes: setLevel(1) anropas aldrig vid spelstart, så ringens rör förblev det ursprungliga (0,11). Här byts det mot en smal kontur (0,05) med ljus violett kärna.
     if (slimBarrier && !this.thinRing) { this.thinRing = this.rings[0].geometry; this.rings[0].geometry = new THREE.TorusGeometry(RADIUS, 0.05, 6, 256).rotateX(Math.PI / 2); }
     else if (!slimBarrier && this.thinRing) { this.rings[0].geometry.dispose(); this.rings[0].geometry = this.thinRing; this.thinRing = null; }
-    if (slimBarrier) rm.color.setRGB(0.78, 0.56, 1.0);
+    if (slimBarrier) { if (this.cylMode === 'e') rm.color.setRGB(0.78, 0.3, 1.0); else rm.color.setRGB(0.78, 0.56, 1.0); }
     this.cylinder.material.uniforms.uFade.value = game.level === 1 ? 1 : 0; // och ut mot botten (bara bana 1)
     if (this.test.ring) for (const r of this.rings) r.visible = false;
     if (this.test.cylinder) this.cylinder.visible = false;
