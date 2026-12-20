@@ -181,13 +181,28 @@ export const CYL_MAJOR_EVERY = 6;
 
 export function makeCylinder(radius: number, height: number): THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uLines: { value: 1 }, uMajor: { value: 1 }, uFade: { value: 0 }, uColor: { value: new THREE.Color().setRGB(0.5, 0.2, 1.0) } }, // streckens styrka (1 = full) och färg
+    uniforms: { uLines: { value: 1 }, uMajor: { value: 1 }, uFade: { value: 0 }, uHex: { value: 0 }, uColor: { value: new THREE.Color().setRGB(0.5, 0.2, 1.0) } }, // streckens styrka (1 = full) och färg
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
     // ritas inte där en modell redan märkt bildpunkten (se hideLines), även om modellen ligger innanför cylindern
     stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc, stencilRef: 1,
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec2 vUv; uniform float uLines; uniform float uMajor; uniform float uFade; uniform vec3 uColor;
+    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main() { vUv = uv; vN = normalMatrix * normal; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; uniform float uLines; uniform float uMajor; uniform float uFade; uniform float uHex; uniform vec3 uColor;
       void main() {
+        if (uHex > 0.5) { // bana 1: energifält med subtilt hexagonmönster, tydligare mot överkanten och sidorna (centrum mörkt)
+          vec2 p = vec2(vUv.x * 380.0, vUv.y * ${((380 * height) / (2 * Math.PI * (radius - 0.4))).toFixed(4)});
+          vec2 r = vec2(1.0, 1.7320508), h = r * 0.5;
+          vec2 a = mod(p, r) - h, b = mod(p - h, r) - h;
+          vec2 g = abs(dot(a, a) < dot(b, b) ? a : b);
+          float c = max(dot(g, vec2(0.5, 0.8660254)), g.x);
+          float e = 0.5 - c;
+          float line = 1.0 - smoothstep(0.018, 0.018 + fwidth(c) * 1.3, e);
+          float top = smoothstep(0.5, 1.0, vUv.y);
+          float fres = pow(1.0 - abs(dot(normalize(vN), normalize(-vV))), 2.0);
+          float low = mix(1.0, smoothstep(0.3, 0.75, vUv.y), uFade);
+          float k = (0.012 + 0.16 * top * top + 0.34 * fres) * low;
+          gl_FragColor = vec4(uColor * (line * k * uLines * 2.2 + (0.004 + 0.035 * top * top + 0.05 * fres) * low), 1.0);
+          return;
+        }
         float x = vUv.x * ${CYL_LINES.toFixed(1)};
         float d = abs(fract(x - 0.5) - 0.5);           // avstånd till närmaste linje, i linjeavstånd
         float i = floor(x + 0.5);

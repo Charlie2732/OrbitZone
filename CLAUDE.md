@@ -832,3 +832,10 @@ Koden: `src/shipmodel.ts` (`MARKII_MODEL`, `MARKII_HIGH_FILE`, `WRAITH_TUNE.mkTi
 - Koden finns bara i `src/hud.ts`. Öppna, tunna turkosa ramar (referens: `referens/Godkänd HUD.png.png`) med nedre linjer som tonar bort mot mitten, anslutningar mot POWER-mätaren, en mörk toning längs överkanten och diskreta linjer runt händelsemeddelanden. Alla mått i enheten `--hu` (en procent av en 16:9-yta, begränsad av höjden); HUD-lagret är ett 16:9-block centrerat i vyn (fungerar även i 1920 × 921). All dynamik oförändrad (LIVES, SHOCK WAVE, OVERDRIVE, CLOAK, POWER, SCORE, COMBO, WEAPON UP, CRYO, bossmätare). Ingen påverkan på spelbild, kamera eller renderingsupplösning.
 - **Uppskjutet:** typsnittsförbättring. HUD:en använder systemets typsnitt (Segoe UI/Trebuchet); referensens bredare geometriska sci-fi-typsnitt kräver en separat fontfil (till exempel en OFL-licensierad variant i `public/fonts/`). Inte gjort.
 - Ej verifierat: FPS (Intel HD 520), Raptors HUD, alla lägen vid alla upplösningar.
+
+# Neon City: energibarriär på bana 1 (mark2-dev)
+- Ny barriär: ingen cylindervägg, inga hexagoner och inga lodräta linjer; bara en tunn ljus violett kontur (ringens rör 0,05, färg 0,78/0,56/1,0) på ringens närmare halva som tonas ut nedåt mot sidorna (shader-tillägg på ringens material, `render.ts`; `uHex`-grenen finns kvar i `citymaterial.ts` men används inte). Bara bana 1.
+- Orsak till att tidigare tunnare ring inte syntes: `setLevel(1)` anropas aldrig vid spelstart, så ringens rör var kvar på 0,11.
+- Dev-länk för den gamla barriären (före/efter): `&barriargammal` (bara dev; ger cylindervägg och ursprunglig ring).
+- **Återställningspunkt för den gamla barriären: commit `11df9ac`** ("Remove Raptor and simplify shared gameplay systems"), den senaste committen före barriärändringen. Återställ separat med `git revert` av barriärcommiten eller `git checkout 11df9ac -- src/render.ts src/citymaterial.ts`.
+- Ej verifierat: utseende i strid och under effekter, Intel HD 520 (FPS ej mätt).

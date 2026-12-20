@@ -1659,11 +1659,14 @@ export class Renderer {
   private chargeGlow = { value: 0 }; // skepp 2: hela planet lyser upp grönt medan railgunen laddar
   private railFx: ReturnType<typeof makeRailBeam> | null = null;
   private pulseFx: ReturnType<typeof makePulseRing> | null = null;
+  private thinRing: THREE.TorusGeometry | null = null; // ringens ursprungliga rör medan den tunna energikonturen på bana 1 används
   private ringFull: THREE.TorusGeometry[] = []; // ringarnas vanliga rör, sparas när bana 3 byter till tunnare
   private sandstorm = makeStorm(IS_MOBILE ? 3 : 4);
   private stormTime = 0;
   private stormClock = 0;
   // felsökning av svart flimrande streck: ?utanbloom, ?utanstreck, ?utanring, ?utancylinder stänger av en sak i taget, för test
+  /** Dev-länk &barriargammal: den gamla energibarriären på bana 1 (före/efter). Finns bara i dev-bygget. */
+  private oldBarrier = import.meta.env.DEV && new URLSearchParams(location.search).has('barriargammal');
   private test = ((q) => ({ bloom: q.has('utanbloom'), lines: q.has('utanstreck'), ring: q.has('utanring'), cylinder: q.has('utancylinder') }))(new URLSearchParams(location.search));
   private forceStorm = new URLSearchParams(location.search).has('storm'); // ?storm: stormen ligger på hela tiden, för test
   /** 0–1: stormens styrka just nu. */
@@ -1704,6 +1707,7 @@ export class Renderer {
       if (r.material.fog === ice) { r.material.fog = !ice; r.material.needsUpdate = true; } // isringen är självlysande och ska inte dimmas bort på bortre sidan
     }
     this.rings[1].visible = desert || ice || lava; // nedre ringen är dold bara på bana 1; övriga banor oförändrade
+    if (this.thinRing) { this.rings[0].geometry.dispose(); this.rings[0].geometry = this.thinRing; this.thinRing = null; } // den tunna energikonturen (bana 1) lämnas tillbaka innan banans egna ringar räknas
     // bana 3: ringarna är lite tunnare (isblå och självlysande, så de tar bloom)
     this.rings.forEach((r, i) => {
       const slim = ice ? 0.07 : i === 0 && this.city.visible ? 0.055 : 0; // bana 3: lite tunnare; bana 1: övre ringen tunn och elegant
@@ -1977,6 +1981,24 @@ export class Renderer {
     this.updateLook();
     this.cylinder.material.uniforms.uLines.value = this.test.lines ? 0 : game.level >= 2 ? TUNING.desertLines : 0.4; // bana 1: lodräta strecken ca 60 % svagare
     this.cylinder.material.uniforms.uMajor.value = game.level === 1 ? TUNING.cityMajorLines : 1; // bana 1: de starka strecken tonas ner
+    const slimBarrier = game.level === 1 && !this.oldBarrier; // ny barriär bara på bana 1: ingen vägg, bara övre konturen på bortre halvan som tonas ut nedåt mot sidorna
+    this.cylinder.material.uniforms.uHex.value = 0;
+    const rm = this.rings[0].material as THREE.MeshBasicMaterial & { userData: { uNear?: { value: number }; uCamD?: { value: number } } };
+    if (!rm.userData.uNear) {
+      rm.userData.uNear = { value: 0 }; rm.userData.uCamD = { value: 0 }; const un = rm.userData.uNear, ud = rm.userData.uCamD;
+      rm.onBeforeCompile = (sh) => {
+        sh.uniforms.uNear = un; sh.uniforms.uCamD = ud;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vDepth;').replace('#include <project_vertex>', '#include <project_vertex>\nvDepth = -mvPosition.z;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDepth; uniform float uNear, uCamD;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif (uNear > 0.5) gl_FragColor.a *= smoothstep(uCamD + 14.0, uCamD - 6.0, vDepth);');
+      };
+      rm.needsUpdate = true;
+    }
+    rm.userData.uNear.value = slimBarrier ? 1 : 0; rm.userData.uCamD!.value = -new THREE.Vector3(0, this.rings[0].position.y, 0).applyMatrix4(this.camera.matrixWorldInverse).z; rm.transparent = slimBarrier;
+    this.cylinder.visible = !slimBarrier;
+    // Orsaken till att den tidigare tunnare ringen inte syntes: setLevel(1) anropas aldrig vid spelstart, så ringens rör förblev det ursprungliga (0,11). Här byts det mot en smal kontur (0,05) med ljus violett kärna.
+    if (slimBarrier && !this.thinRing) { this.thinRing = this.rings[0].geometry; this.rings[0].geometry = new THREE.TorusGeometry(RADIUS, 0.05, 6, 256).rotateX(Math.PI / 2); }
+    else if (!slimBarrier && this.thinRing) { this.rings[0].geometry.dispose(); this.rings[0].geometry = this.thinRing; this.thinRing = null; }
+    if (slimBarrier) rm.color.setRGB(0.78, 0.56, 1.0);
     this.cylinder.material.uniforms.uFade.value = game.level === 1 ? 1 : 0; // och ut mot botten (bara bana 1)
     if (this.test.ring) for (const r of this.rings) r.visible = false;
     if (this.test.cylinder) this.cylinder.visible = false;
