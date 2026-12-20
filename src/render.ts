@@ -379,6 +379,8 @@ export class Renderer {
   /** Grönt ljus (jägarens laddning, stråle och explosion). Täcker bakgrunden i stället för att adderas, annars blir det gult mot solnedgången. */
   private greens: THREE.InstancedMesh;
   private streaks: THREE.InstancedMesh; // dina skott som spårljusstreck
+  // Phantom: varje skott ritas med bilden för sitt vapenläge vid avfyringen (Bullet.mode). Läge 0 använder `streaks`; läge 1 och 2 egna instansmeshar som delar geometri. Tomma meshar ritas inte (instanceCount 0), så normalt blir det fortfarande ett anrop.
+  private streakSet: THREE.InstancedMesh[] = []; private streakSm: Float32Array[] = []; private streakSc: Float32Array[] = []; private streakN = [0, 0, 0];
   // Träffblixt när en fiende dör: en het, nästan vit blixt, additiv kamerariktad bild. Kort levande, delad pool.
   private blastFlash: THREE.InstancedMesh;
   private blasts: { x: number; y: number; z: number; age: number; size: number; r: number; g: number; b: number }[] = [];
@@ -519,6 +521,9 @@ export class Renderer {
     this.streaks = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
       map: this.tracerTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }), STREAKS);
+    this.streakSet = [this.streaks];
+    for (let k = 1; k < 3; k++) this.streakSet.push(this.makeMesh(this.streaks.geometry, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), STREAKS));
+    this.streakSm = this.streakSet.map((mm) => mm.instanceMatrix.array as Float32Array); this.streakSc = this.streakSet.map((mm) => mm.instanceColor!.array as Float32Array);
     this.blastFlash = this.makeMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: makeBlastTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), BLASTS);
     this.blastFlash.renderOrder = 3;
     this.updateLook();
@@ -2172,27 +2177,29 @@ export class Renderer {
    * Svansen är aldrig längre än skottet har flugit, så strecket växer ut ur nosen.
    */
   private writeTracers(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
-    const sm = this.streaks.instanceMatrix.array as Float32Array, sc = this.streaks.instanceColor!.array as Float32Array;
     const view = [-e[8], -e[9], -e[10]]; // kamerans blickriktning
-    let s = 0;
+    this.streakN[0] = 0; this.streakN[1] = 0; this.streakN[2] = 0;
     const isRaptor = this.shipModel === 'jakt';
     const sprite = isRaptor ? this.raptorOk : this.shipModel === 'klinga' && this.phantomOk;
     const nsv = !isRaptor && PHANTOM_NEW_SHOTS && this.newShotLoaded >= 3 ? (game.burstT > 0 ? 2 : game.weaponT > 0 ? 1 : 0) : -1; // D2.2: vilken av de tre nya skottbilderna (-1 = D2.1)
     const shipLen = this.shipDef.length * modelUnit() * TUNING.shipScale; // Phantom: skottet ritas som den egna bilden, exakt som den är (additiv blandning, svart = osynligt)
-    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? (isRaptor ? this.raptorTex : nsv >= 0 ? this.newShotTex[nsv] : this.phantomTex) : this.tracerTex;
+    const smat = this.streaks.material as THREE.MeshBasicMaterial, want = sprite ? (isRaptor ? this.raptorTex : nsv >= 0 ? this.newShotTex[0] : this.phantomTex) : this.tracerTex;
     if (smat.map !== want) { smat.map = want; smat.needsUpdate = true; }
+    if (nsv >= 0) for (let k = 1; k < 3; k++) { const mm = this.streakSet[k].material as THREE.MeshBasicMaterial; if (mm.map !== this.newShotTex[k]) { mm.map = this.newShotTex[k]; mm.needsUpdate = true; } }
     for (const b of game.bullets) {
-      if (!b.alive || n + 4 > MAX_PARTICLES || s + b.gunCount > STREAKS) continue;
+      const bm = nsv >= 0 ? Math.max(0, b.mode) : -1, k = bm > 0 ? bm : 0; // skottets egna läge vid avfyringen (inte spelarens aktuella)
+      if (!b.alive || n + 4 > MAX_PARTICLES || this.streakN[k] + b.gunCount > STREAKS) continue;
+      let s = this.streakN[k]; const sm = this.streakSm[k], sc = this.streakSc[k];
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
       const length = Math.min(sprite && !isRaptor ? 4.6 : 3.8, (TUNING.bulletLife - b.life) * speed + 0.3) * (sprite && b.pierce ? 1.5 : 1) * (sprite && !isRaptor ? PHANTOM_SHOT_LEN : 1) * TUNING.modelScale * (0.92 + 0.16 * ((Math.abs(b.y) * 13.7 + b.theta * 31) % 1)); // lite olika långa, så salvan inte ser mekanisk ut
       const width = 0.3 * TUNING.modelScale;
-      const nsLen = nsv >= 0 ? Math.min(NEW_SHOT_LEN[nsv] * shipLen, (TUNING.bulletLife - b.life) * speed + 0.3) : 0; // D2.2: fast längd (andel av skeppet), bara begränsad av skottets ålder precis vid mynningen
+      const nsLen = bm >= 0 ? Math.min(NEW_SHOT_LEN[bm] * shipLen, (TUNING.bulletLife - b.life) * speed + 0.3) : 0; // D2.2: fast längd (andel av skeppet), bara begränsad av skottets ålder precis vid mynningen
       let gi = 0;
       const sepDir = this.gunSepDir(b.y, b.guns[0].y - b.guns[1].y, b.guns[0].out - b.guns[1].out); // vilken kanon som ligger högst i bilden just nu
       const single = this.shipModel === 'klinga'; // Phantom: ett skott ur nosen i stället för ett ur vardera spjutspets (träffen räknas redan i mitten, så skadan är densamma)
       for (const gun of single ? b.guns.slice(0, 1).map(() => ({ theta: 0, y: 0, out: 0 })) : b.guns.slice(0, b.gunCount)) {
         const first = gi++ === 0;
-        const len = nsv >= 0 ? nsLen : first ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
+        const len = bm >= 0 ? nsLen : first ? length : length * 0.72; // andra kanonens streck är kortare, så de två inte smälter ihop vid vågrät eld
         const th = b.theta + gun.theta, y = b.y + gun.y + (single || gi === 3 ? 0 : (first ? sepDir : -sepDir) * GUN_SEPARATION * TUNING.modelScale), r = RADIUS + gun.out; // litet lodrätt avstånd, bara i bilden: mitt i bild ligger kanonerna annars exakt bakom varandra
         const sn = Math.sin(th), cs = Math.cos(th);
         const dx = (vt / speed) * cs, dy = b.velY / speed, dz = -(vt / speed) * sn; // flygriktningen i världen
@@ -2200,20 +2207,19 @@ export class Renderer {
         const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
         const hx = r * sn, hz = r * cs, o = s * 16;
         sm[o] = dx * len; sm[o + 1] = dy * len; sm[o + 2] = dz * len; sm[o + 3] = 0;
-        const wd = sprite ? len * (isRaptor ? RAPTOR_ASPECT : nsv >= 0 ? NEW_SHOT_ASPECT * NEW_SHOT_WID[nsv] : PHANTOM_ASPECT * PHANTOM_SHOT_WID / PHANTOM_SHOT_LEN) : width; // bildens proportioner (ungefär 5:1) behålls
+        const wd = sprite ? len * (isRaptor ? RAPTOR_ASPECT : bm >= 0 ? NEW_SHOT_ASPECT * NEW_SHOT_WID[bm] : PHANTOM_ASPECT * PHANTOM_SHOT_WID / PHANTOM_SHOT_LEN) : width; // bildens proportioner (ungefär 5:1) behålls
         sm[o + 4] = sx * wd; sm[o + 5] = sy * wd; sm[o + 6] = sz * wd; sm[o + 7] = 0;
         sm[o + 8] = view[0]; sm[o + 9] = view[1]; sm[o + 10] = view[2]; sm[o + 11] = 0;
         sm[o + 12] = hx - dx * len * 0.5; sm[o + 13] = y - dy * len * 0.5; sm[o + 14] = hz - dz * len * 0.5; sm[o + 15] = 1;
-        if (sprite && nsv >= 0) { sc[s * 3] = 1; sc[s * 3 + 1] = 1; sc[s * 3 + 2] = 1; } else if (sprite) { const od = !isRaptor && game.burstT > 0, wu = isRaptor && game.weaponT > 0 && TUNING.raptorWuRate > 0; sc[s * 3] = od ? 0.6 : wu ? 0.8 : 1; sc[s * 3 + 1] = od ? 1.35 : wu ? 1.15 : 1; sc[s * 3 + 2] = od ? 1.45 : wu ? 1.7 : 1; } // Raptor WEAPON UP-testvariant: svagt intensivare blå (ingen extra glöd) // Phantom i Overdrive: samma bild, intensivare energisken (färgmultiplikatorn, inga extra partiklar) else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
+        if (sprite && bm >= 0) { sc[s * 3] = 1; sc[s * 3 + 1] = 1; sc[s * 3 + 2] = 1; } else if (sprite) { const od = !isRaptor && game.burstT > 0, wu = isRaptor && game.weaponT > 0 && TUNING.raptorWuRate > 0; sc[s * 3] = od ? 0.6 : wu ? 0.8 : 1; sc[s * 3 + 1] = od ? 1.35 : wu ? 1.15 : 1; sc[s * 3 + 2] = od ? 1.45 : wu ? 1.7 : 1; } // Raptor WEAPON UP-testvariant: svagt intensivare blå (ingen extra glöd) // Phantom i Overdrive: samma bild, intensivare energisken (färgmultiplikatorn, inga extra partiklar) else if (b.pierce) { sc[s * 3] = 0.8; sc[s * 3 + 1] = 1.8; sc[s * 3 + 2] = 3.6; } else { sc[s * 3] = 2.6; sc[s * 3 + 1] = 2.6; sc[s * 3 + 2] = 2.6; } // över 1, så att bloom tar strecket; pierce: blåvitt
         s++;
+        this.streakN[k] = s;
         if (sprite && !b.pierce) continue; // bilden har sin egen glöd (V/pierce får en blå glöd i spetsen så de syns): ingen extra spets eller glöd ovanpå
         n = this.puff(n, m, col, e, hx, y, hz, 0.58 * TUNING.modelScale, ...(b.pierce ? [0.5, 1.3, 3.2] : [1.5, 0.6, 0.1]) as [number, number, number]); // varm glöd runt spetsen
         n = this.puff(n, m, col, e, hx, y, hz, 0.34 * TUNING.modelScale, ...(b.pierce ? [3.4, 4.3, 5.0] : [4.4, 4.0, 3.2]) as [number, number, number]); // het vit spets
       }
     }
-    this.streaks.count = s;
-    this.streaks.instanceMatrix.needsUpdate = true;
-    this.streaks.instanceColor!.needsUpdate = true;
+    for (let k = 0; k < 3; k++) { const mm = this.streakSet[k]; mm.count = this.streakN[k]; if (k === 0 || mm.count > 0 || mm.userData.dirty) { mm.instanceMatrix.needsUpdate = true; mm.instanceColor!.needsUpdate = true; } mm.userData.dirty = mm.count > 0; }
     return n;
   }
 
