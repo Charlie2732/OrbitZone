@@ -1861,7 +1861,7 @@ export class Renderer {
         const hardTurn = this.shipModel === 'jakt';
         const done = ship.dodgeLeft > 0 ? 1 - ship.dodgeLeft / SWERVE_TIME : 0;
         const rise = ship.dodgePeak - ship.dodgeFrom;
-        const way = Math.abs(rise) > 3 ? Math.sign(rise) : 0; // nosen följer bara en stor båge; i det lilla lyftet hålls den plan
+        const way = Math.abs(rise) > 3 && this.shipModel !== 'klinga' ? Math.sign(rise) : 0; // Phantoms Cloak har ingen båge: rise följer bara din egen höjdändring, så ingen nosvridning // nosen följer bara en stor båge; i det lilla lyftet hålls den plan
         const holly = hardTurn && TUNING.raptorDodge < 2 && done > 0; // Raptors Hollywood-väjning
         const env = holly ? smooth(0, 0.2, done) * (1 - smooth(0.62, 1, done)) : 0; // snabbt in, hålls, mjukt ut
         const nose = done > 0 && ship.dodgeFree ? way * Math.sin(Math.PI * done) * SWERVE_NOSE_FREE : done > 0 ? way * Math.sin(Math.PI * 2 * done) * Math.sin(Math.PI * done) * (hardTurn ? SWERVE_NOSE : SWERVE_NOSE_ROLL) : 0; // pekar ut på vägen dit och in på vägen hem
