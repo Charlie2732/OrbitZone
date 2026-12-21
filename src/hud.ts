@@ -110,7 +110,9 @@ css(burstTrack, { width: H(7.3), height: H(0.62), border: '1px solid currentColo
 const burstFill = document.createElement('div');
 css(burstFill, { height: '100%', background: 'currentColor', width: '0%' });
 burstTrack.append(burstFill);
-burstEl.append(burstLabel, burstTrack);
+const burstStatus = document.createElement('span'); // samma stil och läge som Stealth-statusen; färg och glöd ärvs från Overdrive-raden (gul aktiv, blå redo)
+css(burstStatus, { font: `600 ${H(1)} ${FAM}`, letterSpacing: '0.12em', whiteSpace: 'nowrap', marginLeft: H(1.1) });
+burstEl.append(burstLabel, burstTrack, burstStatus);
 
 // Laddningen till slow motion vid en perfekt väjning (en gång per slowEvery sekunder): samma stapel som kraftmätaren.
 const slowEl = document.createElement('div');
@@ -266,6 +268,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     burstEl.style.display = has ? 'flex' : 'none';
     burstLabel.textContent = name;
     burstFill.style.width = `${pct}%`;
+    burstStatus.textContent = active ? 'OVERDRIVE ACTIVE' : ready ? 'OVERDRIVE READY' : ''; // under nedkylning: bara mätaren
     burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#9a8ab8';
     burstEl.style.textShadow = active ? '0 0 10px #ffb020' : ready ? '0 0 8px #30b8ff' : 'none';
   });
