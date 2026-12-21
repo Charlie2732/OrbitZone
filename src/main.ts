@@ -343,7 +343,7 @@ function frame(now: number): void {
   if (!title) stopMenuMusic(); // banan har börjat: menymusiken tonas ut och banmusiken tar över
   if (!title && !entered) { entered = true; game.ship.arrive = ARRIVE_TIME; if (mission === 'pre') missionStart(); }
   if (mission === 'entry' && engineSfx && !engineFading && game.ship.arrive <= ENGINE_FADE_LEAD) { engineFading = true; engineSfx.fade(Math.max(0.03, game.ship.arrive)); } // ljudet tonas ut efter skeppets verkliga rörelse och är tyst när det stannar
-  if (mission === 'entry' && game.ship.arrive <= 0) { mission = 'ack'; playClip(ackId, missionRelease); } // skeppet är på plats: bekräftelsen
+  if (mission === 'entry' && game.ship.arrive <= 0) { mission = 'ack'; playClip(ackId, missionRelease); renderer.systemsPulse(); } // Systems Activation: energivågen startar i samma ögonblick som bekräftelsen börjar spelas (en gång: tillståndet lämnas direkt) // skeppet är på plats: bekräftelsen
   const holding = intro || title || needsRotate(); // spelet står still under studiobilden och startbilden, och när telefonen är stående
   if (pendingStage && !holding) { if (mission !== 'off') { game.holdIntro(1e9); pendingStage = 0; } else { showStageIntro(pendingStage); game.holdIntro(STAGE_TOTAL); pendingStage = 0; musicOn = true; startMusic(); } } // banintro: STAGE N och namnet; inga fiender förrän texten är borta
 

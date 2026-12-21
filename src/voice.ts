@@ -58,7 +58,7 @@ let curPri = 0;
 let pending: { id: VoiceId; until: number } | null = null;
 
 // Skeppets ankomstljud (uppdragsintrot). Filen är 10 s med en lång, nästan tyst inledning (under -30 dB de första 4 s); effekten och inbromsningen ligger vid 5,0-8,5 s. Den klipps vid uppspelning (start vid ENGINE_FROM, originalfilen orörd) och tonas ut efter skeppets verkliga rörelse (Ship.arrive).
-const ENGINE_FILE = 'phantom_engine_arrival.mp3', ENGINE_FROM = 5.1, ENGINE_LEVEL = 0.8, ENGINE_FADE_IN = 0.12;
+const ENGINE_FILE = 'phantom_engine_arrival.mp3', ENGINE_FROM = 5.1, ENGINE_LEVEL = 0.9, ENGINE_FADE_IN = 0.12;
 let engineBuf: AudioBuffer | null = null;
 export interface ArrivalSound { fade(seconds: number): void; stop(): void }
 /** Startar ankomstljudet (klippt inledning, snabb inton mot klick). Returnerar null om det saknas, är avstängt eller blockerat: spelet går vidare utan det. */

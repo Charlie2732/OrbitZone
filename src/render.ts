@@ -863,6 +863,8 @@ export class Renderer {
     return p; // Gravity Pivot: fjädern ger redan mjuk start och slut
   }
   private mkTiltNow = 15; // Mark II: jämnad visuell lutning i grader (före spegling åt höger/vänster)
+  /** Systems Activation (startsekvensen): samma energivåg över skrovet som när Overdrive aktiveras (1,2 s, samma shader och styrka), utan att Overdrive startas. */
+  systemsPulse(): void { this.zapT = 1.2; }
   private zapU = { value: 0 }; private zapTU = { value: 0 }; private zapT = 0; private burstPrev = false; private coreG = { value: 0 }; private noseG = { value: 1 }; private noseU = { value: 0 }; private chanU = { value: 1 }; private coreU = { value: 0 }; // Mark II: emissive-multiplikator för alla energikanaler (1 = oförändrat) och extra för kärnorna (maskerat)
   private markii = false; // Phantom = Mark II (standard)
   private wraithOn = false; // dev: Phantom Wraith visas (?wraith); lutningen följer reglaget varje bildruta
