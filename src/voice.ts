@@ -10,15 +10,17 @@ import { TUNING } from './tuning';
 export type VoiceId =
   | 'online' | 'overdrive' | 'stealth' // steg 1
   | 'perfect' | 'overdriveReady' | 'stealthOff' | 'stealthReady' | 'shockwave' | 'firepower' | 'shieldOn' | 'shieldDown'
-  | 'squelch' | 'command' | 'ack' // uppdragsintrot (bana 1, första starten)
+  | 'squelch' | 'command' | 'ack' | 'command0' | 'ack0' // uppdragsintrot (bana 1, första starten)
   | 'hostiles' | 'heavy' | 'threat' | 'lastLife' | 'neutralized' | 'complete' | 'failed';
 
 // pri: 0 introduktion, 1 vanligt statusmeddelande, 2 lyckad förmågeaktivering, 3 Perfect Cloak, 4 kritiskt. gap = minsta tid (s) mellan två uppspelningar av samma meddelande.
 const DEF: Record<VoiceId, { file: string; pri: number; gap: number; wait?: boolean }> = {
   online: { file: 'phantom_online.mp3', pri: 0, gap: 0 },
   squelch: { file: 'radio_squelch.mp3', pri: 5, gap: 0 },
-  command: { file: 'command_engage.mp3', pri: 5, gap: 0 },
+  command: { file: 'command_engage.mp3', pri: 5, gap: 0 }, // paret byts av setDialogFiles (missiondialog.ts)
   ack: { file: 'phantom_combat_ready.mp3', pri: 5, gap: 0 },
+  command0: { file: 'command_engage.mp3', pri: 5, gap: 0 }, // originalparet: reserv om det valda paret inte kan laddas
+  ack0: { file: 'phantom_combat_ready.mp3', pri: 5, gap: 0 },
   overdrive: { file: 'overdrive_activated.mp3', pri: 2, gap: 0 },
   stealth: { file: 'stealth_engaged.mp3', pri: 2, gap: 0 },
   perfect: { file: 'perfect_stealth.mp3', pri: 3, gap: 0 },
@@ -76,6 +78,12 @@ export function startArrivalSound(): ArrivalSound | null {
   };
 }
 
+/** Väljer dialogparets filer före förladdningen. Är det originalparet laddas inga extra kopior (reserven är då samma ljud). */
+export function setDialogFiles(command: string, ack: string): void { DEF.command.file = command; DEF.ack.file = ack; skipReserve = command === DEF.command0.file && ack === DEF.ack0.file; }
+let skipReserve = false;
+export const hasVoice = (id: VoiceId): boolean => !!buffers[id];
+export const voiceDuration = (id: VoiceId): number => buffers[id]?.duration ?? 0;
+
 /** Hämtar och avkodar rösterna (en gång). Anropas efter att ljudet låsts upp; blockerar aldrig spelet. */
 export function preloadVoice(): void {
   const a = audioOut();
@@ -83,6 +91,7 @@ export function preloadVoice(): void {
   started = true;
   fetch(`${import.meta.env.BASE_URL}voice/${ENGINE_FILE}`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => a.ctx.decodeAudioData(b)).then((buf) => { engineBuf = buf; }).catch(() => { /* saknas ljudet: spelet fortsätter utan det */ });
   for (const id of IDS) {
+    if (skipReserve && (id === 'command0' || id === 'ack0')) continue;
     fetch(`${import.meta.env.BASE_URL}voice/${DEF[id].file}`)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
       .then((b) => a.ctx.decodeAudioData(b))

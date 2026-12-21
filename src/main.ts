@@ -18,7 +18,8 @@ import { preloadMusic, startMusic, toggleMusic, setMusicLevel, restartMusic } fr
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { showStageIntro, STAGE_TOTAL } from './stageintro';
-import { playClip, startArrivalSound, type ArrivalSound } from './voice';
+import { playClip, startArrivalSound, setDialogFiles, hasVoice, voiceDuration, type ArrivalSound, type VoiceId } from './voice';
+import { PAIRS, chooseDialog, commitDialog } from './missiondialog';
 import { skipTitle, titleVisible, titleStage, setShipPicker, menuMove, menuActivate, menuBack, revealMenu, selectBack, selectMove, selectFocus, selectActivate } from './titlescreen';
 import { PICKABLE, savedShip, saveShip } from './shipchoice';
 import type { ShipModelId } from './shipmodel';
@@ -278,6 +279,8 @@ let musicOn = false; // musiken är av i menyn och startar när banan visar sitt
 // Uppdragsintro (bana 1, första starten, PC): svart skärm, radioknaster, kommandorösten (staden tonas fram, STAGE 1), skeppets entré, bekräftelse; banmusik och kontroll direkt när den slutar. Av vid PLAY AGAIN, andra banor och mobil (dev: &intro=0).
 let mission: 'off' | 'pre' | 'squelch' | 'command' | 'entry' | 'ack' = !restarting && !IS_MOBILE && params.level === 1 && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('intro') === '0') ? 'pre' : 'off';
 let missionVeil: HTMLDivElement | null = null;
+let cmdId: VoiceId = 'command', ackId: VoiceId = 'ack';
+if (mission === 'pre') { const dlg = PAIRS[chooseDialog(import.meta.env.DEV ? Number(new URLSearchParams(window.location.search).get('dialog')) || 0 : 0)]; setDialogFiles(dlg.command, dlg.ack); } // vilket dialogpar (förladdas); dev: &dialog=1..9
 if (mission === 'pre') { missionVeil = document.createElement('div'); Object.assign(missionVeil.style, { position: 'fixed', inset: '0', zIndex: '7', background: '#000', pointerEvents: 'none', opacity: '1' }); document.body.append(missionVeil); }
 const ENGINE_FADE_LEAD = 0.6; // s före stopp: utklingningen börjar
 let engineSfx: ArrivalSound | null = null, engineFading = false;
@@ -288,12 +291,14 @@ function missionRelease(): void { // bekräftelsen är slut: fiender, kontroll o
 }
 function missionStart(): void {
   mission = 'squelch';
+  commitDialog(); // historiken: paret räknas som spelat nu
   setTimeout(() => { // menymusiken har tonat ut (1 s): inget överlapp
     playClip('squelch', () => {
       mission = 'command';
-      showStageIntro(1); // STAGE 1 under kommandorösten, staden tonas fram samtidigt
+      if (!(hasVoice('command') && hasVoice('ack')) && hasVoice('command0') && hasVoice('ack0')) { cmdId = 'command0'; ackId = 'ack0'; } // det valda paret kunde inte laddas: originalparet (hela paret, aldrig blandat)
+      showStageIntro(1, Math.min(STAGE_TOTAL, voiceDuration(cmdId) || STAGE_TOTAL)); // STAGE 1 under kommandorösten, staden tonas fram samtidigt
       if (missionVeil) { missionVeil.style.transition = 'opacity 2.2s ease-out'; missionVeil.style.opacity = '0'; }
-      playClip('command', () => { mission = 'entry'; game.entryGo = true; engineSfx = startArrivalSound(); engineFading = false; });
+      playClip(cmdId, () => { mission = 'entry'; game.entryGo = true; engineSfx = startArrivalSound(); engineFading = false; });
     });
   }, 1000);
   setTimeout(missionRelease, 45000); // skydd: ingenting får hålla spelet för alltid
@@ -338,7 +343,7 @@ function frame(now: number): void {
   if (!title) stopMenuMusic(); // banan har börjat: menymusiken tonas ut och banmusiken tar över
   if (!title && !entered) { entered = true; game.ship.arrive = ARRIVE_TIME; if (mission === 'pre') missionStart(); }
   if (mission === 'entry' && engineSfx && !engineFading && game.ship.arrive <= ENGINE_FADE_LEAD) { engineFading = true; engineSfx.fade(Math.max(0.03, game.ship.arrive)); } // ljudet tonas ut efter skeppets verkliga rörelse och är tyst när det stannar
-  if (mission === 'entry' && game.ship.arrive <= 0) { mission = 'ack'; playClip('ack', missionRelease); } // skeppet är på plats: bekräftelsen
+  if (mission === 'entry' && game.ship.arrive <= 0) { mission = 'ack'; playClip(ackId, missionRelease); } // skeppet är på plats: bekräftelsen
   const holding = intro || title || needsRotate(); // spelet står still under studiobilden och startbilden, och när telefonen är stående
   if (pendingStage && !holding) { if (mission !== 'off') { game.holdIntro(1e9); pendingStage = 0; } else { showStageIntro(pendingStage); game.holdIntro(STAGE_TOTAL); pendingStage = 0; musicOn = true; startMusic(); } } // banintro: STAGE N och namnet; inga fiender förrän texten är borta
 

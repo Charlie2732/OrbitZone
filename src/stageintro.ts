@@ -22,7 +22,7 @@ export const stageInfo = (level: number): StageInfo => STAGES[level] ?? STAGES[1
 let current: HTMLElement | null = null;
 
 /** Visar banintrot för en bana. Ett pågående intro ersätts. */
-export function showStageIntro(level: number): void {
+export function showStageIntro(level: number, total = STAGE_TOTAL): void { // total: kortare varaktighet när kommandorösten är kortare (samma förhållande mellan inton, stillastående och utton)
   const info = stageInfo(level);
   current?.remove();
   const box = document.createElement('div');
@@ -47,6 +47,6 @@ export function showStageIntro(level: number): void {
   document.body.append(box);
   current = box;
   const a = STAGE_FADE_IN / STAGE_TOTAL, b = (STAGE_FADE_IN + STAGE_HOLD) / STAGE_TOTAL;
-  const anim = box.animate([{ opacity: 0, offset: 0 }, { opacity: 1, offset: a }, { opacity: 1, offset: b }, { opacity: 0, offset: 1 }], { duration: STAGE_TOTAL * 1000, fill: 'forwards' });
+  const anim = box.animate([{ opacity: 0, offset: 0 }, { opacity: 1, offset: a }, { opacity: 1, offset: b }, { opacity: 0, offset: 1 }], { duration: total * 1000, fill: 'forwards' });
   anim.onfinish = () => { box.remove(); if (current === box) current = null; };
 }
