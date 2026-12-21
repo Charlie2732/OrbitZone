@@ -13,6 +13,12 @@
 export const INT_STALK = 0, INT_SETUP = 1, INT_STRIKE = 2, INT_BREAK = 3, INT_RECOVER = 4, INT_SEARCH = 5;
 export const INT_NAMES = ['Stalk', 'Setup', 'Strike', 'Break', 'Recover', 'Search'];
 export const INT_THINK = 0.2;
+/**
+ * Flight Flow (godkänd): (1) efter en genomförd förbiflygning fortsätter Interceptor framåt i anfallets riktning i en båge och bromsar in, i stället för att tvärvända tillbaka mot dig;
+ * bågen går åt samma håll i höjd som förbiflygningen, och nästa anflygning börjar från den sidan och den höjdnivån. (2) I Stalk följer den inte varje liten höjdändring hos dig (dödzon INT_Y_DEAD enheter).
+ * Avbrutna anfall (ingen förbiflygning) bryter som förut. Fart, vapen, attackplatser, passagemarginal, säkerhetsavböjning och Cloak-regler är oförändrade.
+ */
+export const INT_Y_DEAD = 2.5;
 
 function hash(n: number, k: number): number { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
@@ -24,7 +30,7 @@ export class IntBrain {
   aggr = 0.5; risk = 0.5; agility = 0.5; prec = 0.5; react = 0.5; patience = 0.5;
   strikeSpeed = 22; stalkSpeed = 16; k = 4.5; kBreak = 3; vyBreak = 10; margin = 1; lateBreak = 0; standoff = 34; dodgeP = 0.45;
   /** Plan: sida (±1) att stå på, vilken väg anfallet går (sx = ±1), höjdsida för förbiflygningen, bryt upp/ner, senaste sida. */
-  side = 1; lastSide = 0; sx = 1; passSide = 1; breakDir = 1; yBand = 5; frozen = false; frozenY = 0; passMargin = 4; predY = 0; planned = false; dirT = 0; passT = 0; hard = 0;
+  side = 1; lastSide = 0; sx = 1; passSide = 1; breakDir = 1; yBand = 5; fwd = false; frozen = false; frozenY = 0; passMargin = 4; predY = 0; planned = false; dirT = 0; passT = 0; hard = 0;
   /** Sedd bild av spelarens rörelse. */
   emaV = 0; emaVy = 0; emaDir: 1 | -1 = 1;
   /** Utdata varje bildruta (önskad fart i enheter/s) och inställningstakt. */
@@ -50,7 +56,7 @@ export function intRoll(b: IntBrain, seed: number): void {
   b.standoff = 30 + 12 * hash(seed, 22);
   b.dodgeP = 0.3 + 0.3 * b.react;
   b.side = hash(seed, 23) < 0.5 ? -1 : 1; b.lastSide = 0; b.passSide = hash(seed, 24) < 0.5 ? -1 : 1; b.breakDir = hash(seed, 25) < 0.5 ? -1 : 1;
-  b.emaV = 0; b.emaVy = 0; b.emaDir = 1; b.frozen = false; b.hard = 0; b.dir = 1; b.wantVx = 0; b.wantVy = 0; b.gain = 4;
+  b.emaV = 0; b.emaVy = 0; b.emaDir = 1; b.frozen = false; b.fwd = false; b.hard = 0; b.dir = 1; b.wantVx = 0; b.wantVy = 0; b.gain = 4;
   b.bState = 0; b.bT = 0; b.bN = 0; b.bDone = false; b.bReady = 0; b.flashT = 0;
   b.bSpeed = 22 + 4 * hash(seed, 26);              // projektilfart 22–26 u/s
   b.bCool = 6 + 4 * hash(seed, 27);                // nedkylning 6–10 s
@@ -125,13 +131,13 @@ export function intSteer(
     }
     case INT_STALK: { // flyger till en utgångspunkt på ena sidan om dig, utom skjutavstånd, och väljer läge
       const want = b.side * b.standoff, dxs = rx + want; // utgångspunktens sidled relativt fienden (spelaren ligger rx bort)
-      const bandY = shipY + b.yBand * (b.passSide) - eY;
+      const band0 = shipY + b.yBand * (b.passSide) - eY, bandY = band0 > INT_Y_DEAD ? band0 - INT_Y_DEAD : band0 < -INT_Y_DEAD ? band0 + INT_Y_DEAD : 0; // Flight Flow: följer inte varje liten höjdändring
       vx = clamp(dxs * 0.8, -b.stalkSpeed, b.stalkSpeed); vy = clamp(bandY * 0.9, -9, 9);
       gain = 3.2 + 0.4 * b.k;
       if (b.stateT <= 0 && Math.abs(dxs) < 7 && slotOk && adx > 18 && adx < 52) { // öppning: på plats och en attackplats är ledig
         b.planned = false;
         if (planPass(b, adx, shipY, shipVelY, eY, contact, ymin, ymax) === 0) { pickSide(b); b.stateT = 0.9; b.yBand = 4 + 3 * rand(b); b.passSide = shipY > (ymin + ymax) / 2 ? -1 : 1; break; } // inget utrymme för en säker förbiflygning: ny vinkel i stället för ett anfall
-        b.state = INT_SETUP; b.stateT = (0.5 + 0.4 * b.patience) * (1.15 - 0.4 * b.aggr); b.sx = sgn; b.frozen = false; b.yBand = 4 + 3 * rand(b);
+        b.fwd = false; b.state = INT_SETUP; b.stateT = (0.5 + 0.4 * b.patience) * (1.15 - 0.4 * b.aggr); b.sx = sgn; b.frozen = false; b.yBand = 4 + 3 * rand(b);
       }
       break;
     }
@@ -152,14 +158,14 @@ export function intSteer(
       const yT = b.frozen ? b.frozenY : shipY + b.passSide * b.passMargin * smooth(46, 30, ahead) + clamp(shipVelY, -9, 9) * (ahead / b.strikeSpeed) * 0.4 * (0.5 + 0.5 * b.prec);
       vx = b.sx * b.strikeSpeed; vy = clamp((yT - eY) * 2.4, -14, 14);
       gain = b.k * 1.4;
-      if (ahead < -(6 + 9 * b.aggr + 4 * b.lateBreak)) { b.state = INT_BREAK; b.stateT = 0.9 + 0.7 * rand(b) + b.lateBreak; b.hard = Math.abs(ex) / 22; b.breakDir = (eY > (ymin + ymax) / 2 ? -1 : 1) * (rand(b) < 0.8 ? 1 : -1); }
+      if (ahead < -(6 + 9 * b.aggr + 4 * b.lateBreak)) { b.state = INT_BREAK; b.stateT = 0.9 + 0.7 * rand(b) + b.lateBreak; b.hard = Math.abs(ex) / 22; b.breakDir = (eY > (ymin + ymax) / 2 ? -1 : 1) * (rand(b) < 0.8 ? 1 : -1); b.fwd = true; b.side = b.sx === 1 ? 1 : -1; b.breakDir = b.passSide; } // Flight Flow: genomförd förbiflygning, den bryter ut framåt
       else if (b.stateT <= 0 || ahead < -40) { b.state = INT_BREAK; b.stateT = 0.8; b.hard = 1; }
       break;
     }
     case INT_BREAK: { // kontrollerat avbrott: en båge upp eller ner och tillbaka, aldrig en tvär vändning
       const room = b.breakDir > 0 ? ymax - eY : eY - ymin;
       const dir = room < 4 ? -b.breakDir : b.breakDir;
-      vx = -b.sx * (8 + 6 * b.agility); vy = dir * b.vyBreak;
+      vx = (b.fwd ? b.sx : -b.sx) * (8 + 6 * b.agility); vy = dir * b.vyBreak; // Flight Flow (fwd): fortsätter i anfallets riktning och bromsar in, ingen tvärvändning
       gain = b.kBreak;
       if (b.stateT <= 0) { b.state = INT_RECOVER; b.stateT = (0.8 + 0.5 * rand(b)) + 0.35 * b.hard + 0.8 * b.lateBreak; }
       break;
@@ -167,7 +173,7 @@ export function intSteer(
     case INT_RECOVER: { // sårbar: långsam, ingen väjning, drar sig mot en ny vinkel
       vx = clamp((rx + b.side * b.standoff) * 0.3, -6, 6); vy = clamp((shipY + b.yBand * b.passSide - eY) * 0.4, -3, 3);
       gain = 2;
-      if (b.stateT <= 0) { pickSide(b); b.state = INT_STALK; b.stateT = 0.5 + 0.8 * rand(b); b.passSide = b.passSide === 1 ? -1 : 1; }
+      if (b.stateT <= 0) { const keep = b.fwd; if (b.fwd) { b.fwd = false; b.lastSide = b.side; } else pickSide(b); b.state = INT_STALK; b.stateT = 0.5 + 0.8 * rand(b); b.passSide = keep ? (eY >= shipY ? 1 : -1) : b.passSide === 1 ? -1 : 1; } // Flight Flow: nästa anflygning börjar från sidan där utbrytningen slutade
       break;
     }
   }
