@@ -10,6 +10,9 @@ Phantom Mark II (`klinga`) är spelets enda spelbara skepp (testskeppet `skepp2`
 - Sänk aldrig grafiken (upplösning, modeller, effekter) utan att fråga mig.
 - Innan push: lista exakt vad du har ändrat och vilka filer.
 - Pusha bara när jag skriver "pusha".
+- Tidsgräns: varje uppgift får ta högst 40 minuters arbetstid, inklusive implementation, tester och verifiering (om inte uppgiften anger en kortare gräns). Stoppa och rapportera innan gränsen överskrids.
+- Stabil FPS och jämna frametider är obligatoriska. Inga prestandaregressioner, ingen microstutter och inga försämringar av grafiken accepteras.
+- Ändra aldrig något utanför den godkända uppgiften.
 - Visuella ändringar: ta själv en skärmbild och titta på den innan du säger att det är klart. Kör `node scripts/screenshot.mjs "<url-parametrar>" "<steg>" <prefix>` (se skriptets huvud; dev-servern på port 5199 måste köra), läs bilden i `screenshots/`, beskriv vad du ser, jämför med det som önskades (till exempel texturen i `public/vfx/`) och fixa tills det stämmer.
 - Skärmbildsmappen `screenshots/` töms automatiskt av skriptet i början av varje körning, så bara den senaste körningens bilder finns kvar. Spara inget där som ska behållas.
 
