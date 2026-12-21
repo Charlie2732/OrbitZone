@@ -14,6 +14,13 @@ export const GEM_NAMES = ['Survey', 'Position', 'Hold', 'Probe', 'Disengage', 'C
 export const GEM_THINK = 0.2, GEM_WIN = 12;
 /** Minsta planerade passagemarginal i höjd vid ett Probe-anfall (enheter). */
 export const GEM_MIN_PASS = 3.5;
+/**
+ * Composed Flight (godkänd). Tre avgränsade ändringar av rörelsen, inga nya tillstånd:
+ * (1) Gemini kopierar inte din höjdfart: framkopplingen i höjd är 30 % av originalets i Survey, Position, Hold och Counter (sidled oförändrad), så den speglar inte varje höjdrörelse.
+ * (2) I Hold står den stilla på sin plats: det lilla sinusvandrandet är borta och höjdfel under 1,5 enheter korrigeras inte.
+ * (3) Efter ett Cryo-skott (Counter) stannar den kvar i sin zon i stället för att först flyga tillbaka till observationsplatsen och sedan vidare: nästa förflyttning är ompositioneringen inför nästa anfall.
+ * Tider, fart, Cryo Pulse, Probe, säkerhetsavböjning, observation och Cloak-regler är oförändrade.
+ */
 
 function hash(n: number, k: number): number { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
@@ -21,6 +28,8 @@ const smooth = (a: number, b: number, v: number): number => { const t = clamp((v
 
 export class GemBrain {
   seed = -1; state = GEM_SURVEY; stateT = 1.5; acc = 0; think = 0; rnd = 1;
+  /** Composed Flight: Counter följer på ett Cryo-skott (den stannar då kvar i sin zon). */
+  stay = false;
   /** Personlighet och härledda värden (alla ur seed). */
   patience = 0.5; prec = 0.5; caution = 0.5; react = 0.5; aggr = 0.5; arc = 0.7; arcSide: 1 | -1 = 1;
   cruise = 11; repo = 16; probeSpeed = 14; probeT = 1; surveyT = 1.5; posT = 2; holdT = 1.8; counterT = 1.5; predT = 2; predErr = 1; standoff = 32; reach = 22; cutY = 0; dodgeP = 0.4;
@@ -56,7 +65,7 @@ export function gemRoll(b: GemBrain, seed: number): void {
   b.standoff = 28 + 10 * hash(seed, 29); b.reach = 18 + 8 * hash(seed, 30); b.cutY = hash(seed, 31) * 2 - 1;
   b.dodgeP = 0.3 + 0.3 * b.react; b.disT = 0.6 + 0.3 * hash(seed, 32);
   b.side = hash(seed, 33) < 0.5 ? -1 : 1; b.zone = 0; b.lastZone = -1; b.yBand = 4 * (hash(seed, 34) * 2 - 1);
-  b.n = 0; b.head = 0; b.mx = 0; b.my = 0; b.vol = 0; b.px = 0; b.py = 0; b.errX = 0; b.errY = 0; b.wrong = false;
+  b.stay = false; b.n = 0; b.head = 0; b.mx = 0; b.my = 0; b.vol = 0; b.px = 0; b.py = 0; b.errX = 0; b.errY = 0; b.wrong = false;
   b.cState = 0; b.cT = 0; b.cFire = false; b.cReady = 4 * hash(seed, 35); b.cSpeed = 14 + 3 * hash(seed, 36); b.cWarn = 0.8 + 0.2 * hash(seed, 37); b.cCoolLen = 10 + 4 * hash(seed, 38); // Cryo: fart 14–17, förvarning 0,8–1 s, nedkylning 10–14 s
   b.stateT = b.surveyT; b.wantVx = 0; b.wantVy = 0; b.gain = 3; b.dir = 1;
 }
@@ -147,11 +156,11 @@ export function gemSteer(
       break;
     }
     case GEM_HOLD: {
-      tx = b.px + b.zx + 1.2 * Math.sin(time * 0.9 + b.seed * 2); ty = b.py + b.zy + 0.8 * Math.sin(time * 1.3 + b.seed * 5); sp = b.cruise * 0.8; ff = 0.9; arcK = 0.3;
+      tx = b.px + b.zx; ty = b.py + b.zy; sp = b.cruise * 0.8; ff = 0.9; arcK = 0.3;
       if (b.cState === 1) { // Cryo Pulse laddar (förvarning): den håller sin position tills skottet går, eller avbryter om du rusar mot den
         b.cT -= dt;
         if (dist < 10) { b.cState = 0; b.state = GEM_DISENGAGE; b.stateT = b.disT; }
-        else if (b.cT <= 0) { b.cState = 0; b.cFire = true; b.state = GEM_COUNTER; b.stateT = b.counterT; } // ett skott per anfall, sedan sårbar
+        else if (b.cT <= 0) { b.cState = 0; b.cFire = true; b.stay = true; b.state = GEM_COUNTER; b.stateT = b.counterT; } // ett skott per anfall, sedan sårbar
       }
       else if (dist < 12) { b.state = GEM_DISENGAGE; b.stateT = b.disT; } // du rusar mot den: bryter i god tid
       else if (b.stateT <= 0 && cryoOk && dist > 14 && dist < 40 && rand(b) < 0.7) { b.cState = 1; b.cT = b.cWarn; } // Cryo Pulse i stället för Probe
@@ -177,8 +186,10 @@ export function gemSteer(
       break;
     }
     case GEM_COUNTER: {
-      tx = b.side * b.standoff; ty = b.yBand; sp = b.cruise * 0.45; ff = 0.2; arcK = 0.5;
+      if (b.stay) { tx = b.px + b.zx; ty = b.py + b.zy; } else { tx = b.side * b.standoff; ty = b.yBand; } // Composed Flight: stannar kvar i sin zon efter ett Cryo-skott (efter Probe och Disengage som förut)
+      sp = b.cruise * 0.45; ff = 0.2; arcK = 0.5;
       if (b.stateT <= 0) {
+        b.stay = false;
         if (rand(b) < 0.6) enterPosition(b, shipY, ymin, ymax);
         else { b.state = GEM_SURVEY; b.stateT = b.surveyT; b.side = rand(b) < 0.5 ? -1 : 1; }
       }
@@ -189,10 +200,11 @@ export function gemSteer(
     }
   }
   if (b.state !== GEM_PROBE) ty = clamp(ty, ymin + 0.8 - shipY, ymax - 0.8 - shipY); // mål inom banans höjdgränser
-  const exx = tx - px, eyy = ty - py, d = Math.hypot(exx, eyy) || 1;
+  const calm = (b.state === GEM_SURVEY || b.state === GEM_POSITION || b.state === GEM_HOLD || b.state === GEM_COUNTER);
+  const exx = tx - px, eyy = calm && b.state === GEM_HOLD && Math.abs(ty - py) < 1.5 ? 0 : ty - py, d = Math.hypot(exx, eyy) || 1;
   const ang = b.arcSide * b.arc * arcK * smooth(2, 22, d), ca = Math.cos(ang), sa = Math.sin(ang);
   const dx = exx / d, dy = eyy / d, vdx = ca * dx - sa * dy, vdy = sa * dx + ca * dy, speed = Math.min(sp, 1.6 * d + 1.5);
-  let vx = (abs ? 0 : shipVx * ff) + vdx * speed, vy = (abs ? 0 : shipVy * ff) + vdy * speed;
+  let vx = (abs ? 0 : shipVx * ff) + vdx * speed, vy = (abs ? 0 : shipVy * ff * (calm ? 0.3 : 1)) + vdy * speed;
   // Säkerhetsavstånd: förutsäger närmaste passage (0,8 s) och böjer av mjukt, en enda signal. I ett planerat Probe går avböjningen åt planerad sida.
   {
     const rvx = ex - shipVx, rvy = eVy - shipVy, vv = rvx * rvx + rvy * rvy;
