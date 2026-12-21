@@ -69,6 +69,8 @@ export class Tactics {
   cls = CL_FREE; dir = 1; speed = 0;
   /** AV som standard: första mätningen visade att råden gav färre fiender framför spelaren och ingen mindre förföljelse (se tests/unit/tactics.test.ts). */
   anchors = true;
+  /** Enforcer Tactical Interception (PÅ som standard; fältet finns kvar för före/efter-jämförelse i test): vid ihållande flykt får EN Enforcer åt gången ett avskärningsråd framför spelarens färdväg (samma råd som Interceptor och Gemini redan får). enfPlans räknar utdelade råd. */
+  enfIntercept = true; enfPlans = 0;
   private candCls = CL_FREE; private candN = 0; private nextThink = 0;
   private rvx = new Float32Array(RING); private rvy = new Float32Array(RING); private rth = new Float32Array(RING); private ry = new Float32Array(RING); private rn = 0; private rh = 0;
   // enhetsdata (fylls av Game var 0,25 s)
@@ -122,14 +124,26 @@ export class Tactics {
     const mid = (ymin + ymax) / 2, up = y < mid ? 1 : -1; // bandet på sidan med mest rum
     const yF = Math.min(ymax - 1, Math.max(ymin + 1, y + my * 2));
     let cth = 0; for (let i = 0; i < n; i++) cth += wrap(this.rth[i] - th); cth = th + cth / n; // mitten av svängarna
+    // Enforcer-avskärning: högst en åt gången. Den som snabbast kan stå framför färdvägen väljs (rakt emot om den redan ligger framför, annars andra vägen runt cylindern efter lång, jämn flykt). O(n), inga allokeringar.
+    let enfPick = -1;
+    if (this.enfIntercept && this.cls === CL_FLEE) {
+      let busy = false, bestT = 1e9; const cap = ANCHOR_CAP[K_ENF];
+      for (let k = 0; k < this.m; k++) { if (this.ek[k] !== K_ENF) continue; const id = this.ids[k];
+        if (this.lockW[id] > 0 && this.lockUntil[id] > time && this.lockTok[id] === this.etok[k]) { busy = true; break; }
+        if (this.epr[k]) continue;
+        const ahead = wrap(this.ex[k] - th) * R * this.dir; let T = 1e9;
+        if (ahead > 26 && ahead < 140) T = ahead / (this.speed + cap); else if (longOk && ahead <= 26) { T = (C - Math.max(0, -ahead)) / (cap + this.speed); if (T > 16) T = 1e9; }
+        if (T < bestT) { bestT = T; enfPick = k; } }
+      if (busy) enfPick = -1;
+    }
     let gslot = 0; // gemensam räknare: tre höjdband, sedan förskjutning i sidled, så att inga två råd hamnar i samma skottlinje (O(n), ingen parvis jämförelse)
     for (let k = 0; k < this.m; k++) {
       const id = this.ids[k], kind = this.ek[k], slot = seen[kind]++;
-      if (this.lockUntil[id] > time && this.lockTok[id] === this.etok[k] && this.lockCls[id] === this.cls) { if (this.lockW[id] > 0) { if (time - this.lockSince[id] > 7) { this.lockW[id] = 0; this.lockUntil[id] = time + 3; } else gslot++; } continue; } // högst 7 s i sträck med samma uppdrag: ingen ska bli passiv av ett positionsmål // fortfarande låst
+      if (this.lockUntil[id] > time && this.lockTok[id] === this.etok[k] && this.lockCls[id] === this.cls) { if (this.lockW[id] > 0) { if (time - this.lockSince[id] > (kind === K_ENF ? 16 : 7)) { this.lockW[id] = 0; this.lockUntil[id] = time + 3; } else gslot++; } continue; } // högst 7 s i sträck med samma uppdrag: ingen ska bli passiv av ett positionsmål // fortfarande låst
       if (this.lockW[id] <= 0 || this.lockTok[id] !== this.etok[k]) this.lockSince[id] = time;
       this.lockTok[id] = this.etok[k]; this.lockCls[id] = this.cls; this.lockW[id] = 0; this.lockUntil[id] = time + 0.5; // standard: inget råd, försök igen snart
       if (this.epr[k]) continue; // pressad: sköter sig själv
-      if (kind === K_ENF || kind === K_HUN) continue; // rollbaserat: trycket (Enforcer) och öppningarna (Hunter) styrs av kamraternas manövrer i entities, inte av positionsråd
+      if (kind === K_HUN || (kind === K_ENF && k !== enfPick)) continue; // rollbaserat (Enforcer får bara råd som utvald avskärare, se ovan): trycket (Enforcer) och öppningarna (Hunter) styrs av kamraternas manövrer i entities, inte av positionsråd
       const side = (id & 1) ? 1 : -1, spread = (slot - (cnt[kind] - 1) / 2) * 9, d = this.dir, dxE = wrap(this.ex[k] - th) * R;
       let lth = 0, ly = yF, w = 0, tArr = 4;
       if (this.cls === CL_FLEE) {
@@ -154,6 +168,7 @@ export class Tactics {
       ly = Math.min(ymax - 1, Math.max(ymin + 1, ly));
       const dE = Math.min(Math.abs(wrap(lth - this.ex[k])) * R, C - Math.abs(wrap(lth - this.ex[k])) * R); // kortaste vägen runt cylindern
       if (dE / ANCHOR_CAP[kind] > tArr + 1.0) continue; // går inte att nå med fiendens egen fart: inget råd
+      if (kind === K_ENF) this.enfPlans++;
       this.lockTh[id] = lth; this.lockY[id] = ly; this.lockW[id] = w; this.lockUntil[id] = time + (this.cls === CL_FLEE ? 3.5 : 2.2) + 0.8 * ((id * 7 % 5) / 5);
     }
   }

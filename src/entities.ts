@@ -15,7 +15,7 @@ import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRI
 import { avoidVector } from './collision';
 import { WaveDirector, WD_ALERT, WD_SWARM, WD_HEAVY, WD_QUIET, WD_WARNING, WD_BOSS, WD_MAX_ALIVE } from './wavedirector';
 import { Coordinator, Tactics, ANCHOR_CAP, K_ENF, K_INT, K_GEM, K_HUN, W_ENF, W_INT, W_GEM, W_HUN } from './coordinator';
-import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS } from './enforcerai';
+import { ENF_ENGAGE, EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS } from './enforcerai';
 import { HUN_LANCE_MIN, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT, HUN_STALK, HUN_SHADOW, HUN_DISENGAGE } from './hunterai';
 import { GemBrain, gemRoll, gemThink, gemObserve, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE, GEM_SURVEY, GEM_POSITION, GEM_DISENGAGE, GEM_COUNTER } from './geminiai';
 
@@ -1491,6 +1491,10 @@ export class Game {
         const kc = e.kind === 'skold' ? K_ENF : e.kind === 'spets' ? K_INT : e.kind === 'tvilling' ? K_GEM : K_HUN, cap = ANCHOR_CAP[kc], w = this.tac.lockW[e.cid];
         const vx = Math.max(-cap, Math.min(cap, angleDiff(this.tac.lockTh[e.cid], e.theta) * RADIUS * 0.6)) / RADIUS, vy = Math.max(-6, Math.min(6, (this.tac.lockY[e.cid] - e.y) * 0.8));
         wantTheta += (vx - wantTheta) * w; wantY += (vy - wantY) * w;
+        if (kc === K_ENF && e.eb && this.tac.cls === 1 && this.tac.enfIntercept) { // avskärningens syfte är att stänga vägen: när du närmar dig (14–40 enheter framför dig, uppfattat läge) går Enforcern direkt till Engage, där dess vanliga villkor för laddning gäller (avstånd, höjd, attackbudget, nedkylning, förvarning)
+          const ahead = angleDiff(e.theta, ship.theta) * RADIUS * ship.facing;
+          if (ahead > 14 && ahead < 40) { e.eb.state = ENF_ENGAGE; e.eb.stateT = 4; }
+        }
         if (kc === K_INT && e.ib && this.tac.cls === 1) { // avskärningens syfte är ett anfall: framme 18–46 enheter framför spelaren går Interceptorn direkt in i Setup (brainens egna villkor och marginaler gäller)
           const ahead = angleDiff(e.theta, this.ship.theta) * RADIUS * this.ship.facing;
           if (ahead > 18 && ahead < 46) e.ib.stateT = Math.min(e.ib.stateT, 0.1);
