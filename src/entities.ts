@@ -2207,11 +2207,11 @@ export class Game {
    * Avbryts vid Cloak och om du kommer närmare än 10 enheter; läser bara perceive() via fireCryo.
    */
   private guardCryo(e: Enemy, dt: number, hooks: Hooks): void {
-    const b = e.gb ?? (e.gb = new GemBrain()), ship = this.ship;
+    const b = e.gb ?? (e.gb = new GemBrain()), ship = this.perceive(e.phase); // bara det den här individen uppfattar: senast sedda läge under Stealth och under den egna återupptäcktstiden efteråt (som den vanliga hjärnan)
     if (b.seed !== e.phase) gemRoll(b, e.phase);
     // observationen fortsätter under vaktpasset (samma takt, ca 5 Hz, och samma källa som den vanliga hjärnan), så siktet bygger på aktuell rörelse; osynlig: ingen sampling, och observationen börjar om när du syns igen
     b.think -= dt;
-    if (b.think <= 0) { b.think = GEM_THINK * (0.9 + 0.2 * b.patience); if (this.aiCloaked) { b.n = 0; b.head = 0; } else gemObserve(b, ship.velTheta * RADIUS, ship.velY); }
+    if (b.think <= 0) { b.think = GEM_THINK * (0.9 + 0.2 * b.patience); if (this.aiCloaked) { b.n = 0; b.head = 0; b.mx = 0; b.my = 0; b.vol = 0; } else gemObserve(b, ship.velTheta * RADIUS, ship.velY); }
     const dist = Math.hypot(angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y), wasChg = b.cState === 1;
     if (wasChg) {
       this.coord.hold();

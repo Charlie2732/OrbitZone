@@ -78,4 +78,28 @@ describe('kristallvaktande Gemini (bana 1) behåller Cryo Pulse', () => {
     for (let i = 0; i < 120; i++) { keep(); g.update(1 / 120, { moveX: 0, moveY: 0, fire: false, dodge: i < 2 } as never, h); if ((g as unknown as { aiCloaked: boolean }).aiCloaked && i > 30) { cloakFrames++; nMax = Math.max(nMax, brain().n); } }
     expect(cloakFrames).toBeGreaterThan(0); expect(nMax).toBe(0);
   });
+  it('återupptäckt efter Stealth: vakten läser bara perceive(), så din dolda rörelse syns inte i observationen förrän dess egen reaktionstid har gått', () => {
+    const { g, keep } = mk(1), { h, r } = mkHooks(); r.g = g; g.burst = true; const e = g.enemies[0];
+    const fly = (t: number) => (Math.floor(t / 1.2) % 2 === 0 ? 0.5 : -0.5);
+    for (let i = 0; i < 120 * 3; i++) { keep(); g.update(1 / 120, { moveX: 0, moveY: fly(i / 120), fire: false } as never, h); }
+    expect(e.guard).toBeTruthy(); expect(e.gb!.n).toBe(12);
+    let phase = 0, blindAfter = 0, leak = 0, leakT = -1, stale = 0, movedHidden = 0, cloakStart = -1, cloakEnd = -1, seenAgain = -1; const cloaked = () => (g as unknown as { aiCloaked: boolean }).aiCloaked;
+    for (let i = 0; i < 120 * 9; i++) {
+      const t = i / 120; keep(); g.update(1 / 120, { moveX: 0, moveY: fly(t + 3), fire: false, dodge: i < 2 } as never, h);
+      const p = g.perceive(e.phase), pv = p.velY, real = g.ship.velY, b = e.gb!;
+      if (phase === 0 && cloaked()) { phase = 1; cloakStart = t; }
+      if (phase === 1 && !cloaked()) { phase = 2; cloakEnd = t; }
+      if (phase >= 1 && phase < 3) { // dold, eller synlig men ännu inte återupptäckt av just den här individen
+        if (phase === 2 && pv !== 0) { phase = 3; seenAgain = t; continue; }
+        if (Math.abs(real) > 1) movedHidden++;
+        if (b.my !== 0 || b.mx !== 0) { if (t - cloakStart < 0.25) stale++; else { leak++; leakT = t; } } // ingen dold rörelse i observationen; den gamla bilden (från före Stealth) släpps vid nästa beslut, högst ca 0,2 s
+        if (phase === 2) blindAfter++;
+        expect(b.cState).toBe(0); // och ingen laddning hinner bli skott mot ett läge den inte ser (laddning avbryts vid Stealth)
+      }
+    }
+    expect(cloakEnd).toBeGreaterThan(4.5); expect(movedHidden).toBeGreaterThan(120 * 3); // du rörde dig verkligen medan du var dold
+    expect(seenAgain - cloakEnd).toBeGreaterThanOrEqual(0.4 - 0.02); expect(seenAgain - cloakEnd).toBeLessThanOrEqual(1.2 + 0.02); // den befintliga individuella reaktionstiden (0,4–1,2 s)
+    expect(blindAfter).toBeGreaterThan(40); expect(leak, `vid ${leakT.toFixed(2)} s`).toBe(0); expect(stale).toBeLessThanOrEqual(30);
+    expect(Math.abs(e.gb!.my) + e.gb!.n).toBeGreaterThan(0); // därefter observerar den igen
+  });
 });
