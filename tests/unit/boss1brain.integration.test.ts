@@ -237,6 +237,6 @@ describe('bot-simuleringar (90 s, flera frön)', () => {
         if (bot === 'still' || bot === 'strafe') expect(m.longestOut).toBeLessThan(12);
         if (bot === 'still') expect(m.contact).toBe(0); // bossen flyger aldrig in i en stillastående spelare
       }
-    });
+    }, bot === 'spam' ? 20000 : undefined); // "spam" har egen tidsgräns: tre bosskamper på 90 s tar ca 2 s ensamt och mer under full svit (standardgränsen är 5 s)
   }
 });

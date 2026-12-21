@@ -93,7 +93,7 @@ describe('Predictive Interception', () => {
       }
       expect(minGap).toBeGreaterThanOrEqual(MAN_LOCK - 0.05);
     }
-  });
+  }, 20000); // egen tidsgräns: tre bosskamper på 120 s tar ca 3 s ensamt och mer under full svit (standardgränsen är 5 s)
 
   it('interceptionen blockeras inte av den ordinarie Ambush-vilan (men den ordinarie vilan är oförändrad, 18 s)', () => {
     expect(TUNING.boss1AmbushCool).toBe(18);
