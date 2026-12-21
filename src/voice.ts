@@ -11,7 +11,8 @@ export type VoiceId =
   | 'online' | 'overdrive' | 'stealth' // steg 1
   | 'perfect' | 'overdriveReady' | 'stealthOff' | 'stealthReady' | 'shockwave' | 'firepower' | 'shieldOn' | 'shieldDown'
   | 'squelch' | 'command' | 'ack' | 'command0' | 'ack0' // uppdragsintrot (bana 1, första starten)
-  | 'hostiles' | 'heavy' | 'threat' | 'lastLife' | 'neutralized' | 'complete' | 'failed';
+  | 'hostiles' | 'heavy' | 'threat' | 'lastLife' | 'neutralized' | 'complete' | 'failed'
+  | 'secured' | 'nextOp'; // Mission Debrief (bana 1): Phantoms alternativa segerreplik och Commands svar
 
 // pri: 0 introduktion, 1 vanligt statusmeddelande, 2 lyckad förmågeaktivering, 3 Perfect Cloak, 4 kritiskt. gap = minsta tid (s) mellan två uppspelningar av samma meddelande.
 const DEF: Record<VoiceId, { file: string; pri: number; gap: number; wait?: boolean }> = {
@@ -38,6 +39,8 @@ const DEF: Record<VoiceId, { file: string; pri: number; gap: number; wait?: bool
   neutralized: { file: 'target_neutralized.mp3', pri: 4, gap: 10 },
   complete: { file: 'mission_complete.mp3', pri: 4, gap: 10, wait: true },
   failed: { file: 'mission_failed.mp3', pri: 4, gap: 10 },
+  secured: { file: 'phantom_sector_secured.mp3', pri: 4, gap: 10 },
+  nextOp: { file: 'command_next_operation_sahara_storm.mp3', pri: 4, gap: 10 },
 };
 const IDS = Object.keys(DEF) as VoiceId[];
 const buffers: Partial<Record<VoiceId, AudioBuffer>> = {};

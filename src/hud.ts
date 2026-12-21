@@ -221,7 +221,14 @@ const GAME_OVER_DELAY = 1500; // ms
 let restartHandler: (() => void) | null = null;
 /** PLAY AGAIN: main.ts registrerar en omstart på plats (utan sidomladdning, så modeller, texturer och världen redan finns). Utan den laddas sidan om som förut. */
 export function setRestartHandler(fn: () => void): void { restartHandler = fn; }
-function showEnd(title: string, sub: string, color: string, level: number, next?: () => void, stats?: EndStats): void {
+/** NEXT LEVEL på slutskärmen: knappen och om den är tillgänglig. Otillgänglig (Command talar): nedtonad, utan klickmarkör; utseendet ändras bara när läget byts. */
+let nextBtn: HTMLButtonElement | null = null, nextOn = true;
+function setNextReady(on: boolean): void {
+  if (on === nextOn && (!nextBtn || nextBtn.dataset.rdy === String(on))) return;
+  nextOn = on;
+  if (nextBtn) { nextBtn.dataset.rdy = String(on); nextBtn.style.opacity = on ? '' : '0.35'; nextBtn.style.cursor = on ? '' : 'default'; nextBtn.style.filter = on ? '' : 'grayscale(1)'; }
+}
+function showEnd(title: string, sub: string, color: string, level: number, next?: () => boolean | void, stats?: EndStats): void {
   end.innerHTML = '';
   const h = document.createElement('div'); h.textContent = title; h.style.color = color;
   const s = document.createElement('div'); s.textContent = sub; css(s, { font: '16px monospace', letterSpacing: '2px', color: '#c9c2e8', maxWidth: '80vw' });
@@ -237,7 +244,8 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
     end.append(box);
     if (stats.isNew) { const n = document.createElement('div'); n.textContent = 'NEW RECORD'; css(n, { font: 'bold 24px monospace', letterSpacing: '5px', color: '#ffe27a', textShadow: '0 0 14px #ffb020' }); end.append(n); }
   }
-  if (next) end.append(button('NEXT LEVEL', () => { end.style.display = 'none'; next(); }));
+  nextBtn = null;
+  if (next) { nextBtn = button('NEXT LEVEL', () => { if (next() === false) return; end.style.display = 'none'; }); end.append(nextBtn); const on = nextOn; nextOn = !on; setNextReady(on); } // false = inte ännu (Command talar): slutskärmen står kvar
   end.append(again);
   end.style.display = 'flex';
   endShownAt = performance.now();
@@ -246,7 +254,8 @@ function showEnd(title: string, sub: string, color: string, level: number, next?
 const HUD_FADE_LEAD = 0.22; // HUD:en tonar in (200 ms) under de sista ca 0,2 s av skeppets entré och är fullt synlig när du får kontroll
 
 /** Anropas varje bildruta. Rör bara DOM när något ändrats. */
-export function updateHud(game: Game, nextLevel: () => void): void {
+export function updateHud(game: Game, nextLevel: () => boolean | void, nextReady = true): void {
+  setNextReady(nextReady);
   if (!bar.isConnected) {
     const r1 = hudRow(1.25), r2 = hudRow(3.1), r3 = hudRow(4.6), div = document.createElement('span'), lifeLabel = hudLabel('LIVES');
     css(div, { width: '1px', height: H(1.3), background: 'rgba(120,230,255,0.45)', margin: `0 ${H(0.3)}` });

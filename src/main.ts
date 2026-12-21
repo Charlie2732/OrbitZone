@@ -49,10 +49,25 @@ game.onScreen = (theta) => renderer.isVisibleTheta(theta); // Hunters Predator L
 if (params.level === 1) renderer.preloadDrone(); // bana 1:s topp har en tung drönare
 const particles = new Particles();
 const pops = makePops((theta, y, out) => renderer.project(theta, y, out)); // poängsiffror där fiender dör
+/**
+ * Mission Debrief (bossen på bana 1 besegrad): Phantom säger antingen "Target neutralized" + "Mission complete" eller "Sector secured" (50/50), och Command svarar alltid med nästa uppdrag.
+ * Varje replik startar när den föregående faktiskt har spelat klart (ljudets egen slut-händelse), så inget överlappar eller klipps. debriefRun gör att en omstart eller ett banbyte avbryter kedjan.
+ * Saknas en fil eller är ljudet blockerat går kedjan tyst vidare utan att hålla något.
+ */
+let debriefRun = 0, debriefBusy = false; // debriefBusy: dialogen pågår, övergången till bana 2 väntar tills Command talat klart
+function missionDebrief(): void {
+  debriefBusy = true;
+  const run = ++debriefRun, ok = (): boolean => run === debriefRun && game.level === 1 && game.state === 'won';
+  const end = (): void => { if (run === debriefRun) debriefBusy = false; };
+  const command = (): void => { if (ok()) playClip('nextOp', end); else end(); };
+  const b = hasVoice('secured') && Math.random() < 0.5;
+  if (b) playClip('secured', command);
+  else playClip('neutralized', () => { if (ok()) playClip('complete', command); else end(); });
+}
 let pendingStage = params.level; // banintrot visas först när startbilden är borta (och vid varje ny bana)
 function goToLevel(level: number): void {
   pendingStage = level;
-  stopVoice();
+  debriefRun++; debriefBusy = false; stopVoice();
   game.startLevel(level);
   game.ship.arrive = ARRIVE_TIME;
   renderer.setLevel(level);
@@ -65,7 +80,7 @@ function goToLevel(level: number): void {
 function restartRun(): void {
   blasts.length = 0; hitstop = 0; // väntande efterexplosioner och ett pågående hitstop hör till den gamla omgången
   pendingStage = game.level; // banintrot (STAGE N) visas igen, som vid en ny bana
-  stopVoice();
+  debriefRun++; debriefBusy = false; stopVoice();
   game.startLevel(game.level); // liv, poäng, förmågor, mätare, våg- och bossmanus och skeppet nollställs
   game.ship.arrive = ARRIVE_TIME;
   restartMusic(); // banans låt från början, som vid ordinarie banstart
@@ -228,7 +243,7 @@ const hooks: Hooks = {
     }
   },
   bossDied(b) {
-    if (game.burst) { playVoice('neutralized'); playVoice('complete'); } // bara bossar (hooken anropas bara från damageBoss); complete väntar på neutralized
+    if (game.burst) { if (game.level === 1) missionDebrief(); else { playVoice('neutralized'); playVoice('complete'); } } // bara bossar (hooken anropas bara från damageBoss); bana 1: Mission Debrief, övriga banor som förut (complete väntar på neutralized)
     bossSlowLeft = BOSS_SLOW_TIME; // slow motion medan bossen sprängs
     rumble(1, 0.8, 1500, TUNING.rumble);
     const sh = bossShape();
@@ -397,7 +412,7 @@ function frame(now: number): void {
     acc -= step;
   }
   renderer.draw(dt * scale, game, particles, quality.level);
-  updateHud(game, () => goToLevel(2));
+  updateHud(game, () => { if (debriefBusy) return false; goToLevel(2); }, !debriefBusy); // NEXT LEVEL väntar tills Command talat klart (slutskärmen står kvar)
   pops.update(dt);
   if (enemyDebug) enemyDebug(game);
   if (renderer.storm > 0 !== stormOn) { stormOn = renderer.storm > 0; if (stormOn) { announce('SANDSTORM'); playWind(); } }
