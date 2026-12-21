@@ -45,11 +45,12 @@ import { makeStorm, stormAmount } from './storm';
 import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymaterial';
 import { pickCityTier } from './citytowers';
 import type { CityTowers } from './citytowerrender';
-import { cityMode, pickMetroTier } from './citymetro';
+import { cityMode, pickMetroTier, planMetropolis } from './citymetro';
 import { CityLife, newMood } from './citylife';
 import type { CityMetro } from './citymetrorender';
 import { makeCitySky } from './citysky';
 import { makeCityTraffic, type CityTraffic } from './citytraffic';
+import { makeCitySigns, type CitySigns } from './citysigns';
 import type { ShipDef } from './ships';
 import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP } from './enemies';
 import { ENF_CHARGE } from './enforcerai';
@@ -422,6 +423,7 @@ export class Renderer {
   /** Bossmodellen. Läget kommer från spelet (game.boss). */
   private bossMesh: THREE.Group | null = null;
   private ground!: ReturnType<typeof makeCityGround>; // bana 1:s mark (med vägnätet)
+  private signs: CitySigns | null = null; private signsReady = false; // Living City: företagsskyltar (PC, bana 1)
   private traffic: CityTraffic | null = null; // Living City: trafik på inre ringen (PC, bana 1)
   private bossMats: THREE.MeshStandardMaterial[] = [];
   private bossFx: Boss1UfoFx | null = null;
@@ -1783,7 +1785,9 @@ export class Renderer {
   /** Staden (en instanserad mesh med fönster i shadern) och två tunna ljusringar uppe och nere. Byggs en gång. */
   private writeTrack(): void {
     const mode = cityMode(location.search); // ?stad=: (standard) metropolen, gammal = blockhus + torn (reserv), ingen = bara blockhusen. Aldrig två system samtidigt.
-    if (mode === 'metro') { this.city = new THREE.Group(); this.scene.add(this.city); this.loadMetro(); } // blockhusen byggs inte alls
+    if (mode === 'metro') { this.city = new THREE.Group(); this.scene.add(this.city); this.loadMetro(); // blockhusen byggs inte alls
+      if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(location.search).get('holo') === '0')) { this.signs = makeCitySigns(planMetropolis(RADIUS), this.renderer.capabilities.getMaxAnisotropy()); this.scene.add(this.signs.mesh); } // Living City: företagsskyltar, PC, bana 1; dev: &holo=0 stänger av
+    }
     else {
       const buildings = cityBuildings(RADIUS);
       this.city = makeCityMesh(buildings);
@@ -1988,6 +1992,7 @@ export class Renderer {
     this.game1Alert = game.cityAlert;
     if (game.level === 1) this.life.update(dt, { level: game.level, bossActive: game.boss.active, entranceOn: game.entranceOn, entrT: game.entr.t, bossDone: game.bossDone, bossTheta: game.boss.theta }, this.mood); // stadens stämning ur spelets befintliga tillstånd (läser bara)
     this.updateWindows();
+    if (this.signs) { if (this.signs.mesh.visible) this.signsReady = true; if (this.signsReady) this.signs.mesh.visible = game.level === 1; } // visas först när atlasen är laddad, och bara på bana 1
     if (this.traffic) { this.traffic.mesh.visible = game.level === 1; if (game.level === 1) this.traffic.update(this.time); }
     if (game.level === 1) this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow, this.skyMode, this.skyMode === 2 ? SKY_DRIFT * this.camTheta : 0); this.ground.material.uniforms.uSky.value = this.skyMode > 0 ? 1 : 0;
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
