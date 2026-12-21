@@ -409,7 +409,7 @@ export class Renderer {
   project(theta: number, y: number, out: { x: number; y: number; ok: boolean }): void {
     localToWorld(theta, y, 1, 0, 0, 0, this.tmp);
     const v = this.projV.set(this.tmp[0], this.tmp[1], this.tmp[2]).project(this.camera);
-    out.x = (v.x * 0.5 + 0.5) * window.innerWidth; out.y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+    const fr = this.frameRect(); out.x = fr.x + (v.x * 0.5 + 0.5) * fr.w; out.y = fr.y + (-v.y * 0.5 + 0.5) * fr.h;
     out.ok = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
   }
   private shipLight = new THREE.PointLight(0x4de8ff, 0, 0, 2);
@@ -590,10 +590,15 @@ export class Renderer {
 
   /** Kamerans avstånd. På smala skärmar (mobil stående) backar kameran så att man ser lika mycket i sidled som på en bred skärm. */
   private get camDist(): number {
+    if (this.ramWorld) { // fast referensavstånd (bildförhållande 1672/800, FOV ur reglaget)
+      const tv = Math.tan(THREE.MathUtils.degToRad(TUNING.camFov / 2)), ar = THREE.MathUtils.degToRad(TUNING.camArc);
+      return Math.max(RADIUS * Math.cos(ar) + (RADIUS * Math.sin(ar)) / (tv * Renderer.REF_ASPECT) - RADIUS, (HEIGHT * 0.34) / tv);
+    }
     // Avståndet räknas ut så att lika stor del av banan syns på alla skärmformat.
     const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const arc = THREE.MathUtils.degToRad(TUNING.camArc);
-    const byArc = RADIUS * Math.cos(arc) + (RADIUS * Math.sin(arc)) / (tanV * this.camera.aspect) - RADIUS;
+    const asp = this.ramFull ? Math.min(this.camera.aspect, 16 / 9) : this.camera.aspect;
+    const byArc = RADIUS * Math.cos(arc) + (RADIUS * Math.sin(arc)) / (tanV * asp) - RADIUS;
     const byHeight = (HEIGHT * 0.34) / tanV; // men aldrig så nära att för lite av höjden syns
     const phone = IS_MOBILE && this.camera.aspect >= 1.3 ? TUNING.camMobile : 1; // bara liggande telefon
     return Math.max(byArc, byHeight) * phone;
@@ -666,16 +671,31 @@ export class Renderer {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
+  /** Testläge (bara dev, &ram=16x9): spelytan är en centrerad 16:9-yta i fönstret, så kamerans bildförhållande aldrig blir bredare än 16:9 (samma inramning som helskärm 1920x1080). Standard: hela fönstret. */
+  private readonly frame169 = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('ram') === '16x9';
+  /** Testläge (bara dev, &ram=fullbredd): canvasen fyller hela fönstret och kamerans verkliga bildförhållande behålls, men kameraavståndet räknas med högst 16:9, så skeppets storlek och ringvägens läge är som i helskärm 1920x1080 och bredare fönster ser mer arena i sidled. */
+  /** Testläge (standard på PC; i dev &ram=gammal ger tidigare kamera): referens = det ursprungliga fönsterläget (bildförhållande 1672/800). Kameraavståndet och det horisontella synfältet är fasta som i referensen; det vertikala FOV räknas ur spelytans verkliga bildförhållande, så hela världen behåller samma storlek relativt bildens bredd i alla fönsterformer. */
+  private readonly ramWorld = !IS_MOBILE && (!import.meta.env.DEV || typeof location === 'undefined' || [null, 'worldscale'].includes(new URLSearchParams(location.search).get('ram'))); // standard på PC; mobil oförändrad. Jämförelselägen i dev: &ram=gammal (tidigare kamera), kant, fullbredd, 16x9
+  private static readonly REF_ASPECT = 1672 / 800;
+  private readonly ramFull = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('ram') === 'fullbredd';
+  private frameRect(): { x: number; y: number; w: number; h: number } {
+    const W = window.innerWidth, H = window.innerHeight;
+    if (!this.frame169) return { x: 0, y: 0, w: W, h: H };
+    const w = Math.min(W, Math.floor((H * 16) / 9)), h = Math.min(H, Math.floor((W * 9) / 16));
+    return { x: Math.floor((W - w) / 2), y: Math.floor((H - h) / 2), w, h };
+  }
+
   private applyPixelRatio(force: boolean, level = 1): void {
     let pr = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2); // telefoner har ofta 3x: det är för tungt genom bloom
     if (level < 0.6) pr = Math.min(pr, 1);
     if (level < 0.4) pr = Math.min(pr, IS_MOBILE ? 0.75 : 0.8); // dator får lite mer, så att planet inte blir så grynigt
-    const w = window.innerWidth, h = window.innerHeight;
-    const key = `${w}x${h}@${pr}`;
+    const fr = this.frameRect(), w = fr.w, h = fr.h;
+    const key = `${window.innerWidth}x${window.innerHeight}@${pr}`;
     if (!force && key === this.pixelKey) return;
     this.pixelKey = key;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
+    if (this.frame169) { const st = this.renderer.domElement.style; st.position = 'fixed'; st.left = fr.x + 'px'; st.top = fr.y + 'px'; st.width = w + 'px'; st.height = h + 'px'; }
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
@@ -2023,6 +2043,15 @@ export class Renderer {
   }
 
   private zoomed = false;
+  /** Testläge (bara dev, &ram=kant): projektionen skjuts nedåt (bara en bildförskjutning via setViewOffset, kameraavstånd och FOV orörda) så att ringvägens främsta yttre kant hamnar ca 7,5 px över nederkanten. */
+  private readonly ramKant = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('ram') === 'kant';
+  private kantDy = 0;
+  private applyKant(): void {
+    const fr = this.frameRect(), tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const cur = -(this.camY - (CITY_BASE_Y - 0.22)) / ((this.camDist - 3.6) * tanV); // ringvägens närkant (radie 51,6) i bildens y-koordinat (−1 = nederkant)
+    const dy = Math.max(0, ((cur - (-(1 - (2 * 7.5) / fr.h))) / 2) * fr.h); // pixlar nedåt
+    if (!this.camera.view?.enabled || Math.abs(dy - this.kantDy) > 0.01) { this.camera.setViewOffset(fr.w, fr.h, 0, -dy, fr.w, fr.h); this.kantDy = dy; }
+  }
 
   /** Slow motion: bilden zoomar in på planet och drar det in mot mitten, så att det syns helt. */
   private focusOn(theta: number, y: number): void {
@@ -2033,16 +2062,16 @@ export class Renderer {
       this.pZoom += (Math.max(this.slow, this.zoomTarget) - this.pZoom) * (1 - Math.exp(-5 * dt));
       sl = this.pZoom < 0.004 ? 0 : this.pZoom;
     }
-    if (sl <= 0) return;
+    if (sl <= 0) { if (this.ramKant) this.applyKant(); return; }
     this.camera.updateMatrixWorld();
     const p = new THREE.Vector3(RADIUS * Math.sin(theta), y, RADIUS * Math.cos(theta)).project(this.camera);
-    const zoom = 1 + (this.shipModel === 'klinga' ? 1.0 : 0.6) * sl, w = window.innerWidth, h = window.innerHeight;
+    const zoom = 1 + (this.shipModel === 'klinga' ? 1.0 : 0.6) * sl, w = this.frameRect().w, h = this.frameRect().h;
     const px = ((p.x + 1) / 2) * w, py = ((1 - p.y) / 2) * h; // planets plats utan zoom
     const at = (from: number, size: number) => { // var utsnittet börjar för att planet ska hamna en bit närmare mitten
       const on = from + (size / 2 - from) * 0.7 * sl;
       return Math.min(size * (1 - 1 / zoom), Math.max(0, from - on / zoom));
     };
-    this.camera.setViewOffset(w, h, at(px, w), at(py, h), w / zoom, h / zoom);
+    this.camera.setViewOffset(w, h, at(px, w), at(py, h) - (this.ramKant ? this.kantDy / zoom : 0), w / zoom, h / zoom);
     this.zoomed = true;
   }
 
@@ -2642,8 +2671,9 @@ export class Renderer {
     this.camTheta = wrapAngle(this.camTheta + angleDiff(target, this.camTheta) * (1 - Math.exp(-TUNING.camFollow * dt)));
     if (dt > 0) this.camVelTheta += (angleDiff(this.camTheta, oldTheta) / dt - this.camVelTheta) * (1 - Math.exp(-8 * dt));
     const s = Math.sin(this.camTheta), c = Math.cos(this.camTheta);
-    if (this.camera.fov !== TUNING.camFov) {
-      this.camera.fov = TUNING.camFov;
+    const wantFov = this.ramWorld ? THREE.MathUtils.radToDeg(2 * Math.atan((Math.tan(THREE.MathUtils.degToRad(TUNING.camFov / 2)) * Renderer.REF_ASPECT) / this.camera.aspect)) : TUNING.camFov; // worldscale: konstant horisontellt synfält
+    if (Math.abs(this.camera.fov - wantFov) > 1e-6) {
+      this.camera.fov = wantFov;
       this.camera.updateProjectionMatrix();
     }
     const dist = RADIUS + this.camDist;
