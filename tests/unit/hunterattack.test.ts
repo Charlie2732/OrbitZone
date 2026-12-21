@@ -70,13 +70,14 @@ describe('Predator Lance (Hunter fas B)', () => {
     });
     expect(per.reduce((a, b) => a + b, 0) / per.length, 'skott per 150 s mot flygande skepp: ' + per.join(',')).toBeGreaterThanOrEqual(5);
   }, 180000);
-  it('varierade anfall: bakifrån föredras men framifrån (mötande) och snett ovan/under förekommer, och skotten går framåt från nosen', () => {
-    // Fasta frön, summerade: andelen snett ligger nära gränsen, så ett enda frö är en slumpmässig händelse (frö 11 gav 2 av 54 och sedan 0 av 55 när bara synlig storlek ändrades). Kraven är oförändrade men gäller summan över frönen.
+  it('varierade anfall: alla tre riktningar förekommer mot en stillastående spelare (minst 15 % vardera), framifrån eller snett prioriteras i hög fart (bakifrån ryms då inte i synfältet), alla tre riktningar förekommer, och skotten går framåt från nosen', () => {
+    // Designmålet ändrat 2026-12-21 (Combat Choreography, godkänt): det gamla kravet "bakifrån 40–80 % mot flygande skepp" är ersatt. Fasta frön, summerade (ett enda frö är en slumpmässig händelse för de ovanliga riktningarna).
+    const measure = (seeds: number[], still: boolean) => {
     const c = { behind: 0, front: 0, oblique: 0 }; let shots = 0, backward = 0;
-    for (const seedX of [1, 2, 3, 5, 8, 13, 21, 34]) withSeed(seedX, () => {
+    for (const seedX of seeds) withSeed(seedX, () => {
     const g = mk(11), h = mkHooks(); const was = new Array(11).fill(0); const t0 = g.time; void t0;
     for (let i = 0; i < 60 * 240; i++) {
-      const t = i / 60; g.update(1 / 60, { moveX: Math.sin(t * 0.5) > 0 ? 1 : -1, moveY: Math.sin(t * 1.1), fire: false } as never, h);
+      const t = i / 60; g.update(1 / 60, { moveX: still ? 0 : Math.sin(t * 0.5) > 0 ? 1 : -1, moveY: still ? 0 : Math.sin(t * 1.1), fire: false } as never, h);
       for (let k = 0; k < 11; k++) {
         const e = g.enemies[k], b = e.hb; if (!e.alive || !b) continue;
         if (b.lState === 1 && was[k] === 0) { const dxs = angleDiff(e.theta, g.ship.theta) * RADIUS * g.ship.facing, dy = e.y - g.ship.y; if (Math.abs(dy) >= 7) c.oblique++; else if (dxs > 0) c.front++; else c.behind++; }
@@ -88,13 +89,18 @@ describe('Predator Lance (Hunter fas B)', () => {
       }
     }
     });
-    {
-    const tot = c.behind + c.front + c.oblique, msg = `bakifrån ${c.behind}, framifrån ${c.front}, snett ${c.oblique} (summa ${tot}), skott ${shots}, bakåtskott ${backward}`;
-    expect(tot, msg).toBeGreaterThanOrEqual(25);
-    expect(c.behind / tot, msg).toBeGreaterThan(0.4); expect(c.behind / tot, msg).toBeLessThan(0.8);
-    expect(c.front / tot, msg).toBeGreaterThanOrEqual(0.12); expect(c.oblique / tot, msg).toBeGreaterThanOrEqual(0.05);
-    expect(backward, msg).toBe(0);
-    }
+    const tot = c.behind + c.front + c.oblique; return { ...c, tot, shots, backward, msg: `${still ? 'stilla' : 'hög fart'}: bakifrån ${c.behind}, framifrån ${c.front}, snett ${c.oblique} (summa ${tot}), skott ${shots}, bakåtskott ${backward}` };
+    };
+    const fast = measure([1, 2, 3, 5, 8, 13, 21, 34], false), slow = measure([1, 2, 3, 5], true), msg = fast.msg + ' | ' + slow.msg;
+    expect(fast.tot, msg).toBeGreaterThanOrEqual(25); expect(slow.tot, msg).toBeGreaterThanOrEqual(25);
+    // stillastående spelare: alla tre riktningar förekommer, minst 15 % vardera (uppmätt 2026-12-21: bakifrån 37 %, framifrån 40 %, snett 23 %)
+    expect(slow.behind / slow.tot, msg).toBeGreaterThanOrEqual(0.15); expect(slow.front / slow.tot, msg).toBeGreaterThanOrEqual(0.15); expect(slow.oblique / slow.tot, msg).toBeGreaterThanOrEqual(0.15);
+    // hög fart: framifrån eller snett prioriteras framför bakifrån
+    expect(fast.front + fast.oblique, msg).toBeGreaterThan(fast.behind);
+    // alla tre riktningar förekommer (samma golv som förut för framifrån och snett)
+    expect(fast.front / fast.tot, msg).toBeGreaterThanOrEqual(0.12); expect(fast.oblique / fast.tot, msg).toBeGreaterThanOrEqual(0.05); expect(fast.behind / fast.tot, msg).toBeGreaterThanOrEqual(0.05);
+    // rättvisa: inga skott bakåt
+    expect(fast.backward, msg).toBe(0); expect(slow.backward, msg).toBe(0);
   }, 600000);
   it('en projektil per anfall och individuell nedkylning: nästa skott först efter 5–8 s', () => {
     const g = mk(1), h = mkHooks(); const times: number[] = []; let was = 0;

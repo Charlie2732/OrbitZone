@@ -12,6 +12,15 @@ export const HUN_STALK = 0, HUN_SHADOW = 1, HUN_COMMIT = 2, HUN_HUNT = 3, HUN_DI
 export const HUN_NAMES = ['Stalk', 'Shadow', 'Commit', 'Hunt', 'Disengage', 'Recover', 'Search'];
 /** Predator Lance: minsta avfyrningsavstånd (från mynningen) och högsta avstånd där förvarningen ännu syns i bild (halva skärmbredden är ca 28 enheter). */
 export const HUN_LANCE_MIN = 22, HUN_LANCE_MAX = 24;
+/** Uppmätt synfält (webbläsare, 16:9, 92 % av bågen som förvarningen kräver): stilla syns 29,25 enheter åt båda håll; kamerans framförhållning tar ca 0,345 enheter bakom dig per u/s (full fart 16 u/s: 23,75 bakom, 34,5 framför). */
+export const HUN_VIEW = 29.25, HUN_VIEW_LEAD = 0.345;
+/**
+ * Combat Choreography (godkänd): (1) under laddningen följer Hunter din observerade rörelse i sidled med högst sin Shadow-fart i stället för att stå nästan still,
+ * (2) snett anfall väljs ovanifrån när det finns plats, (3) den bryter ut åt anfallets håll, (4) i en fart där ett anfall bakifrån inte ryms i bild på tillåtet avstånd väljer den framifrån eller snett framifrån.
+ */
+/** Mötande anfall medan du flyger fortare än normal toppfart (Overdrive): minimiavståndet är 23 i stället för 22, så reaktionsmarginalen 0,25 s håller (mätt: 0,26 s för den snabbaste lansen vid 19,2 u/s). closing = din fart mot Huntern (u/s), top = normal toppfart. */
+export const HUN_LANCE_MIN_OD = 23;
+export function hunLanceMin(closing: number, top: number): number { return closing > top * 1.03 ? HUN_LANCE_MIN_OD : HUN_LANCE_MIN; }
 export const HUN_THINK = 0.2, HUN_WIN = 15, HUN_MIN_PASS = 3.5, HUN_TURN_GAP = 1.2;
 
 function hash(n: number, k: number): number { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }
@@ -134,7 +143,7 @@ export function hunSteer(
     case HUN_STALK: {
       b.wait += dt;
       tx = b.side * b.stalkD * (1 + 0.1 * Math.sin(time * 0.3 + b.seed * 3)); ty = b.yBand + 2 * Math.sin(time * 0.5 + b.seed * 2); sp = b.stalkSpeed; ff = 0.9;
-      if (b.stateT <= 0 || (lanceMin > 0 && b.wait > 1.5)) { b.state = HUN_SHADOW; b.stateT = b.shadowT; const up = ymax - 0.8 - shipY, dn = shipY - ymin - 0.8; b.obl = up >= 6 && dn >= 6 ? (rand(b) < 0.5 ? 1 : -1) : up >= dn ? 1 : -1; } // med en redo lans söker den aktivt en skottposition (Shadow) i stället för att vänta ut hela Stalk
+      if (b.stateT <= 0 || (lanceMin > 0 && b.wait > 1.5)) { b.state = HUN_SHADOW; b.stateT = b.shadowT; const up = ymax - 0.8 - shipY, dn = shipY - ymin - 0.8; b.obl = up >= 6 && dn >= 6 ? (rand(b) < 0.5 ? 1 : -1) : up >= dn ? 1 : -1; if (up >= 6) b.obl = 1; } // snett anfall ovanifrån när det finns plats (underifrån bara när du flyger högt)
       break;
     }
     case HUN_SHADOW: {
@@ -143,6 +152,12 @@ export function hunSteer(
         if (b.mode === 1) { tx = b.facing * d; ty = b.aboveY * 0.7; } // mötande: framför din nos (den vänder mjukt och möter dig)
         else if (b.mode === 2) { ty = clamp(b.obl * d * 0.55, ymin + 0.8 - shipY, ymax - 0.8 - shipY); tx = b.side * Math.sqrt(Math.max(d * d - ty * ty, 0)); } // snett: ovanifrån eller underifrån, från sidan
         else { tx = -b.facing * d; ty = b.aboveY; } } // bakifrån
+      if (lanceMin > 0 && lanceMin + 2 > HUN_VIEW - HUN_VIEW_LEAD * Math.abs(b.mx)) { // i din fart ryms inte ett anfall bakifrån i bild på tillåtet avstånd; den väljer ett anfall som går att genomföra (framifrån, eller snett framifrån ovan)
+        if (b.mode === 0) { b.mode = rand(b) < 0.7 ? 1 : 2; b.lastMode = b.mode; b.sameMode = 1; }
+        if (b.mode === 2) b.side = b.facing;
+      }
+      { const d = lanceMin > 0 ? Math.max(b.behindD, lanceMin + 0.2 + 1.3 * (b.behindD - 14) / 8) : b.behindD;
+        if (b.mode === 1) { tx = b.facing * d; ty = b.aboveY * 0.7; } else if (b.mode === 2) { ty = clamp(b.obl * d * 0.55, ymin + 0.8 - shipY, ymax - 0.8 - shipY); tx = b.side * Math.sqrt(Math.max(d * d - ty * ty, 0)); } else { tx = -b.facing * d; ty = b.aboveY; } } // (samma mål som ovan, omräknat efter ett eventuellt byte)
       const far = Math.hypot(tx - px, ty - py); // med en redo lans: något längre bak (siktavstånd)
       sp = b.shadowSpeed + (b.catchSpeed - b.shadowSpeed) * smooth(18, 40, far); ff = 0.9; arcK = 0.5;
       if (b.stateT <= 0) { hunPickMode(b); b.state = HUN_STALK; b.stateT = b.stalkT; b.side = rand(b) < 0.5 ? -1 : 1; b.yBand = 3 + 3 * rand(b); }
@@ -160,7 +175,7 @@ export function hunSteer(
       const dx = b.dispX - b.mx * b.elapsed, dy = b.dispY - clamp(b.my, -9, 9) * b.elapsed;
       if (Math.hypot(dx, dy) > 6) { b.state = HUN_DISENGAGE; b.stateT = b.disT; break; } // din rörelse stämmer inte med prognosen: dåligt anfall
       const ahead = (b.lockX - b.dispX - px) * b.hdx; // hur långt kvar längs linjen till din förutsagda plats
-      if (b.stateT <= 0 || ahead < -9) { b.state = HUN_RECOVER; b.stateT = b.recT; break; }
+      if (b.stateT <= 0 || ahead < -9) { b.state = HUN_RECOVER; b.stateT = b.recT; b.side = b.hdx >= 0 ? 1 : -1; break; } // bryter ut åt anfallets håll
       b.wantVx = b.hdx * v; b.wantVy = b.hdy * v; b.gain = 4; abs = true; direct = true; tx = 0; ty = 0; sp = v;
       break;
     }
@@ -171,7 +186,7 @@ export function hunSteer(
     }
     case HUN_RECOVER: {
       tx = b.side * b.stalkD; ty = b.yBand; sp = b.stalkSpeed * 0.5; ff = 0.2; arcK = 0.5;
-      if (b.stateT <= 0) { hunPickMode(b); b.state = HUN_STALK; b.stateT = b.stalkT; b.wait = 0; b.side = rand(b) < 0.5 ? -1 : 1; }
+      if (b.stateT <= 0) { hunPickMode(b); b.state = HUN_STALK; b.stateT = b.stalkT; b.wait = 0; }
       break;
     }
     default: { // Search: långsamma slingor kring senast uppfattade läge
@@ -199,7 +214,8 @@ export function hunSteer(
     const dx = exx / d, dy = eyy / d, vdx = ca * dx - sa * dy, vdy = sa * dx + ca * dy, speed = direct ? sp : Math.min(sp, 1.6 * d + 1.5);
     vx = (abs ? 0 : shipVx * ff) + (direct ? 0 : vdx * speed); vy = (abs ? 0 : shipVy * ff) + (direct ? 0 : vdy * speed);
     if (b.state === HUN_COMMIT) { const cs = b.lState === 1 ? 0.1 : 1; // under lansens laddning kryper den bara ca 0,3–0,5 u/s: avståndet ska hålla till avfyringen
-      vx = b.hdx * b.commitSpeed * cs; vy = b.hdy * b.commitSpeed * 0.6 * cs; }
+      vx = b.hdx * b.commitSpeed * cs; vy = b.hdy * b.commitSpeed * 0.6 * cs;
+      if (b.lState === 1) vx += clamp(b.mx, -b.shadowSpeed, b.shadowSpeed); } // under laddningen följer den din observerade rörelse i sidled (högst Shadow-farten), så avståndet och bilden håller
   }
   // Säkerhetsavstånd: förutsäger närmaste passage (0,8 s) och böjer av mjukt; i ett planerat anfall går avböjningen åt planerad sida (en enda styrsignal).
   {

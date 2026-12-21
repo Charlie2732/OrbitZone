@@ -16,7 +16,7 @@ import { avoidVector } from './collision';
 import { WaveDirector, WD_ALERT, WD_SWARM, WD_HEAVY, WD_QUIET, WD_WARNING, WD_BOSS, WD_MAX_ALIVE } from './wavedirector';
 import { Coordinator, Tactics, ANCHOR_CAP, K_ENF, K_INT, K_GEM, K_HUN, W_ENF, W_INT, W_GEM, W_HUN } from './coordinator';
 import { ENF_ENGAGE, EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS } from './enforcerai';
-import { HUN_LANCE_MIN, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT, HUN_STALK, HUN_SHADOW, HUN_DISENGAGE } from './hunterai';
+import { hunLanceMin, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT, HUN_STALK, HUN_SHADOW, HUN_DISENGAGE } from './hunterai';
 import { GemBrain, gemRoll, gemThink, gemObserve, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE, GEM_SURVEY, GEM_POSITION, GEM_DISENGAGE, GEM_COUNTER } from './geminiai';
 
 /** Cryo Pulse (Geminis vapen): ingen skada. Farten på dina rörelsemål sänks 45 % i 1,5 s (mjuk in- och utgång), därefter 5 s immunitet. Ingen stapling eller förlängning. */
@@ -1439,7 +1439,7 @@ export class Game {
         const contact = (ENEMY_DEFS.fat.radius * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
         const prev = b.state;
         const lanceOk = b.lState === 0 && this.time >= b.lReady && this.hunLive + this.hunChg < 2 && this.time + b.lWarn - this.hunLastFire >= 2 && !this.aiCloaked && this.ship.cryoT <= 0; // Predator Lance: redo, kapacitet, 2 s globalt, inte under Cryo (rättvisespärr, ingen AI-information)
-        hunSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.hunAtt < 2 && this.time - this.hunLastStart > 2 && !this.aiCloaked, Y_MIN, Y_MAX, lanceOk ? HUN_LANCE_MIN + HUN_MUZZLE_FWD * hunterUnitRef() + 0.5 : 0, !this.onScreen || this.onScreen(e.theta));
+        hunSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.hunAtt < 2 && this.time - this.hunLastStart > 2 && !this.aiCloaked, Y_MIN, Y_MAX, lanceOk ? hunLanceMin(angleDiff(e.theta, ship.theta) * ship.velTheta > 0 ? Math.abs(ship.velTheta) * RADIUS : 0, TUNING.shipSpeedAngular) + HUN_MUZZLE_FWD * hunterUnitRef() + 0.5 : 0, !this.onScreen || this.onScreen(e.theta));
         if (prev !== HUN_COMMIT && b.state === HUN_COMMIT) { this.hunAtt++; this.hunLastStart = this.time; } // en attackplats tas (högst två, minst 2 s mellan starter)
         this.hunLance(e, b, ship, prev, lanceOk, dt, hooks);
         if (hunAttacking(b)) this.hunAttNext++;
@@ -2247,12 +2247,13 @@ export class Game {
    * Predator Lance: laddning i Commit (förvarning 0,7–0,9 s, Commit förlängs vid behov), siktet låses 0,25 s före avfyring (prediktivt med individuellt fel, 15 % felbedömning), ett skott från den ena pipan (de alternerar),
    * ingen styrning efteråt. Avfyras bara från minst 22 enheter (och inom synligt avstånd) (mätt från mynningen) och inom ±35° från nosens riktning. Avbryts vid Cloak, Cryo-effekt, avbrutet anfall eller dålig position. Läser bara perceive().
    */
-  private hunLance(e: Enemy, b: HunBrain, s: { theta: number; y: number }, prev: number, canStart: boolean, dt: number, hooks: Hooks): void {
+  private hunLance(e: Enemy, b: HunBrain, s: { theta: number; y: number; velTheta: number }, prev: number, canStart: boolean, dt: number, hooks: Hooks): void {
     if (b.flashT > 0) b.flashT -= dt;
     const U = hunterUnit(), nextSide = (-b.lSide) as 1 | -1;
     const mz = (side: number): { th: number; y: number } => ({ th: wrapAngle(e.theta + (b.dir * HUN_MUZZLE_FWD * U) / RADIUS), y: e.y + side * HUN_MUZZLE_UP * U });
     const vis = (): boolean => !this.onScreen || this.onScreen(e.theta); // förvarningen ska faktiskt synas i bild
-    const ok = (tt: number, ty: number, side: number, cap = true): boolean => { const m = mz(side), dx = angleDiff(tt, m.th) * RADIUS * b.dir, dy = ty - m.y; return dx > 0 && Math.abs(dy) <= 0.7 * dx && Math.hypot(dx, dy) >= HUN_LANCE_MIN && (!cap || Math.hypot(dx, dy) <= HUN_LANCE_MAX + 2); }; // minst 20 enheter från mynningen, och inom synlig förvarning (högst ca 26)
+    const minD = hunLanceMin(angleDiff(e.theta, s.theta) * s.velTheta > 0 ? Math.abs(s.velTheta) * RADIUS : 0, TUNING.shipSpeedAngular); // 23 i stället för 22 när du flyger mot den fortare än normal toppfart (Overdrive)
+    const ok = (tt: number, ty: number, side: number, cap = true, min = true): boolean => { const m = mz(side), dx = angleDiff(tt, m.th) * RADIUS * b.dir, dy = ty - m.y; return dx > 0 && Math.abs(dy) <= 0.7 * dx && (!min || Math.hypot(dx, dy) >= minD) && (!cap || Math.hypot(dx, dy) <= HUN_LANCE_MAX + 2); }; // minst 20 enheter från mynningen, och inom synlig förvarning (högst ca 26)
     if (b.lState === 1) this.coord.hold();
     if (b.lState === 0) {
       if (prev !== HUN_COMMIT && b.state === HUN_COMMIT && canStart && ok(s.theta, s.y, nextSide) && vis() && this.coord.canStart(e.cid, this.time, W_HUN, this.ship.cryoT > 0 || e.entryT > 0)) {
@@ -2274,7 +2275,7 @@ export class Game {
       b.lLocked = true;
     }
     if (b.lT > 0) return;
-    if (!ok(b.lTt, b.lTy, b.lSide, false) || !ok(s.theta, s.y, b.lSide, false) || !vis()) { // vid avfyring gäller minimiavståndet och vinkeln (det synliga fönstret gäller vid start: spelaren fick förvarningen)
+    if (!ok(b.lTt, b.lTy, b.lSide, false, false) || !ok(s.theta, s.y, b.lSide, false) || !vis()) { // siktpunkten (ledningen) behöver bara ligga framför nosen inom ±35°; minimiavståndet gäller ditt verkliga läge
          b.lState = 0; b.lReady = this.time + b.lCool * 0.5; return; } // dålig position vid avfyring (för nära eller fel vinkel)
     const m = mz(b.lSide), dx = angleDiff(b.lTt, m.th) * RADIUS, dy = b.lTy - m.y, len = Math.hypot(dx, dy) || 1;
     this.spawnEnemyBullet('lans', m.th, m.y, (dx / len) * b.lSpeed, (dy / len) * b.lSpeed, 2.8);
