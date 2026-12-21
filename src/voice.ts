@@ -10,11 +10,15 @@ import { TUNING } from './tuning';
 export type VoiceId =
   | 'online' | 'overdrive' | 'stealth' // steg 1
   | 'perfect' | 'overdriveReady' | 'stealthOff' | 'stealthReady' | 'shockwave' | 'firepower' | 'shieldOn' | 'shieldDown'
+  | 'squelch' | 'command' | 'ack' // uppdragsintrot (bana 1, första starten)
   | 'hostiles' | 'heavy' | 'threat' | 'lastLife' | 'neutralized' | 'complete' | 'failed';
 
 // pri: 0 introduktion, 1 vanligt statusmeddelande, 2 lyckad förmågeaktivering, 3 Perfect Cloak, 4 kritiskt. gap = minsta tid (s) mellan två uppspelningar av samma meddelande.
 const DEF: Record<VoiceId, { file: string; pri: number; gap: number; wait?: boolean }> = {
   online: { file: 'phantom_online.mp3', pri: 0, gap: 0 },
+  squelch: { file: 'radio_squelch.mp3', pri: 5, gap: 0 },
+  command: { file: 'command_engage.mp3', pri: 5, gap: 0 },
+  ack: { file: 'phantom_combat_ready.mp3', pri: 5, gap: 0 },
   overdrive: { file: 'overdrive_activated.mp3', pri: 2, gap: 0 },
   stealth: { file: 'stealth_engaged.mp3', pri: 2, gap: 0 },
   perfect: { file: 'perfect_stealth.mp3', pri: 3, gap: 0 },
@@ -51,11 +55,33 @@ let current: AudioBufferSourceNode | null = null;
 let curPri = 0;
 let pending: { id: VoiceId; until: number } | null = null;
 
+// Skeppets ankomstljud (uppdragsintrot). Filen är 10 s med en lång, nästan tyst inledning (under -30 dB de första 4 s); effekten och inbromsningen ligger vid 5,0-8,5 s. Den klipps vid uppspelning (start vid ENGINE_FROM, originalfilen orörd) och tonas ut efter skeppets verkliga rörelse (Ship.arrive).
+const ENGINE_FILE = 'phantom_engine_arrival.mp3', ENGINE_FROM = 5.1, ENGINE_LEVEL = 0.8, ENGINE_FADE_IN = 0.12;
+let engineBuf: AudioBuffer | null = null;
+export interface ArrivalSound { fade(seconds: number): void; stop(): void }
+/** Startar ankomstljudet (klippt inledning, snabb inton mot klick). Returnerar null om det saknas, är avstängt eller blockerat: spelet går vidare utan det. */
+export function startArrivalSound(): ArrivalSound | null {
+  const a = audioOut();
+  if (!a || !engineBuf || TUNING.voiceVolume <= 0) return null;
+  const g = a.ctx.createGain(), s = a.ctx.createBufferSource(), t = a.ctx.currentTime, lvl = ENGINE_LEVEL * Math.min(1, TUNING.voiceVolume);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + ENGINE_FADE_IN);
+  s.buffer = engineBuf; s.connect(g); g.connect(a.out);
+  let done = false;
+  const end = (): void => { if (done) return; done = true; try { s.stop(); } catch { /* redan slut */ } s.disconnect(); g.disconnect(); };
+  s.onended = end;
+  s.start(t, ENGINE_FROM);
+  return {
+    fade(seconds: number): void { if (done) return; const n = a.ctx.currentTime; g.gain.cancelScheduledValues(n); g.gain.setValueAtTime(g.gain.value, n); g.gain.linearRampToValueAtTime(0, n + Math.max(0.03, seconds)); setTimeout(end, Math.max(0.03, seconds) * 1000 + 60); },
+    stop: end,
+  };
+}
+
 /** Hämtar och avkodar rösterna (en gång). Anropas efter att ljudet låsts upp; blockerar aldrig spelet. */
 export function preloadVoice(): void {
   const a = audioOut();
   if (started || !a) return;
   started = true;
+  fetch(`${import.meta.env.BASE_URL}voice/${ENGINE_FILE}`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => a.ctx.decodeAudioData(b)).then((buf) => { engineBuf = buf; }).catch(() => { /* saknas ljudet: spelet fortsätter utan det */ });
   for (const id of IDS) {
     fetch(`${import.meta.env.BASE_URL}voice/${DEF[id].file}`)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
@@ -101,6 +127,17 @@ export function playVoice(id: VoiceId): boolean {
   current = src; curPri = d.pri; lastAt[id] = now;
   src.start();
   return true;
+}
+
+/** Spelar ett uppdragsintro-klipp och anropar done EN gång när det faktiskt har spelat klart (ljudets egen slut-händelse). Saknas filen, är ljudet av eller blockerat, eller uteblir slutet, anropas done ändå (kort väntan resp. filens längd + 1,5 s), så spelet aldrig fastnar. */
+export function playClip(id: VoiceId, done: () => void): void {
+  let fired = false;
+  const fin = (): void => { if (fired) return; fired = true; done(); };
+  const buf = buffers[id];
+  if (!playVoice(id) || !current || !buf) { setTimeout(fin, 250); return; }
+  const s = current, prev = s.onended;
+  s.onended = (e) => { prev?.call(s, e); fin(); };
+  setTimeout(fin, (buf.duration + 1.5) * 1000);
 }
 
 /** Avbryter pågående och väntande meddelande (död, Game Over, banbyte, PLAY AGAIN). */

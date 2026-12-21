@@ -496,6 +496,7 @@ export class Game {
    * som vid banstart. Skeppet och banan kör som vanligt under tiden.
    */
   introHold = 0;
+  entryGo = false; // uppdragsintrot: skeppets entré får köra (och skeppet syns) trots att banintrot (introHold) fortfarande håller fiender och styrning låsta
   /** Sekunder tills skeppet är synligt i entrén och rösten spelas; 0 = inget väntar. */
   voiceEntryT = 0;
   private heldTarget = 0;
@@ -1302,7 +1303,7 @@ export class Game {
       }
     }
     if (this.voiceEntryT > 0 && this.introHold <= 0 && (this.voiceEntryT -= dt) <= 0) { this.voiceEntryT = 0; if (ship.alive && ship.arrive > 0) hooks.entrance?.(); } // röstmeddelandet när skeppet blir synligt i entrén
-    if (ship.arrive > 0 && this.introHold <= 0) ship.arrive -= dt; // under banintrot står skeppet still: entrén börjar först när texten är borta
+    if (ship.arrive > 0 && (this.introHold <= 0 || this.entryGo)) ship.arrive -= dt; // under banintrot står skeppet still: entrén börjar först när texten är borta
     if (ship.alive && ship.arrive <= 0) {
       ship.fireCooldown -= dt / this.timeScale;
       if (input.fire && ship.fireCooldown <= 0 && ship.turning <= 0) {

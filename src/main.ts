@@ -18,6 +18,7 @@ import { preloadMusic, startMusic, toggleMusic, setMusicLevel, restartMusic } fr
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
 import { showStageIntro, STAGE_TOTAL } from './stageintro';
+import { playClip, startArrivalSound, type ArrivalSound } from './voice';
 import { skipTitle, titleVisible, titleStage, setShipPicker, menuMove, menuActivate, menuBack, revealMenu, selectBack, selectMove, selectFocus, selectActivate } from './titlescreen';
 import { PICKABLE, savedShip, saveShip } from './shipchoice';
 import type { ShipModelId } from './shipmodel';
@@ -162,7 +163,7 @@ const hooks: Hooks = {
   cloakOff() { playVoice('stealthOff'); },
   cloakReady() { playVoice('stealthReady'); },
   burstReady() { playVoice('overdriveReady'); },
-  entrance() { playVoice('online'); }, // skeppet blir synligt i entrén efter banintrot (inte vid respawn)
+  entrance() { if (mission === 'off') playVoice('online'); }, // skeppet blir synligt i entrén efter banintrot (inte vid respawn)
   burst() {
     if (game.burst) playVoice('overdrive'); // bara Phantom
     rumble(0.4, 0.8, 300, TUNING.rumble);
@@ -274,6 +275,29 @@ let acc = 0;
 let statTimer = 0;
 const blasts: { at: number; theta: number; y: number; amount?: number; trauma?: number; light?: number; red?: boolean; fx?: ExplosionFx; color?: number }[] = []; // fördröjda explosioner: när du dör och när bossen går under
 let musicOn = false; // musiken är av i menyn och startar när banan visar sitt namn (banintrot)
+// Uppdragsintro (bana 1, första starten, PC): svart skärm, radioknaster, kommandorösten (staden tonas fram, STAGE 1), skeppets entré, bekräftelse; banmusik och kontroll direkt när den slutar. Av vid PLAY AGAIN, andra banor och mobil (dev: &intro=0).
+let mission: 'off' | 'pre' | 'squelch' | 'command' | 'entry' | 'ack' = !restarting && !IS_MOBILE && params.level === 1 && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('intro') === '0') ? 'pre' : 'off';
+let missionVeil: HTMLDivElement | null = null;
+if (mission === 'pre') { missionVeil = document.createElement('div'); Object.assign(missionVeil.style, { position: 'fixed', inset: '0', zIndex: '7', background: '#000', pointerEvents: 'none', opacity: '1' }); document.body.append(missionVeil); }
+const ENGINE_FADE_LEAD = 0.6; // s före stopp: utklingningen börjar
+let engineSfx: ArrivalSound | null = null, engineFading = false;
+function missionRelease(): void { // bekräftelsen är slut: fiender, kontroll och banmusik
+  if (mission === 'off') return;
+  mission = 'off'; engineSfx?.stop(); engineSfx = null; game.entryGo = false; game.introHold = Math.min(game.introHold, 0.001);
+  missionVeil?.remove(); missionVeil = null; musicOn = true; startMusic();
+}
+function missionStart(): void {
+  mission = 'squelch';
+  setTimeout(() => { // menymusiken har tonat ut (1 s): inget överlapp
+    playClip('squelch', () => {
+      mission = 'command';
+      showStageIntro(1); // STAGE 1 under kommandorösten, staden tonas fram samtidigt
+      if (missionVeil) { missionVeil.style.transition = 'opacity 2.2s ease-out'; missionVeil.style.opacity = '0'; }
+      playClip('command', () => { mission = 'entry'; game.entryGo = true; engineSfx = startArrivalSound(); engineFading = false; });
+    });
+  }, 1000);
+  setTimeout(missionRelease, 45000); // skydd: ingenting får hålla spelet för alltid
+}
 let entered = false; // planet har swishat in efter startsidan
 let hitstop = 0; // sekunder kvar av ett kort stopp i spelet vid träff
 
@@ -312,9 +336,11 @@ function frame(now: number): void {
   const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
   if (title && !intro) { startMenuMusic(); revealMenu(); } // musiken börjar så fort startsidan kommer, efter studiobilden
   if (!title) stopMenuMusic(); // banan har börjat: menymusiken tonas ut och banmusiken tar över
-  if (!title && !entered) { entered = true; game.ship.arrive = ARRIVE_TIME; }
+  if (!title && !entered) { entered = true; game.ship.arrive = ARRIVE_TIME; if (mission === 'pre') missionStart(); }
+  if (mission === 'entry' && engineSfx && !engineFading && game.ship.arrive <= ENGINE_FADE_LEAD) { engineFading = true; engineSfx.fade(Math.max(0.03, game.ship.arrive)); } // ljudet tonas ut efter skeppets verkliga rörelse och är tyst när det stannar
+  if (mission === 'entry' && game.ship.arrive <= 0) { mission = 'ack'; playClip('ack', missionRelease); } // skeppet är på plats: bekräftelsen
   const holding = intro || title || needsRotate(); // spelet står still under studiobilden och startbilden, och när telefonen är stående
-  if (pendingStage && !holding) { showStageIntro(pendingStage); game.holdIntro(STAGE_TOTAL); pendingStage = 0; musicOn = true; startMusic(); } // banintro: STAGE N och namnet; inga fiender förrän texten är borta
+  if (pendingStage && !holding) { if (mission !== 'off') { game.holdIntro(1e9); pendingStage = 0; } else { showStageIntro(pendingStage); game.holdIntro(STAGE_TOTAL); pendingStage = 0; musicOn = true; startMusic(); } } // banintro: STAGE N och namnet; inga fiender förrän texten är borta
 
   for (let i = blasts.length - 1; i >= 0; i--) {
     const bl = blasts[i];

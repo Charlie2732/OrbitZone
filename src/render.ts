@@ -1835,7 +1835,7 @@ export class Renderer {
     let n = 0;
     const ship = game.ship;
     // skyddet efter att du dykt upp syns som en sköld runt skeppet (se writeShield)
-    const introHidden = game.introHold > 0; // banintrot: skeppet syns inte förrän texten är borta
+    const introHidden = game.introHold > 0 && !game.entryGo; // banintrot: skeppet syns inte förrän texten är borta
     if (this.shipMesh) this.shipMesh.visible = ship.alive && !introHidden;
     if (ship.alive && !introHidden) {
       // När skeppsmodellen har laddats tas reservskeppets lysande kuber bort, annars hänger de kvar på banan.
@@ -1893,7 +1893,7 @@ export class Renderer {
           }
           const a = THREE.MathUtils.degToRad(tiltDeg) * mir; /* lutningen mot kameran speglas när skeppet vänds 180° (annars visas ovansidan olika åt höger och vänster) */ (this.shipMesh.userData.wrap as THREE.Object3D).rotation.set(a, sy, sp); this.jets!.group.rotation.set(a, sy, sp); for (const m of this.wraithMats) { const wantEnv = mk && TUNING.mkEnvNew >= 1 ? (this.studioEnv ??= this.makeStudioEnv()) : this.scene.environment; if (m.envMap !== wantEnv) { m.envMap = wantEnv; m.needsUpdate = true; } /* three r187: envMapIntensity gäller bara med eget envMap */ m.metalness = TUNING.mkMetal; m.roughness = TUNING.mkRough; m.envMapIntensity = TUNING.mkEnv; m.normalScale.set(TUNING.mkNormal, TUNING.mkNormal); m.emissiveIntensity = TUNING.mkEmis; m.color.set(WRAITH_TUNE.mkTint); } } // absolut vinkel ur modellens ursprungliga orientering, motorlågorna följer med; påverkar inget annat
         if (this.markii) { // C7.1: kanaler och kärnor följer energin (relativ 0,4–1,5); kärnornas Overdrive-nivå (1,64) är oförändrad mot C7 så att V-effekten bevaras
-          const k0 = ship.arrive > 0 && game.introHold <= 0 ? Math.min(1, ship.arrive / ARRIVE_TIME) : 0; // entrén: kraftig turkos energi som tonas ned till normalnivån medan skeppet bromsar (samma kurvor och masker, bara en högre energinivå; aldrig över Overdrive)
+          const k0 = ship.arrive > 0 && (game.introHold <= 0 || game.entryGo) ? Math.min(1, ship.arrive / ARRIVE_TIME) : 0; // entrén: kraftig turkos energi som tonas ned till normalnivån medan skeppet bromsar (samma kurvor och masker, bara en högre energinivå; aldrig över Overdrive)
           const e = Math.max(this.jets!.energy, Math.min(1.4, this.jets!.energy + 0.55 * k0)), ch = lut(e, CH_LUT); // vertikal manöver höjer kärnorna något
           this.chanU.value = ch; this.coreG.value = lut(e, CORE_GLOW); this.coreU.value = lut(e, CORE_TOT) + 0.5 * Math.min(1, Math.abs(ship.velY) / 11.5) - ch; // C7.3: kärnornas totala multiplikator direkt (stilla 0,7, flygning 2,4, acceleration 3,2, Overdrive 4,2): tydlig skillnad mellan stilla och flygning
           this.noseU.value = lut(e, NOSE_TOT) - ch; this.noseG.value = this.coreG.value; { const pk = this.zapT > 0 ? Math.max(0, 1 - (1.2 - this.zapT) / 0.35) : 0; this.coreG.value += 1.6 * pk; this.coreU.value += 2.0 * pk; } // aktiveringspuls vid gravitationskärnorna (första ca 0,35 s) /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
@@ -2145,7 +2145,7 @@ export class Renderer {
   /** Skeppets entré: tre ljusa fartstreck bakom skeppet (gnistor på rad) som är långa när det kommer in i full fart och krymper när det bromsar. */
   private writeArrivalStreaks(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>, game: Game): number {
     const ship = game.ship;
-    if (!ship.alive || ship.arrive <= 0 || game.introHold > 0) return n;
+    if (!ship.alive || ship.arrive <= 0 || (game.introHold > 0 && !game.entryGo)) return n;
     const k = Math.min(1, ship.arrive / ARRIVE_TIME) ** 2; // 1 vid start, 0 när det är framme
     const th0 = ship.theta + arriveOffset(ship);
     const len = 1 + 15 * k, COUNT = 26;
