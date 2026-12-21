@@ -86,6 +86,8 @@ const DODGE_SPEED = 8; // högsta fart (enheter/s) upp eller ner under en väjni
 const DODGE_TIME = 0.8; // en väjning tar så här lång tid: fart upp, lugn ner, glid ut (en mjuk båge, inte ett ryck)
 export const HIT_FLASH = 0.1; // s: träffreaktionen på skrovet (bara utseende)
 export const HIT_FLASH_GAP = 0.15; // s: minsta uppehåll innan nästa, så kontinuerlig eld inte blir stroboskop
+/** Elite Enforcer (bana 1, godkänd; Game.eliteOn sätts av applyProductionConfig, så det riktiga spelet och dev-arenorna har den medan en naken Game i tester inte har den): samma modell, storlek, AI, fart och vapen som Enforcer, men tre normala träffar och bärnstensfärgade energikanaler. Högst ELITE_MAX samtidigt; i den riktiga banan (manuset på) först från ELITE_FROM s och varannan Enforcer; i testarenorna (manuset av) gäller bara taket. */
+export const ELITE_HP = 3, ELITE_MAX = 2, ELITE_FROM = 80;
 const ARMOR_HP = 2; // Enforcer och Hunter (bana 1) tål två normala träffar; Interceptor och Gemini en
 const DODGE_SEE = 0.6; // sekunder före träff som fienden ser skottet
 const RESPAWN_DELAY = 2.2; // så att du hinner se skeppet explodera
@@ -262,6 +264,7 @@ export class Enemy {
   travel = 0; fromY = 0; toY = 0;
   /** Halvmånen (bana 3): träffar kvar och blänk efter en träff (s). */
   hp = 0; hitFlash = 0; flashGap = 0;
+  elite = false; // Elite Enforcer (bara typ skold på bana 1)
   /** Bana 1:s Enforcer: egen hjärna (skapas första gången den behövs, aldrig per bildruta). */
   eb: EnfBrain | null = null;
   /** Bana 1:s Interceptor: egen hjärna (interceptorai.ts). */
@@ -414,6 +417,7 @@ export class Game {
   /** Bana 1 följer manuset (runLevel1). Sätts av main.ts i riktigt spel; testerna kör bana 1 utan manus som förut. */
   script1 = false;
   /** Wave Director (bana 1, riktigt spel): när den finns styr den vågorna i stället för det gamla antalsmålet (applyProductionConfig). Null i tester och arenor. */
+  eliteOn = false; private eliteAlt = false;
   wd: WaveDirector | null = null; wdSeed: number | null = null;
   /** Sätts av renderaren: halva synliga bågen i radianer (entréer läggs utanför den). */
   viewArc: (() => number) | null = null;
@@ -583,7 +587,12 @@ export class Game {
     e.flipTimer = 4 + Math.random() * 6;
     e.fireTimer = Math.random() * TUNING.enemyFireInterval;
     e.burst = 0; e.warnUntil = 0; e.shots = 0; e.nextShot = 0;
-    e.hp = this.level === 1 && (e.kind === 'skold' || e.kind === 'fat') ? ARMOR_HP : 0; // full tålighet vid ny placering och respawn
+    e.elite = false;
+    if (this.eliteOn && this.level === 1 && e.kind === 'skold' && !this.homingMissiles) { // Elite ersätter en vanlig Enforcer (antalet fiender ändras inte)
+      let n = 0; for (const o of this.enemies) if (o !== e && o.alive && o.elite) n++;
+      if (n < ELITE_MAX && (!this.script1 || (this.stageTime >= ELITE_FROM && (this.eliteAlt = !this.eliteAlt)))) e.elite = true;
+    }
+    e.hp = this.level === 1 && (e.kind === 'skold' || e.kind === 'fat') ? (e.elite ? ELITE_HP : ARMOR_HP) : 0; // full tålighet vid ny placering och respawn
     e.guard = null;
     e.charge = 0; e.flee = 0; e.fired = false;
     e.entryT = 0;
@@ -2617,7 +2626,7 @@ export class Game {
           hooks.hit?.(b.theta, b.y, e.kind, b.mode);
           if (this.level === 1 && this.visualFx && e.flashGap <= 0 && (e.kind === 'skold' || e.kind === 'spets' || e.kind === 'tvilling' || e.kind === 'fat')) { e.hitFlash = HIT_FLASH; e.flashGap = HIT_FLASH + HIT_FLASH_GAP; } // bara utseende: kort skrovreaktion, högst en per HIT_FLASH + HIT_FLASH_GAP s
           if (this.level === 1 && (e.kind === 'skold' || e.kind === 'fat') && !this.homingMissiles) { // Alien Enforcer och Hunter: pansar, två normala träffar (skadan räknas i skadepoäng; bomber, chockvåg, stråle och robotar dödar som förut)
-            if (e.hp <= 0) e.hp = ARMOR_HP;
+            if (e.hp <= 0) e.hp = e.elite ? ELITE_HP : ARMOR_HP;
             if ((e.hp -= b.dmg) > 1e-6) { hooks.armorHit?.(e.theta, e.y); break; }
           }
           if ((e.kind === 'halvmane' || e.kind === 'dronare') && (e.hp -= b.dmg) > 1e-6) { e.hitFlash = 0.25; break; } // halvmånen tål två träffar, drönaren fyra
@@ -2684,5 +2693,6 @@ export class Game {
 export function applyProductionConfig(g: Game): void {
   g.wd = new WaveDirector(); g.wd.reset(g.wdSeed ?? ((Math.random() * 4294967296) >>> 0)); // Wave Director styr bana 1:s vågor (wavedirector.ts)
   g.script1 = true; // bana 1 följer manuset (se runLevel1)
+  g.eliteOn = true; // Elite Enforcer i de senare vågorna
   g.bossBrain = true; // bana 1:s boss rör sig med hjärnan (boss1movement.ts)
 }

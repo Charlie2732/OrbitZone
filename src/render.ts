@@ -1263,6 +1263,7 @@ export class Renderer {
               'float eHi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), eLo = ' + lo + ';',
               'float eGlow = smoothstep(0.3, 0.65, (' + hi + ' - eLo) / max(eHi, 0.001)) * smoothstep(0.3, 0.6, ' + hi + ');', // bara energidetaljerna
               'diffuseColor.rgb *= ' + gain.toFixed(2) + ';', // ljusare pansar (per modell: Interceptorns textur är redan ljus)
+              ...(glow === 'r' ? ['#ifdef USE_COLOR', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.52, 0.06) * eHi * ' + gain.toFixed(2) + ', eGlow * clamp((vColor.r - vColor.b) * 20.0, 0.0, 1.0));', '#endif'] : []), // Elite Enforcer: energikanalerna (och därmed deras glöd) i bärnsten i stället för rött; styrs per instans av instansfärgen
             ].join('\n'))
             .replace('#include <emissivemap_fragment>', ['#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * eGlow * ' + emis.toFixed(2) + ';'].join('\n'));
         };
@@ -1547,9 +1548,9 @@ export class Renderer {
    * höjdfarten och den rullar i svängarna. Inget snurrande.
    */
   /** Träffreaktion på skrovet: skrovets färg multipliceras med högst 2,0 under HIT_FLASH s (färg, textur och material oförändrade). Återanvänder instansfärgen, inget nytt pass eller material. */
-  private hullFlash(mesh: THREE.InstancedMesh, i: number, flash: number): void {
+  private hullFlash(mesh: THREE.InstancedMesh, i: number, flash: number, elite = false): void {
     const k = 1 + 1.0 * Math.min(1, flash / HIT_FLASH), c = mesh.instanceColor!.array as Float32Array;
-    c[i * 3] = k; c[i * 3 + 1] = k; c[i * 3 + 2] = k;
+    c[i * 3] = k; c[i * 3 + 1] = k; c[i * 3 + 2] = elite ? k * 0.94 : k; // Elite Enforcer: 6 % mindre blått i instansfärgen är signalen till shadern (bärnstensfärgade kanaler); skrovet påverkas knappt
   }
 
   private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false, heavy = false, agile = false): void {
@@ -1935,7 +1936,7 @@ export class Renderer {
         { const hb = en.hb; if (hb && (hb.lState === 1 || hb.flashT > 0) && this.hunFxN < this.hunFx.length) { const fx = this.hunFx[this.hunFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = hb.lState === 1 ? Math.max(0, Math.min(1, 1 - hb.lT / hb.lWarn)) : -1; fx.flash = hb.flashT > 0 ? hb.flashT / 0.1 : 0; fx.side = hb.lSide; } } // Predator Lance: uppladdning och mynningsflamma vid klornas spetsar (ritas som puffar i writeShots)
         continue; } // bana 1: Hunter; annars det gamla fatet
       if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); this.hullFlash(this.gem, ng, en.hitFlash); ng++; { const gb = en.gb; if (gb && gb.cState === 1 && this.gemFxN < this.gemFx.length) { const fx = this.gemFx[this.gemFxN++]; fx.theta = en.theta; fx.y = en.y; fx.prog = Math.max(0, Math.min(1, 1 - gb.cT / gb.cWarn)); } } continue; } // bana 1: Gemini; annars det lila tefatet
-      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); this.hullFlash(this.enf, ne, en.hitFlash); ne++;
+      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); this.hullFlash(this.enf, ne, en.hitFlash, en.elite); ne++;
         const eb = en.eb; if (eb && (eb.state === ENF_CHARGE || eb.flashT > 0) && this.enfFxN < this.enfFx.length) { const fx = this.enfFx[this.enfFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = eb.state === ENF_CHARGE ? Math.max(0, Math.min(1, 1 - eb.chargeT / 0.8)) : -1; fx.flash = eb.flashT > 0 ? eb.flashT / 0.16 : 0; fx.side = eb.state === ENF_CHARGE ? 0 : eb.flashSide; } // laddning och mynningsblixt vid de två vapenpiporna (ritas som puffar i writeShots)
         continue; }
       const saucer = this.ufos?.get(en.kind);
