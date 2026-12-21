@@ -1521,11 +1521,12 @@ export class Game {
         else if (isEnf || isGem) { const fd = angleDiff(ship.theta, e.theta) * RADIUS; if (fd > 3) e.facing = 1; else if (fd < -3) e.facing = -1; } // Enforcer: vänder sig först när du är tydligt åt andra hållet (ingen fladder)
         else e.facing = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1; // vänder sig mot spelaren
         if (this.level === 4 && e.kind === 'spets') e.dir = e.facing; // nosen mot dig
+        if (this.level === 1 && e.kind === 'fat' && e.guard && this.boss.enter <= 0 && !this.l1Flee) this.guardLance(e, dt, hooks); // kristallvaktande Hunter: vaktar som förut men skjuter Predator Lance (samma regler som en vanlig Hunter)
         if (this.level === 1 && e.kind === 'tvilling' && e.guard && this.boss.enter <= 0 && !this.l1Flee) this.guardCryo(e, dt, hooks); // kristallvaktande Gemini: vaktar som förut men behåller sitt vapen
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
           if (isEnf) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara via hjärnan (Heavy Plasma Bolt, se releaseBolt)
-          else if (isHun && e.hb) e.fireTimer = 0.5; // Hunter på bana 1 skjuter bara Predator Lance via hjärnan (hunLance); det gamla droppskottet gäller bara kristallvakter
+          else if (this.level === 1 && e.kind === 'fat') e.fireTimer = 0.5; // Hunter på bana 1 skjuter bara Predator Lance (hunLance), även som kristallvakt (guardLance); det gamla droppskottet finns inte på bana 1
           else if (this.level === 1 && (e.kind === 'spets' || e.kind === 'tvilling')) e.fireTimer = 0.5; // Gemini på bana 1 skjuter bara Cryo Pulse via hjärnan (fireCryo)
           else this.fireEnemy(e, hooks);
         }
@@ -2215,6 +2216,26 @@ export class Game {
    * 2,5 s mellan avfyringar) och attackbudget (Coordinator) som en vanlig Gemini. Laddningen läggs i Hold och skottet följs av Counter, så hjärnan fortsätter rätt när vakten släpper kristallen.
    * Avbryts vid Cloak och om du kommer närmare än 10 enheter; läser bara perceive() via fireCryo.
    */
+  /**
+   * Kristallvaktande Hunter (bana 1): den gamla flockregeln sköter rörelsen (den står kvar vid kristallen), men vapnet är Predator Lance genom samma hunLance som en vanlig Hunter:
+   * samma förvarning, nedkylning, minimiavstånd, vinkel, bild-krav, globala gränser, attackbudget, Cryo- och Stealth-regler. Observationen (hunThink, ca 5 Hz, bara perceive) fortsätter under vaktpasset.
+   * Hjärnans tillstånd används bara som "vilar" (Stalk) eller "laddar" (Commit); nosen pekar mot dig (flockregelns facing).
+   */
+  private guardLance(e: Enemy, dt: number, hooks: Hooks): void {
+    const b = e.hb ?? (e.hb = new HunBrain()), ship = this.perceive(e.phase);
+    if (b.seed !== e.phase) hunRoll(b, e.phase);
+    b.acc += dt; b.think -= dt;
+    if (b.think <= 0) { b.think = HUN_THINK * (0.9 + 0.2 * b.react); hunThink(b, ship.velTheta * RADIUS, ship.velY, ship.facing, this.aiCloaked); } // Stealth: pågående laddning bryts (Disengage), observationen börjar om när du syns igen
+    if (b.lState === 0 && b.state !== HUN_STALK) b.state = HUN_STALK; // vakten har inga egna anfallstillstånd
+    b.dir = e.facing >= 0 ? 1 : -1;
+    const prev = b.state;
+    const lanceOk = b.lState === 0 && this.time >= b.lReady && this.hunLive + this.hunChg < 2 && this.time + b.lWarn - this.hunLastFire >= 2 && !this.aiCloaked && this.ship.cryoT <= 0; // samma villkor som den vanliga Huntern
+    if (lanceOk && b.n >= 6) { b.state = HUN_COMMIT; b.stateT = b.commitT; }
+    this.hunLance(e, b, ship, prev, lanceOk, dt, hooks);
+    if (b.lState === 0) b.state = HUN_STALK; // ingen laddning startade, eller den är avfyrad eller avbruten
+    else if (!this.aiCloaked) b.state = HUN_COMMIT;
+  }
+
   private guardCryo(e: Enemy, dt: number, hooks: Hooks): void {
     const b = e.gb ?? (e.gb = new GemBrain()), ship = this.perceive(e.phase); // bara det den här individen uppfattar: senast sedda läge under Stealth och under den egna återupptäcktstiden efteråt (som den vanliga hjärnan)
     if (b.seed !== e.phase) gemRoll(b, e.phase);
