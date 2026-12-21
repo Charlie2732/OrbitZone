@@ -66,7 +66,15 @@ comboTrack.append(comboFill); comboRow.append(comboLabel, comboText, comboTrack)
 css(lives, { display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between', width: H(4.08), lineHeight: '1' }); // samma bredd som de tre hjärtana tog, så att avdelaren och SHOCK WAVE står kvar
 // Livsikoner: en liten statisk bild (stiliserad Phantom-silhuett, public/hud/phantom-life.png) som återanvänds för alla liv. Skapas en gång; bara opaciteten ändras när antalet liv ändras.
 const lifeIcons: HTMLImageElement[] = [];
-for (let i = 0; i < LIVES; i++) { const im = document.createElement('img'); im.src = `${import.meta.env.BASE_URL}hud/phantom-life.png`; im.alt = ''; im.draggable = false; css(im, { width: H(1.2), height: 'auto', display: 'block' }); lifeIcons.push(im); lives.append(im); }
+const addLifeIcon = (): void => { const im = document.createElement('img'); im.src = `${import.meta.env.BASE_URL}hud/phantom-life.png`; im.alt = ''; im.draggable = false; css(im, { width: H(1.2), height: 'auto', display: 'block', minWidth: '0', flexShrink: '1' }); lifeIcons.push(im); lives.append(im); };
+for (let i = 0; i < LIVES; i++) addLifeIcon();
+/** Visar n liv av minst LIVES platser. Fler än tre liv (EXTRA LIFE, upp till TUNING.maxLives) får egna ikoner med samma avstånd, så raden växer åt höger som hjärtana gjorde; över fem liv hålls bredden kvar och ikonerna krymper så att alla ryms i panelen. Körs bara när antalet liv ändras. */
+function showLives(n: number): void {
+  const slots = Math.max(LIVES, n);
+  while (lifeIcons.length < slots) addLifeIcon();
+  for (let i = 0; i < lifeIcons.length; i++) { lifeIcons[i].style.display = i < slots ? 'block' : 'none'; lifeIcons[i].style.opacity = i < n ? '1' : '0.22'; }
+  lives.style.width = H(Math.min(6.96, 1.2 + 1.44 * (slots - 1))); // 3 liv = 4,08 (godkänt läge), 5 liv = 6,96
+}
 css(bar, { position: 'fixed', top: H(0.84), left: '50%', transform: 'translateX(-50%)', width: H(31.7), zIndex: '5', pointerEvents: 'none', font: `600 ${H(1.25)} ${FAM}`, letterSpacing: '0.16em', textAlign: 'center' });
 css(label, { marginBottom: H(0.53), lineHeight: H(1.2) + '' });
 css(track, { height: H(1.14), border: '1.5px solid #4de1ff', boxSizing: 'border-box', background: 'rgba(4,14,24,0.7)', boxShadow: '0 0 10px rgba(77,225,255,0.5)' });
@@ -259,7 +267,7 @@ export function updateHud(game: Game, nextLevel: () => void): void {
     comboFill.style.background = game.combo > 1 ? c : 'linear-gradient(90deg,#1aa8ff,#7dfcff)';
   });
   set('combobar', Math.round(Math.min(1, game.comboT / TUNING.comboWindow) * 25), () => { comboFill.style.width = `${Math.round(Math.min(1, game.comboT / TUNING.comboWindow) * 25) * 4}%`; });
-  set('lives', game.lives, () => { for (let i = 0; i < lifeIcons.length; i++) lifeIcons[i].style.opacity = i < game.lives ? '1' : '0.22'; /* förlorade liv: samma ikon, nedtonad (förut ett tomt hjärta) */ });
+  set('lives', game.lives, () => { showLives(game.lives); /* förlorade liv: samma ikon, nedtonad (förut ett tomt hjärta) */ });
   set('bombs', `${game.bombs}${game.burst ? 's' : 'b'}`, () => { bombLabel.textContent = game.burst ? 'SHOCK WAVE' : 'BOMB'; bombs.textContent = '●'.repeat(game.bombs); }); // Phantoms bomb är Shock Wave
   // Phantoms överdrift: en jämn stapel som töms medan den är på och fylls medan den laddar; full och blå när den är redo
   const active = game.burstT > 0, ready = game.burstCool <= 0;
