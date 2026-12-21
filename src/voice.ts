@@ -22,11 +22,11 @@ const DEF: Record<VoiceId, { file: string; pri: number; gap: number; wait?: bool
   command0: { file: 'command_engage.mp3', pri: 5, gap: 0 }, // originalparet: reserv om det valda paret inte kan laddas
   ack0: { file: 'phantom_combat_ready.mp3', pri: 5, gap: 0 },
   overdrive: { file: 'overdrive_activated.mp3', pri: 2, gap: 0 },
-  stealth: { file: 'stealth_engaged.mp3', pri: 2, gap: 0 },
+  stealth: { file: 'stealth_going_dark.mp3', pri: 2, gap: 0 }, // "Stealth engaged. Going dark." (3,2 s; originalet stealth_engaged.mp3 ligger kvar som reserv)
   perfect: { file: 'perfect_stealth.mp3', pri: 3, gap: 0 },
   shockwave: { file: 'shock_wave_deployed.mp3', pri: 2, gap: 2 },
   overdriveReady: { file: 'overdrive_ready.mp3', pri: 1, gap: 6 },
-  stealthOff: { file: 'stealth_disengaged.mp3', pri: 1, gap: 6 },
+  stealthOff: { file: 'stealth_deactivated.mp3', pri: 1, gap: 6 }, // 1,7 s; originalet stealth_disengaged.mp3 ligger kvar som reserv
   stealthReady: { file: 'stealth_ready.mp3', pri: 1, gap: 6, wait: true }, // kommer ofta medan Stealth disengaged ännu talar: väntar på den
   firepower: { file: 'firepower_enhanced.mp3', pri: 1, gap: 6 },
   shieldOn: { file: 'shield_online.mp3', pri: 1, gap: 6 },
