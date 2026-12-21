@@ -15,7 +15,7 @@ import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRI
 import { avoidVector } from './collision';
 import { WaveDirector, WD_ALERT, WD_SWARM, WD_HEAVY, WD_QUIET, WD_WARNING, WD_BOSS, WD_MAX_ALIVE } from './wavedirector';
 import { Coordinator, Tactics, ANCHOR_CAP, K_ENF, K_INT, K_GEM, K_HUN, W_ENF, W_INT, W_GEM, W_HUN } from './coordinator';
-import { ENF_ENGAGE, EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS } from './enforcerai';
+import { ENF_ENGAGE, EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS, ENF_RECOVER } from './enforcerai';
 import { hunLanceMin, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT, HUN_STALK, HUN_SHADOW, HUN_DISENGAGE } from './hunterai';
 import { GemBrain, gemRoll, gemThink, gemObserve, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE, GEM_SURVEY, GEM_POSITION, GEM_DISENGAGE, GEM_COUNTER } from './geminiai';
 
@@ -1531,10 +1531,11 @@ export class Game {
         else e.facing = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1; // vänder sig mot spelaren
         if (this.level === 4 && e.kind === 'spets') e.dir = e.facing; // nosen mot dig
         if (this.level === 1 && e.kind === 'fat' && e.guard && this.boss.enter <= 0 && !this.l1Flee) this.guardLance(e, dt, hooks); // kristallvaktande Hunter: vaktar som förut men skjuter Predator Lance (samma regler som en vanlig Hunter)
+        if (this.level === 1 && e.kind === 'skold' && e.guard && !this.homingMissiles && this.boss.enter <= 0 && !this.l1Flee) this.guardBolt(e, dt, hooks); // kristallvaktande Enforcer: vaktar som förut men skjuter Heavy Plasma Bolt (samma regler som en vanlig Enforcer)
         if (this.level === 1 && e.kind === 'tvilling' && e.guard && this.boss.enter <= 0 && !this.l1Flee) this.guardCryo(e, dt, hooks); // kristallvaktande Gemini: vaktar som förut men behåller sitt vapen
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
-          if (isEnf) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara via hjärnan (Heavy Plasma Bolt, se releaseBolt)
+          if (isEnf || (this.level === 1 && e.kind === 'skold' && !this.homingMissiles)) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara Heavy Plasma Bolt (releaseBolt), även som kristallvakt (guardBolt); det gamla laser-skottet finns inte för Enforcer på bana 1
           else if (this.level === 1 && e.kind === 'fat') e.fireTimer = 0.5; // Hunter på bana 1 skjuter bara Predator Lance (hunLance), även som kristallvakt (guardLance); det gamla droppskottet finns inte på bana 1
           else if (this.level === 1 && (e.kind === 'spets' || e.kind === 'tvilling')) e.fireTimer = 0.5; // Gemini på bana 1 skjuter bara Cryo Pulse via hjärnan (fireCryo)
           else this.fireEnemy(e, hooks);
@@ -2246,6 +2247,38 @@ export class Game {
     this.hunLance(e, b, ship, prev, lanceOk, dt, hooks);
     if (b.lState === 0) b.state = HUN_STALK; // ingen laddning startade, eller den är avfyrad eller avbruten
     else if (!this.aiCloaked) b.state = HUN_COMMIT;
+  }
+
+/**
+   * Kristallvaktande Enforcer (bana 1): den gamla flockregeln sköter rörelsen (den står kvar vid kristallen), men vapnet är Heavy Plasma Bolt genom samma releaseBolt som en vanlig Enforcer:
+   * samma laddtid (0,7–0,9 s), mållåsning 0,25 s före avfyring, personlig nedkylning, avstånd (10–26 enheter, höjdskillnad högst 9), attackplatser, 0,9 s mellan avfyringar, högst tre bolter,
+   * attackbudget (Coordinator), vapenspärren efter entré och Cryo-regeln. Stealth: en laddning utan låst mål avbryts; läser bara perceive().
+   * Hjärnans tillstånd används bara som "vilar" (Engage), "laddar" (Charge) och "sårbar" (Recover efter skottet), så den vanliga hjärnan fortsätter rätt när vakten släpper kristallen.
+   */
+  private guardBolt(e: Enemy, dt: number, hooks: Hooks): void {
+    const b = e.eb ?? (e.eb = new EnfBrain()), ship = this.perceive(e.phase);
+    if (b.seed !== e.phase) enfRoll(b, e.phase);
+    b.cool -= dt; b.stateT -= dt; if (b.flashT > 0) b.flashT -= dt;
+    this.enfAliveNext++;
+    if (b.state === ENF_CHARGE) {
+      this.coord.hold(); this.enfAttNext++;
+      if (this.ship.cryoT > 0) { b.state = ENF_ENGAGE; b.chargeT = 0; b.lockSet = false; b.cool = Math.max(b.cool, 2); return; } // Cryo träffade spelaren: laddningen avbryts (som den vanliga Enforcern)
+      if (this.aiCloaked && !b.lockSet) { b.state = ENF_ENGAGE; b.chargeT = 0; b.cool = Math.max(b.cool, 1); return; } // Stealth före mållåsningen: laddningen avbryts
+      b.chargeT -= dt;
+      if (!b.lockSet && b.chargeT <= 0.25) { b.lockSet = true; b.lockTh = ship.theta; b.lockY = ship.y; b.lockVT = ship.velTheta * RADIUS; b.lockVY = ship.velY; }
+      if (b.chargeT <= 0) this.releaseBolt(e, b, hooks); // sätter Recover och nedkylning
+      return;
+    }
+    if (b.state === ENF_RECOVER) { if (b.stateT > 0) return; b.state = ENF_ENGAGE; }
+    else if (b.state !== ENF_ENGAGE) b.state = ENF_ENGAGE; // vakten har inga egna rörelsetillstånd
+    b.think -= dt; if (b.think > 0) return; // beslut ca 5 Hz som den vanliga hjärnan
+    b.think = ENF_THINK * (0.85 + 0.3 * b.aggr);
+    const dist = Math.abs(angleDiff(ship.theta, e.theta) * RADIUS);
+    const canAttack = this.enfAtt < (this.enfAlive >= 8 ? 2 : 1) && this.time - this.enfLastRelease > 0.9 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_ENF, this.ship.cryoT > 0 || e.entryT > 0, b.cool <= 0);
+    if (canAttack && b.cool <= 0 && dist >= 10 && dist <= 26 && Math.abs(e.y - ship.y) <= 9) {
+      b.state = ENF_CHARGE; b.chargeT = 0.7 + 0.2 * enfRand(b); b.lockSet = false;
+      this.coord.reserve(); this.enfAtt++; this.enfAttNext++; if (this.enfAtt <= 2) hooks.enforcerCharge?.();
+    }
   }
 
   private guardCryo(e: Enemy, dt: number, hooks: Hooks): void {
