@@ -192,6 +192,8 @@ export class Ship {
   /** dodgeFree = väjningen styr inte höjden (Phantoms Stealth: skeppet flyger fritt under hela förmågan). */
   dodgeFree = false;
   /** Mark II (dev-only A/B): Gravity Flight Dynamics, egna tröghetstal (se stepShip). Av för alla andra skepp. */
+  /** Overdrive: jämnad multiplikator på den horisontella målfarten (1 = oförändrat). Sätts av spelet. */
+  spdMul = 1;
   gfd = false; gfdAlien = false; // gfdAlien: den experimentella Alien-profilen (alnAcc…)
   /** Phantom: väjningen är osynlighet i CLOAK_TIME sekunder utan hopp (du styr höjden som vanligt). Sätts av spelet. */
   cloak = false;
@@ -359,7 +361,7 @@ export function stepShip(ship: Ship, input: Input, dt: number): void {
     else { kx = input.moveX === 0 ? TUNING.gfdBrakeX : input.moveX * ship.velTheta < 0 ? TUNING.gfdRevX : TUNING.gfdAccX; ky = input.moveY === 0 ? TUNING.gfdBrakeY : TUNING.gfdAccY; }
   }
   const cf = 1 - CRYO_SLOW * ship.cryoF; // Cryo Pulse: bara målfarten skalas; trögheten (kx, ky) och styrresponsen är oförändrade
-  ship.velTheta = approach(ship.velTheta, (input.moveX * TUNING.shipSpeedAngular * cf) / RADIUS, kx, dt);
+  ship.velTheta = approach(ship.velTheta, (input.moveX * TUNING.shipSpeedAngular * cf * ship.spdMul) / RADIUS, kx, dt);
   ship.velY = approach(ship.velY, input.moveY * TUNING.shipSpeedVertical * cf, ky, dt);
   // Lutningen styrs av vad spelaren trycker (W/S), inte av farten, så skeppet slutar luta direkt när man släpper.
   const k = TUNING.shipTiltSpeed;
@@ -466,6 +468,8 @@ export class Game {
   /** Phantom: överdrift på V/X (kort tid med mycket högre eldhastighet, laddar om sig själv). */
   burst = false;
   burstT = 0; // kvarvarande tid av överdriften
+  /** Phantoms horisontella maxfart under Overdrive, gånger (1,2 = 19,2 u/s; 1 = ingen ökning, för jämförelse i test). Vertikal fart, eldhastighet, skada, varaktighet och vila påverkas inte. */
+  odSpeed = 1.2;
   burstCool = 0; // kvarvarande laddtid
   cloakPending = false; // en använd Cloak väntar på att laddas (för röstmeddelandet)
   /** Railgun: laddning (s), om knappen hålls in, och strålen som syns (fireT = sekunder sedan skottet, -1 = ingen). */
@@ -531,7 +535,7 @@ export class Game {
     for (const b of this.bullets) b.alive = false;
     for (const b of this.enemyBullets) b.alive = false;
     this.wave.active = false;
-    this.burstT = 0; this.burstCool = 0; this.cloakPending = false;
+    this.burstT = 0; this.burstCool = 0; this.cloakPending = false; this.ship.spdMul = 1;
     this.rail.charging = false; this.rail.charge = 0; this.rail.fireT = -1; this.pulse.active = false; this.pulse.rest = 0;
     this.hunterPause = 2;
     this.fleetPause = 8;
@@ -1283,6 +1287,7 @@ export class Game {
       ship.cloak = this.burst; // Phantom
       this.cryoTick(dt / this.timeScale, hooks); // verklig tid: slow motion förlänger inte effekten
       const cloakWas = ship.dodgeLeft, restWas = ship.dodgeRest;
+      if (this.odSpeed !== 1 || ship.spdMul !== 1) { const to = this.burst && this.burstT > 0 ? this.odSpeed : 1; ship.spdMul += (to - ship.spdMul) * (1 - Math.exp(-dt * 5)); if (Math.abs(to - ship.spdMul) < 0.001) ship.spdMul = to; } // Overdrive: bara målfarten i sidled höjs, mjukt in och ut (ca 0,2 s); ingen knuff
       stepShip(ship, input, dt);
       let perfectCloak = false;
       if (ship.cloak && cloakWas > 0 && ship.dodgeLeft <= 0) hooks.cloakOff?.(); // Cloak tog slut av sig själv
