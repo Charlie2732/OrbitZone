@@ -1,3 +1,4 @@
+import { GEM_L1_SIZE } from '../../src/enemies';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Game, type Hooks } from '../../src/entities';
 import { resetTuning, TUNING } from '../../src/tuning';
@@ -15,7 +16,7 @@ const mk = (n = 1, phase = 2.3) => {
   return g;
 };
 const dist = (g: Game, i = 0) => { const e = g.enemies[i]; return Math.hypot(angleDiff(g.ship.theta, e.theta) * RADIUS, g.ship.y - e.y); };
-const contact = () => (1.05 * 1.5 * ((1 + 1.15) / 2) * 0.82 + TUNING.shipHit) * TUNING.modelScale;
+const contact = () => (1.05 * 1.5 * GEM_L1_SIZE * ((1 + 1.15) / 2) * 0.82 + TUNING.shipHit) * TUNING.modelScale; // Geminis verkliga kontaktradie på bana 1 (modellen och träffytan är 15 % mindre)
 
 describe('Gemini-hjärnan (Analytikern)', () => {
   it('personligheten ligger inom de godkända värdena och är densamma för samma frö', () => {

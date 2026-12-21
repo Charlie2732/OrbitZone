@@ -52,7 +52,7 @@ import { makeCitySky } from './citysky';
 import { makeCityTraffic, type CityTraffic } from './citytraffic';
 import { makeCitySigns, type CitySigns } from './citysigns';
 import type { ShipDef } from './ships';
-import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP } from './enemies';
+import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP, GEM_L1_SIZE } from './enemies';
 import { ENF_CHARGE } from './enforcerai';
 import { CRYO_TIME, HIT_FLASH, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
 import { JetFlames } from './jetflame';
@@ -1554,7 +1554,7 @@ export class Renderer {
 
   private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false, heavy = false, agile = false): void {
     const m = mesh.instanceMatrix.array as Float32Array;
-    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale; // samma diameter som UFO:t
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale * (mesh === this.gem ? GEM_L1_SIZE : 1); // samma diameter som UFO:t; Gemini-modellen (ritas bara på bana 1) är 15 % mindre
     const ease = 1 - Math.exp(-(heavy ? 3 : agile ? 9 : 5) * dt); // heavy (Enforcer): tyngre lutning och krängning
     // nosen pekar dit fienden verkar röra sig på skärmen: egen fart minus kamerans, annars ser den ut att flyga baklänges
     const relTheta = en.velTheta - this.camVelTheta, relY = en.velY - this.camVelY;
@@ -2331,7 +2331,7 @@ export class Renderer {
       const fx = this.gemFx[q];
       if (n + 8 > MAX_PARTICLES) break;
       const c = fx.prog, x = RADIUS * Math.sin(fx.theta), z = RADIUS * Math.cos(fx.theta), fl = 1 + 0.25 * Math.sin(this.time * 55 + q);
-      n = this.puff(n, m, col, e, x, fx.y, z, (0.12 + 0.55 * c) * fl * MS, 0.1, 0.5 + 0.9 * c, 1.2 + 1.6 * c);
+      n = this.puff(n, m, col, e, x, fx.y, z, (0.12 + 0.55 * c) * fl * MS * GEM_L1_SIZE, 0.1, 0.5 + 0.9 * c, 1.2 + 1.6 * c);
       n = this.puff(n, m, col, e, x, fx.y, z, (0.08 + 0.28 * c) * MS, 1 + 1.6 * c, 2.4, 3);
       const R = 1.7 * (1 - c) + 0.35;
       for (let k = 0; k < 6; k++) { const a = k * (Math.PI / 3) + this.time * 3.2, th = fx.theta + (Math.cos(a) * R) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), fx.y + Math.sin(a) * R, RADIUS * Math.cos(th), 0.1 * MS, 0.8, 2, 3); }

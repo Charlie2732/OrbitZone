@@ -11,7 +11,7 @@ import { stormAmount } from './storm';
 import { RADIUS, HEIGHT, angleDiff, modelUnit, wrapAngle } from './world';
 import { TERRAIN_TOP } from './voxels';
 import { getShip, DEFAULT_SHIP, type ShipDef, nose, NOSE_DROP } from './ships';
-import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, hunterUnit, hunterUnitRef, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, type EnemyKind, type BulletKind } from './enemies';
+import { ENEMY_KINDS, ENEMY_DEFS, ENEMY_SIZE, ENF_MUZZLE_FWD, ENF_MUZZLE_UP, TRIANGLE_KINDS, BULLET_RADIUS, hunterNose, hunterUnit, hunterUnitRef, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, GEM_L1_SIZE, type EnemyKind, type BulletKind } from './enemies';
 import { avoidVector } from './collision';
 import { WaveDirector, WD_ALERT, WD_SWARM, WD_HEAVY, WD_QUIET, WD_WARNING, WD_BOSS, WD_MAX_ALIVE } from './wavedirector';
 import { Coordinator, Tactics, ANCHOR_CAP, K_ENF, K_INT, K_GEM, K_HUN, W_ENF, W_INT, W_GEM, W_HUN } from './coordinator';
@@ -1211,7 +1211,7 @@ export class Game {
       return ahead > -1 && ahead < RAIL_RANGE && Math.abs(y - r.y) < reach;
     };
     for (const e of this.enemies) {
-      if (!e.alive || e.waiting || !inLine(e.theta, e.y, (ENEMY_DEFS[e.kind].radius * enemyHit() + RAIL_HALF) * sc)) continue;
+      if (!e.alive || e.waiting || !inLine(e.theta, e.y, (this.rad(e.kind) * enemyHit() + RAIL_HALF) * sc)) continue;
       if ((e.kind === 'halvmane' || e.kind === 'dronare') && (e.hp -= dmg) > 0) { e.hitFlash = 0.25; continue; }
       this.killEnemy(e, hooks, true); // som bomben: en räddning, inga kristaller
     }
@@ -1420,7 +1420,7 @@ export class Game {
         if (b.seed !== e.phase) gemRoll(b, e.phase); // ny individ (eller respawn)
         b.acc += dt; b.think -= dt;
         if (b.think <= 0) { b.think = GEM_THINK * (0.9 + 0.2 * b.patience); gemThink(b, ship.velTheta * RADIUS, ship.velY, this.aiCloaked); }
-        const contact = (ENEMY_DEFS.tvilling.radius * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
+        const contact = (this.rad('tvilling') * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
         const prev = b.state, wasChg = b.cState === 1;
         if (wasChg) this.coord.hold();
         gemSteer(b, dt, this.time, angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y, ship.velTheta * RADIUS, ship.velY, e.velTheta * RADIUS, e.velY, ship.y, e.y, contact, this.gemAtt < 2 && this.time - this.gemLastStart > 1.5 && !this.aiCloaked, Y_MIN, Y_MAX,
@@ -1502,7 +1502,7 @@ export class Game {
       }
       if (ship.alive && !fleeing && (isEnf || isInt || isGem || isHun)) wantY += this.lineAvoid(e);
       if (this.avoidOn && ship.alive && !fleeing && !this.aiCloaked && (isEnf || isInt || isGem || isHun)) { // prediktivt kollisionsundvikande: företräde framför positionsråd, god tid och mjukt, med fiendens egen fart
-        const p = this.perceive(e.phase), contact = (ENEMY_DEFS[e.kind].radius * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
+        const p = this.perceive(e.phase), contact = (this.rad(e.kind) * enemyHit() + TUNING.shipHit) * TUNING.modelScale;
         const sg = e.y >= p.y ? 1 : -1, capA = isEnf ? 8 : isInt ? 11 : 9;
         avoidVector(this.avoidTmp, angleDiff(e.theta, p.theta) * RADIUS, e.y - p.y, (e.velTheta - p.velTheta) * RADIUS, e.velY - p.velY, contact + 1.6, 1.6, e.y > Y_MAX - 3 ? -1 : e.y < Y_MIN + 3 ? 1 : sg);
         wantTheta += (this.avoidTmp.x * capA) / RADIUS; wantY += this.avoidTmp.y * capA;
@@ -2030,7 +2030,7 @@ export class Game {
     if (e.dodgeTime > 0) e.dodgeTime -= dt;
     if (e.dodgeRest > 0) { e.dodgeRest -= dt; return; }
     if (chance <= 0 || e.dodgeTime > 0) return;
-    const hit = (ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * TUNING.modelScale;
+    const hit = (this.rad(e.kind) * enemyHit() + BULLET_R) * TUNING.modelScale;
     for (const b of this.bullets) {
       if (!b.alive) continue;
       const ahead = angleDiff(e.theta, b.theta) * RADIUS * Math.sign(b.velTheta); // åt skottets håll: positivt = fienden ligger framför det
@@ -2057,7 +2057,7 @@ export class Game {
     if (e.dodgeTime > 0) e.dodgeTime -= dt;
     if (e.dodgeRest > 0) { e.dodgeRest -= dt; return; }
     if (chance <= 0 || e.dodgeTime > 0) { e.dfRef = null; return; }
-    const hit = (ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * TUNING.modelScale;
+    const hit = (this.rad(e.kind) * enemyHit() + BULLET_R) * TUNING.modelScale;
     let tb: Bullet | null = null, tAhead = 1e9;
     for (const b of this.bullets) {
       if (!b.alive) continue;
@@ -2111,6 +2111,9 @@ export class Game {
   }
 
   /** Combat Entry fas A: din uppfattade nos på din höjd (och inte i ett anfall) glider den mjukt åt sidan i höjd. Ger en fartkomposant i höjd (u/s). */
+  /** Träffradie för en fiendetyp (före modelScale och enemyHit). Gemini på bana 1 följer sin mindre modell; allt annat är ENEMY_DEFS. */
+  private rad(kind: EnemyKind): number { return ENEMY_DEFS[kind].radius * (kind === 'tvilling' && this.level === 1 ? GEM_L1_SIZE : 1); }
+
   private lineAvoid(e: Enemy): number {
     let k = 0, ok = false, band = 2.8;
     if (e.kind === 'skold' && e.eb) { ok = e.eb.state === ENF_APPROACH || e.eb.state === ENF_FLANK || e.eb.state === ENF_REPOS; k = 0.5; }
@@ -2609,7 +2612,7 @@ export class Game {
         if (!e.alive) continue;
         const dx = angleDiff(b.theta, e.theta) * RADIUS;
         const dy = b.y - e.y;
-        if (dx * dx + dy * dy < ((ENEMY_DEFS[e.kind].radius * enemyHit() + BULLET_R) * sc) ** 2) {
+        if (dx * dx + dy * dy < ((this.rad(e.kind) * enemyHit() + BULLET_R) * sc) ** 2) {
           b.alive = false;
           hooks.hit?.(b.theta, b.y, e.kind, b.mode);
           if (this.level === 1 && this.visualFx && e.flashGap <= 0 && (e.kind === 'skold' || e.kind === 'spets' || e.kind === 'tvilling' || e.kind === 'fat')) { e.hitFlash = HIT_FLASH; e.flashGap = HIT_FLASH + HIT_FLASH_GAP; } // bara utseende: kort skrovreaktion, högst en per HIT_FLASH + HIT_FLASH_GAP s
@@ -2646,7 +2649,7 @@ export class Game {
       if (!e.alive) continue;
       const dx = angleDiff(ship.theta, e.theta) * RADIUS;
       const dy = ship.y - e.y;
-      if (dx * dx + dy * dy >= ((ENEMY_DEFS[e.kind].radius * enemyHit() + TUNING.shipHit) * sc) ** 2) continue;
+      if (dx * dx + dy * dy >= ((this.rad(e.kind) * enemyHit() + TUNING.shipHit) * sc) ** 2) continue;
       if (this.invincible) {
         this.killEnemy(e, hooks);
       } else {

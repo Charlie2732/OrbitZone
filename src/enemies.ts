@@ -18,6 +18,8 @@ export type BulletKind = 'klot' | 'mina' | 'lang' | 'drop' | 'laser' | 'boll' | 
 export const ENEMY_SIZE = 1.5;
 /** Enforcers vapenpipor i modellens normaliserade enhet (längsta sidan = 1): framåt från mitten och upp/ner. Verifierade mot pipornas läge i arenan. */
 export const ENF_MUZZLE_FWD = 0.44, ENF_MUZZLE_UP = 0.22;
+/** Gemini på bana 1 (godkänt): modellen är 15 % mindre än de övriga alien-modellernas grundstorlek. Träffyta, kontaktmarginal (Game.rad) och laddningsglöd följer samma faktor. Andra banor är oförändrade. */
+export const GEM_L1_SIZE = 0.85;
 export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> = {
   skold: { radius: 1.0 * ENEMY_SIZE, fireMul: 1 },
   spets: { radius: 0.85 * ENEMY_SIZE, fireMul: 2.2 },
