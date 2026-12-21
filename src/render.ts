@@ -95,6 +95,7 @@ function turquoiseShot(img: CanvasImageSource & { width: number; height: number 
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const PHANTOM_ASPECT = 206 / 1024;
+const MK_SPEED_TILT = 1; // Mark II, Alien Smooth Flight: extra lutning i grader vid full horisontell fart (ovanpå grundlutningen mkTilt, 15°)
 const PHANTOM_NEW_SHOTS = true; // D2.2: nya skottbilder (Normal, Weapon Up, Overdrive). false = D2.1 (den gamla bilden, omfärgad); den gamla filen finns kvar tills designen är godkänd
 const NEW_SHOT_ASPECT = 256 / 1024; // bildens höjd i förhållande till längd (alla tre)
 const NEW_SHOT_LEN = [0.36, 0.43, 0.5]; // längd som andel av skeppets längd i världsenheter (kalibrerad mot skärmbild: ger ca 22 / 26 / 30 % av det synliga skeppet): Normal, Weapon Up, Overdrive
@@ -1877,7 +1878,8 @@ export class Renderer {
           let tiltDeg = TUNING.mkTilt;
           if (mk && TUNING.mkSmooth >= 1) { // Alien Smooth Flight: lutningen följer rörelsen, bara visuellt (ingen fysik, träffyta eller styrning läser den)
             const v = Math.min(1, Math.abs(ship.velY) / 10);
-            const target = Math.min(30, TUNING.mkTilt + (30 - TUNING.mkTilt) * Math.pow(v, 0.9)); // Gravity Pivot: sammanlagd visuell bankning högst 30°, ingen stapling
+            let target = Math.min(30, TUNING.mkTilt + (30 - TUNING.mkTilt) * Math.pow(v, 0.9)); // Gravity Pivot: sammanlagd visuell bankning högst 30°, ingen stapling
+            { const h = Math.min(1, Math.abs(ship.velTheta) * RADIUS / TUNING.shipSpeedAngular), hs = h * h * (3 - 2 * h); target = Math.min(30, Math.max(target, TUNING.mkTilt + MK_SPEED_TILT * hs)); } // lutningen ökar mjukt med den faktiska horisontella farten (15° i stillhet, 16° i full fart); den större av fart- och höjdlutningen gäller (ingen stapling), samma utjämning och tak
             const turning = this.shipTurn > 0.001 && this.shipTurn < 0.999;
             const rate = (target > this.mkTiltNow ? TUNING.mkRotSpeed : TUNING.mkReturn) / (turning ? 1 + 2 * TUNING.mkTurnSoft : 1);
             this.mkTiltNow += (target - this.mkTiltNow) * (1 - Math.exp(-dt * rate)); // bildfrekvensoberoende
