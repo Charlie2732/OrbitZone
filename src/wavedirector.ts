@@ -32,6 +32,13 @@ const SPECS: Spec[] = [
   { act: 7, cap: 11, at: 116, early: 114.5, k: 'EEIGH', e: 'FBFBF' },
 ];
 const LAST_LAUNCH = 118.5;
+/**
+ * Adaptive Reinforcement Waves (standard på bana 1). När arenan varit helt tom (inkommande fiender räknas som aktiva) i minst RF_WAIT s mitt i akt 2–4
+ * och nästa ordinarie våg ligger minst RF_GAP s bort, skickas en liten grupp på 1–2 fiender: aktens egen typ (Interceptor, Gemini, Hunter) och ibland en Interceptor till.
+ * Högst RF_MAX per akt, aldrig närmare aktens slut än RF_GAP s. Ordinarie vågor, deras tider och tak är orörda; gruppen är så liten att nästa ordinarie våg alltid ryms under sitt tak.
+ */
+export const RF_WAIT = 1.5, RF_GAP = 3.5, RF_MAX = 2;
+const RF_END = [0, 0, 28, 45, 62]; // aktens slut (s) för akt 2–4
 
 function mulberry(seed: number): () => number { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -42,12 +49,13 @@ export class WaveDirector {
   private kinds = new Int8Array(WD_MAX_WAVES * WD_MAX_UNITS); private entry = new Int8Array(WD_MAX_WAVES * WD_MAX_UNITS); // entry: 1 = framifrån, -1 = bakifrån
   private done = new Uint8Array(WD_MAX_WAVES);
   next = 0; seed = 0; swarmN = 7; launched = 0; dropped = 0;
+  reinf = true; reinforced = 0; private clearT = -1; private rfN = new Int8Array(8); private rr: () => number = Math.random; // förstärkningar: på/av, antal skickade, tiden då arenan blev tom, antal per akt, egen slumpföljd (den ordinarie följden rörs inte)
   /** Utdata från update(): enheter att skapa (index 0..outN-1). */
   outN = 0; outKind = new Int8Array(WD_MAX_UNITS); outEntry = new Int8Array(WD_MAX_UNITS); outSide = 1; outY = 0; outWave = 0;
 
   reset(seed: number): void {
     this.seed = seed >>> 0; const r = mulberry(this.seed);
-    this.next = 0; this.launched = 0; this.dropped = 0; this.done.fill(0); this.outN = 0;
+    this.next = 0; this.launched = 0; this.dropped = 0; this.done.fill(0); this.outN = 0; this.clearT = -1; this.rfN.fill(0); this.reinforced = 0; this.rr = mulberry((this.seed ^ 0x9e3779b9) >>> 0);
     this.swarmN = 6 + Math.floor(r() * 3); // 6–8
     let prev = -9;
     for (let i = 0; i < SPECS.length; i++) {
@@ -61,6 +69,19 @@ export class WaveDirector {
     }
   }
 
+  /** Adaptive Reinforcement Waves: en liten extra grupp när arenan stått tom mitt i akt 2–4 (se RF_*). Rör inte this.next: ordinarie vågor påverkas inte. */
+  private reinforce(t: number, maxAlive: number): number {
+    const act = this.actAt(t);
+    if (act < 2 || act > 4 || this.clearT < 0 || t - this.clearT < RF_WAIT || this.rfN[act] >= RF_MAX || maxAlive < 2) return 0;
+    if (this.at[this.next] - t < RF_GAP || RF_END[act] - t < RF_GAP) return 0; // nästa ordinarie våg eller aktens slut är nära: ingen förstärkning
+    const two = this.rr() < 0.5, n = two ? 2 : 1;
+    this.rfN[act]++; this.reinforced++; this.clearT = -1;
+    this.outN = n; this.outSide = this.rr() < 0.5 ? -1 : 1; this.outY = (this.rr() - 0.5) * 8; this.outWave = -1;
+    this.outKind[0] = act - 1; this.outEntry[0] = act === 4 ? -1 : 1; // akt 2 Interceptor, 3 Gemini, 4 Hunter (index i WD_KIND_ORDER); Hunter kommer bakifrån som i sin akt
+    if (two) { this.outKind[1] = 1; this.outEntry[1] = 1; } // en Interceptor framifrån
+    return n;
+  }
+
   /** Hoppar till en tidpunkt (test, ?manus=): alla vågor som skulle ha startat före t räknas som redan skedda. */
   skipTo(t: number): void { while (this.next < this.n && this.at[this.next] < t) { this.done[this.next] = 1; this.next++; } }
 
@@ -70,6 +91,7 @@ export class WaveDirector {
   /** Anropas varje bildruta med banans tid och antal levande vanliga fiender. Returnerar antalet fiender att skapa nu (0 oftast); data i out*. */
   update(t: number, alive: number, maxAlive: number): number {
     this.outN = 0;
+    if (alive === 0) { if (this.clearT < 0) this.clearT = t; } else this.clearT = -1;
     if (this.next >= this.n) return 0;
     const i = this.next, n = this.cnt[i], cap = Math.min(this.cap[i], maxAlive, WD_MAX_ALIVE);
     let go = 0; // antal att skapa
@@ -78,7 +100,7 @@ export class WaveDirector {
       else if (t >= this.at[i] + 6 && cap - alive >= 1) go = cap - alive; // trångt: en mindre grupp i stället för att vänta för evigt, aldrig över taket
       else if (t >= this.at[i] + 10) { this.done[i] = 1; this.next++; this.dropped++; return 0; } // släpps helt: ingen ansamling
     } else if (t >= this.early[i] && alive <= 1 && alive + n <= cap) go = n; // snabb spelare: nästa grupp tidigare
-    if (go <= 0) return 0;
+    if (go <= 0) return this.reinf ? this.reinforce(t, maxAlive) : 0;
     if (t > LAST_LAUNCH) { this.done[i] = 1; this.next++; this.dropped++; return 0; } // för sent för sin akt
     this.next++; this.launched++; this.done[i] = 1;
     this.outN = go; this.outSide = this.side[i]; this.outY = this.wy[i]; this.outWave = i;
