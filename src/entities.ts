@@ -17,7 +17,7 @@ import { WaveDirector, WD_ALERT, WD_SWARM, WD_HEAVY, WD_QUIET, WD_WARNING, WD_BO
 import { Coordinator, Tactics, ANCHOR_CAP, K_ENF, K_INT, K_GEM, K_HUN, W_ENF, W_INT, W_GEM, W_HUN } from './coordinator';
 import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS } from './enforcerai';
 import { HUN_LANCE_MIN, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT, HUN_STALK, HUN_SHADOW, HUN_DISENGAGE } from './hunterai';
-import { GemBrain, gemRoll, gemThink, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE, GEM_SURVEY, GEM_POSITION, GEM_DISENGAGE } from './geminiai';
+import { GemBrain, gemRoll, gemThink, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE, GEM_SURVEY, GEM_POSITION, GEM_DISENGAGE, GEM_COUNTER } from './geminiai';
 
 /** Cryo Pulse (Geminis vapen): ingen skada. Farten på dina rörelsemål sänks 45 % i 1,5 s (mjuk in- och utgång), därefter 5 s immunitet. Ingen stapling eller förlängning. */
 export const CRYO_TIME = 1.5, CRYO_IMM = 5, CRYO_SLOW = 0.45;
@@ -1512,6 +1512,7 @@ export class Game {
         else if (isEnf || isGem) { const fd = angleDiff(ship.theta, e.theta) * RADIUS; if (fd > 3) e.facing = 1; else if (fd < -3) e.facing = -1; } // Enforcer: vänder sig först när du är tydligt åt andra hållet (ingen fladder)
         else e.facing = angleDiff(ship.theta, e.theta) >= 0 ? 1 : -1; // vänder sig mot spelaren
         if (this.level === 4 && e.kind === 'spets') e.dir = e.facing; // nosen mot dig
+        if (this.level === 1 && e.kind === 'tvilling' && e.guard && this.boss.enter <= 0 && !this.l1Flee) this.guardCryo(e, dt, hooks); // kristallvaktande Gemini: vaktar som förut men behåller sitt vapen
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
           if (isEnf) e.fireTimer = 0.5; // Enforcer på bana 1 skjuter bara via hjärnan (Heavy Plasma Bolt, se releaseBolt)
@@ -2199,6 +2200,26 @@ export class Game {
     else if (s.cryoImm > 0) s.cryoImm = Math.max(0, s.cryoImm - dt);
     s.cryoF = s.cryoT > 0 ? Math.min(1, s.cryoF + dt / 0.12) : Math.max(0, s.cryoF - dt / 0.25); // mjuk in- och utgång
     void hooks;
+  }
+  /**
+   * Kristallvaktande Gemini (bana 1): rörelsen är vaktens (flockregeln), men vapnet är samma Cryo Pulse med samma hjärnfält, förvarning, nedkylning, globala gränser (högst två inklusive laddningar,
+   * 2,5 s mellan avfyringar) och attackbudget (Coordinator) som en vanlig Gemini. Laddningen läggs i Hold och skottet följs av Counter, så hjärnan fortsätter rätt när vakten släpper kristallen.
+   * Avbryts vid Cloak och om du kommer närmare än 10 enheter; läser bara perceive() via fireCryo.
+   */
+  private guardCryo(e: Enemy, dt: number, hooks: Hooks): void {
+    const b = e.gb ?? (e.gb = new GemBrain()), ship = this.ship;
+    if (b.seed !== e.phase) gemRoll(b, e.phase);
+    const dist = Math.hypot(angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y), wasChg = b.cState === 1;
+    if (wasChg) {
+      this.coord.hold();
+      b.cT -= dt;
+      if (this.aiCloaked || dist < 10) b.cState = 0;
+      else if (b.cT <= 0) { b.cState = 0; b.cFire = true; b.state = GEM_COUNTER; b.stateT = b.counterT; }
+    } else if (dist > 14 && dist < 40 && this.time >= b.cReady && this.cryoLive + this.cryoChg < 2 && this.time + b.cWarn - this.cryoLastFire >= 2.5 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_GEM, e.entryT > 0, true)) {
+      b.cState = 1; b.cT = b.cWarn; b.state = GEM_HOLD; b.stateT = 0;
+    }
+    if (b.cState === 1) { this.cryoChgNext++; if (!wasChg) { this.coord.reserve(); this.cryoChg++; this.cryoLastFire = this.time + b.cWarn; hooks.geminiCharge?.(); } }
+    if (b.cFire) { b.cFire = false; this.fireCryo(e, b, hooks); }
   }
   /** Gemini avfyrar Cryo Pulse från mitten mellan skroven. Riktningen låses här (prediktivt, individuellt fel, 15 % felbedömning) och styrs inte efteråt. */
   private fireCryo(e: Enemy, b: GemBrain, hooks: Hooks): void {
