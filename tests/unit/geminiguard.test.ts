@@ -42,4 +42,40 @@ describe('kristallvaktande Gemini (bana 1) behåller Cryo Pulse', () => {
     for (let i = 0; i < 120 * 2; i++) { keep(); g.update(1 / 120, idle as never, h); }
     expect(e.gb?.cState).toBe(0); expect(r.shots.length).toBe(before);
   });
+  it('vaktens sikte bygger på aktuell observation: den följer din rörelse (ca 5 Hz) och skotten leder åt det håll du rör dig', () => {
+    const { g, keep } = mk(1), { r, h } = mkHooks(); r.g = g; const e = g.enemies[0]; type B = { n: number; mx: number; my: number; cReady: number };
+    const brain = () => (e as unknown as { gb: B }).gb;
+    let n0 = 0, lead = 0, tot = 0, lastMy = 0, seen = 0, frames = 0, worst = 0; const win = new Float32Array(288); let wi = 0, wsum = 0; // egen facit: din verkliga höjdfart i medel över samma 2,4 s
+    for (let i = 0; i < 120 * 60; i++) {
+      const t = i / 120; keep();
+      const before = r.shots.length; if (brain()) lastMy = brain().my;
+      g.update(1 / 120, { moveX: 0, moveY: Math.floor(t / 2.4) % 2 === 0 ? 0.5 : -0.5, fire: false } as never, h);
+      const b = brain(); if (i === 60) n0 = b.n; // efter 0,5 s har den redan samplat
+      wsum += g.ship.velY - win[wi]; win[wi] = g.ship.velY; wi = (wi + 1) % 288;
+      if (i > 360) { frames++; const d = Math.abs(b.my - wsum / 288); worst = Math.max(worst, d); if (d < 1.5) seen++; }
+      if (r.shots.length > before) { b.cReady = 0; // fler skott att mäta (den globala spärren på 2,5 s gäller ändå)
+        const bl = g.enemyBullets.filter((x) => x.alive && x.kind === 'cryo').pop()!; const dy = g.ship.y - e.y;
+        if (Math.abs(lastMy) > 2) { tot++; if (Math.sign(bl.velY - dy * 0.5) === Math.sign(lastMy) || Math.sign(bl.velY) === Math.sign(lastMy)) lead++; } }
+    }
+    expect(n0).toBeGreaterThanOrEqual(2); expect(brain().n).toBe(12); // ringbufferten fylls under vaktpasset
+    expect(seen / frames, `störst avvikelse ${worst.toFixed(2)}`).toBeGreaterThan(0.9); // observationens medelfart följer din verkliga fart över samma fönster
+    expect(e.guard).toBeTruthy();
+    expect(tot).toBeGreaterThanOrEqual(5); expect(lead / tot).toBeGreaterThanOrEqual(0.7);
+  });
+  it('Cloak nollställer vaktens observation, och övergången vakt ↔ vanlig Gemini behåller den', () => {
+    const { g, keep } = mk(1), { h, r } = mkHooks(); r.g = g; const e = g.enemies[0]; const brain = () => (e as unknown as { gb: { n: number; mx: number; my: number; seed: number } }).gb;
+    for (let i = 0; i < 120 * 3; i++) { keep(); g.update(1 / 120, { moveX: 0, moveY: 0.5, fire: false } as never, h); }
+    expect(e.guard).toBeTruthy(); const nGuard = brain().n; expect(nGuard).toBe(12);
+    // kristallen försvinner: vanlig Gemini med samma hjärna och samma observation (ingen omstart)
+    g.crystals.forEach((c) => { c.alive = false; });
+    let minN = 99; for (let i = 0; i < 60; i++) { g.update(1 / 120, { moveX: 0, moveY: 0.5, fire: false } as never, h); minN = Math.min(minN, brain().n); }
+    expect(e.guard).toBeFalsy(); expect(minN).toBe(12); expect(brain().seed).toBe(e.phase);
+    // och tillbaka till vakt: observationen fortsätter
+    e.theta = 0.42; e.y = 7; for (let i = 0; i < 120 * 4; i++) { keep(); if (!e.guard) { e.theta = 0.42; e.y = 7; } g.update(1 / 120, idle as never, h); }
+    expect(e.guard).toBeTruthy(); expect(brain().n).toBe(12); expect(Math.abs(brain().my)).toBeLessThan(1); // stilla skepp: medelfarten har gått mot noll
+    // Cloak: ingen sampling av det dolda läget, observationen börjar om
+    g.burst = true; let nMax = 0, cloakFrames = 0;
+    for (let i = 0; i < 120; i++) { keep(); g.update(1 / 120, { moveX: 0, moveY: 0, fire: false, dodge: i < 2 } as never, h); if ((g as unknown as { aiCloaked: boolean }).aiCloaked && i > 30) { cloakFrames++; nMax = Math.max(nMax, brain().n); } }
+    expect(cloakFrames).toBeGreaterThan(0); expect(nMax).toBe(0);
+  });
 });

@@ -72,14 +72,19 @@ function predict(b: GemBrain): void {
   b.px = b.mx * b.predT * wm + b.errX; b.py = clamp(b.my, -9, 9) * b.predT * wy + b.errY;
 }
 
-/** Ca 5 Hz: observerar dig (ringbuffert) och hanterar Cloak. */
-export function gemThink(b: GemBrain, shipVx: number, shipVy: number, cloaked: boolean): void {
-  b.acc = 0;
+/** Observationen för sig (samma som i gemThink): en sampling av din uppfattade fart i ringbufferten, medel och spridning. Inga beslut. Används också av kristallvakten, vars rörelse inte styrs av hjärnan. */
+export function gemObserve(b: GemBrain, shipVx: number, shipVy: number): void {
   b.vx[b.head] = shipVx; b.vy[b.head] = shipVy; b.head = (b.head + 1) % GEM_WIN; if (b.n < GEM_WIN) b.n++;
   let sx = 0, sy = 0; for (let i = 0; i < b.n; i++) { sx += b.vx[i]; sy += b.vy[i]; }
   b.mx = sx / b.n; b.my = sy / b.n;
   let v = 0; for (let i = 0; i < b.n; i++) { const dx = b.vx[i] - b.mx, dy = b.vy[i] - b.my; v += dx * dx + dy * dy; }
   b.vol = Math.sqrt(v / b.n);
+}
+
+/** Ca 5 Hz: observerar dig (ringbuffert) och hanterar Cloak. */
+export function gemThink(b: GemBrain, shipVx: number, shipVy: number, cloaked: boolean): void {
+  b.acc = 0;
+  gemObserve(b, shipVx, shipVy);
   if (b.state === GEM_POSITION || b.state === GEM_HOLD) predict(b);
   if (cloaked) { // spåret är borta: ett pågående anfall (och en laddning) avbryts mjukt, annars söker den
     b.cState = 0; b.cFire = false;

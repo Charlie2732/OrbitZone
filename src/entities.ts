@@ -17,7 +17,7 @@ import { WaveDirector, WD_ALERT, WD_SWARM, WD_HEAVY, WD_QUIET, WD_WARNING, WD_BO
 import { Coordinator, Tactics, ANCHOR_CAP, K_ENF, K_INT, K_GEM, K_HUN, W_ENF, W_INT, W_GEM, W_HUN } from './coordinator';
 import { EnfBrain, enfRoll, enfThink, enfSteer, enfRecovering, enfFired, enfRand, ENF_THINK, ENF_CHARGE, ENF_APPROACH, ENF_FLANK, ENF_REPOS } from './enforcerai';
 import { HUN_LANCE_MIN, HUN_LANCE_MAX, HunBrain, hunRand, hunRoll, hunThink, hunSteer, hunRecovering, hunAttacking, HUN_THINK, HUN_HUNT, HUN_COMMIT, HUN_STALK, HUN_SHADOW, HUN_DISENGAGE } from './hunterai';
-import { GemBrain, gemRoll, gemThink, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE, GEM_SURVEY, GEM_POSITION, GEM_DISENGAGE, GEM_COUNTER } from './geminiai';
+import { GemBrain, gemRoll, gemThink, gemObserve, gemSteer, gemRecovering, gemAttacking, gemRand, GEM_THINK, GEM_HOLD, GEM_PROBE, GEM_SURVEY, GEM_POSITION, GEM_DISENGAGE, GEM_COUNTER } from './geminiai';
 
 /** Cryo Pulse (Geminis vapen): ingen skada. Farten på dina rörelsemål sänks 45 % i 1,5 s (mjuk in- och utgång), därefter 5 s immunitet. Ingen stapling eller förlängning. */
 export const CRYO_TIME = 1.5, CRYO_IMM = 5, CRYO_SLOW = 0.45;
@@ -2209,13 +2209,16 @@ export class Game {
   private guardCryo(e: Enemy, dt: number, hooks: Hooks): void {
     const b = e.gb ?? (e.gb = new GemBrain()), ship = this.ship;
     if (b.seed !== e.phase) gemRoll(b, e.phase);
+    // observationen fortsätter under vaktpasset (samma takt, ca 5 Hz, och samma källa som den vanliga hjärnan), så siktet bygger på aktuell rörelse; osynlig: ingen sampling, och observationen börjar om när du syns igen
+    b.think -= dt;
+    if (b.think <= 0) { b.think = GEM_THINK * (0.9 + 0.2 * b.patience); if (this.aiCloaked) { b.n = 0; b.head = 0; } else gemObserve(b, ship.velTheta * RADIUS, ship.velY); }
     const dist = Math.hypot(angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y), wasChg = b.cState === 1;
     if (wasChg) {
       this.coord.hold();
       b.cT -= dt;
       if (this.aiCloaked || dist < 10) b.cState = 0;
       else if (b.cT <= 0) { b.cState = 0; b.cFire = true; b.state = GEM_COUNTER; b.stateT = b.counterT; }
-    } else if (dist > 14 && dist < 40 && this.time >= b.cReady && this.cryoLive + this.cryoChg < 2 && this.time + b.cWarn - this.cryoLastFire >= 2.5 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_GEM, e.entryT > 0, true)) {
+    } else if (b.n > 0 && dist > 14 && dist < 40 && this.time >= b.cReady && this.cryoLive + this.cryoChg < 2 && this.time + b.cWarn - this.cryoLastFire >= 2.5 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_GEM, e.entryT > 0, true)) {
       b.cState = 1; b.cT = b.cWarn; b.state = GEM_HOLD; b.stateT = 0;
     }
     if (b.cState === 1) { this.cryoChgNext++; if (!wasChg) { this.coord.reserve(); this.cryoChg++; this.cryoLastFire = this.time + b.cWarn; hooks.geminiCharge?.(); } }
