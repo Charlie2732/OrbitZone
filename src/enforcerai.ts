@@ -112,6 +112,9 @@ export function enfThink(b: EnfBrain, dist: number, shipVelT: number, shipVelY: 
   } else b.evade = 0;
 }
 
+/** Säker passage (PÅ som standard; flaggan finns kvar för före/efter-jämförelse i test): i Flank och Reposition, när målet ligger på andra sidan om dig, går Enforcern över eller under dig i stället för rakt igenom. */
+export const ENF_PASS = { on: true, clear: 4.6, near: 15 };
+
 /**
  * Varje bildruta: önskad fart (rad/s i sidled, enheter/s upp). Allt mjukt och proportionellt (inbromsning in mot målet),
  * så rörelsen blir tung och sammanhängande. e = fiendens läge, ship = uppfattat läge.
@@ -132,12 +135,22 @@ export function enfSteer(
     spotT = shipTheta + (ahead * (b.offDist + wob)) / radius;
     spotY = shipY + b.offY + (b.mode === 0 ? clamp(b.emaVy * 0.6, -3, 3) : 0); // läge 0 tar också ditt höjdhåll
   }
+  let slow = 1;
+  if (ENF_PASS.on && (st === ENF_FLANK || st === ENF_REPOS)) { // målet ligger bortom dig: först höjd (över eller under, den sida den redan är på), sedan förbi. Bara uppfattat läge.
+    const dS = dTheta(shipTheta, eTheta) * radius, dT = dTheta(spotT, eTheta) * radius, aS = Math.abs(dS);
+    if (dS * dT > 0 && Math.abs(dT) > aS && aS < ENF_PASS.near) {
+      let sd = eY >= shipY ? 1 : -1; if (shipY + sd * ENF_PASS.clear > ymax - 0.6) sd = -1; else if (shipY + sd * ENF_PASS.clear < ymin + 0.6) sd = 1;
+      spotY = shipY + sd * ENF_PASS.clear;
+      const gap = (eY - shipY) * sd; // höjd som redan finns på passagesidan
+      if (gap < ENF_PASS.clear - 1) slow = clamp((aS - 4) / 6, 0, 1) + (1 - clamp((aS - 4) / 6, 0, 1)) * clamp(gap / (ENF_PASS.clear - 1), 0, 1); // saknas höjd bromsar den mjukt in framför dig tills den har den
+    }
+  }
   spotY = clamp(spotY, ymin + 0.6, ymax - 0.6);
   const dx = dTheta(spotT, eTheta) * radius, dy = spotY - eY;
   if (st === ENF_RECOVER) spd *= 0.3; else if (st === ENF_CHARGE) spd *= 0.25; else if (st === ENF_ENGAGE) spd *= 0.75;
   const sprint = 1 + Math.min(1.1, Math.abs(dx) / 18); // långt kvar: kraft; nära: mjuk inbromsning
   const vmax = spd * sprint;
-  b.wantTheta = clamp(dx * 1.1, -vmax, vmax) / radius;
+  b.wantTheta = clamp(dx * 1.1, -vmax, vmax) * slow / radius;
   const sway = Math.sin(time * 0.9 * b.swayF + b.swayP * 2) * 0.55;
   b.wantY = clamp(dy * 0.9, -vmax * 0.9, vmax * 0.9) + sway + b.evade * (2.2 + 2.2 * b.caution);
 }
