@@ -6,8 +6,10 @@ import { COMBO_MAX, gradeFor, getRecord, saveRecord, type Grade } from './score'
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
 // Premium HUD (D3.9): alla mått i enheten --hu (en procent av bredden på en 16:9-yta, begränsad av höjden), så ramen följer skärmstorleken utan att skymma stridsområdet.
-document.documentElement.style.setProperty('--hu', 'min(1vw, 1.7778vh)');
+const HUD_K = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('cyl') === 'f' ? 0.9 : 1; // TILLFÄLLIGT provläge (cyl=f): hela HUD:en i 90 % storlek
+document.documentElement.style.setProperty('--hu', HUD_K === 1 ? 'min(1vw, 1.7778vh)' : `calc(min(1vw, 1.7778vh) * ${HUD_K})`);
 const H = (n: number): string => `calc(var(--hu) * ${n})`;
+const P = (n: number): string => H(n / HUD_K); // lägen mot skärmens kanter: oskalade, så ramarna står kvar vid kanterna
 // Exo 2 (SIL OFL, lokala WOFF2-filer i public/fonts/, ingen extern hämtning): SemiBold 600 för etiketter och mätare, Bold 700 för poäng och stora siffror.
 const FONT_BASE = import.meta.env.BASE_URL;
 const fontStyle = document.createElement('style');
@@ -41,10 +43,10 @@ function frameSvg(right: boolean): SVGSVGElement {
 const topShade = document.createElement('div');
 css(topShade, { position: 'fixed', top: '0', left: '0', right: '0', height: H(7.4), zIndex: '4', pointerEvents: 'none', background: 'linear-gradient(to bottom, rgba(4,6,18,0.82), rgba(4,6,18,0.5) 60%, rgba(4,6,18,0))' });
 const leftPanel = document.createElement('div'), rightPanel = document.createElement('div'), extras = document.createElement('div');
-css(leftPanel, { position: 'fixed', top: '0', left: `calc(50% - ${H(49.1)})`, // HUD-lagret är ett 16:9-block centrerat i vyn: ramarna och anslutningarna ligger då alltid exakt mot kraftmätaren, även i en bredare vy (till exempel 1920 × 921)
+css(leftPanel, { position: 'fixed', top: '0', left: `calc(50% - ${P(49.1)})`, // HUD-lagret är ett 16:9-block centrerat i vyn: ramarna och anslutningarna ligger då alltid exakt mot kraftmätaren, även i en bredare vy (till exempel 1920 × 921)
   width: H(33.3), height: H(6.6), zIndex: '5', pointerEvents: 'none' });
-css(rightPanel, { position: 'fixed', top: '0', right: `calc(50% - ${H(49.1)})`, width: H(33.3), height: H(6.6), zIndex: '5', pointerEvents: 'none' });
-css(extras, { position: 'fixed', top: H(7.2), left: `calc(50% - ${H(48)})`, zIndex: '5', pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: H(0.5) });
+css(rightPanel, { position: 'fixed', top: '0', right: `calc(50% - ${P(49.1)})`, width: H(33.3), height: H(6.6), zIndex: '5', pointerEvents: 'none' });
+css(extras, { position: 'fixed', top: H(7.2), left: `calc(50% - ${P(49.1)} + ${H(1.1)})`, zIndex: '5', pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: H(0.5) });
 const hudLabel = (t: string, w?: string): HTMLSpanElement => { const e = document.createElement('span'); e.textContent = t; css(e, { color: '#fff', font: HF, letterSpacing: '0.1em', whiteSpace: 'nowrap', ...(w ? { display: 'inline-block', width: w } : {}) }); return e; };
 const hudRow = (top: number): HTMLDivElement => { const r = document.createElement('div'); css(r, { position: 'absolute', left: H(2.7), top: H(top), height: H(1.2), display: 'flex', alignItems: 'center', gap: H(0.9) }); return r; };
 const lives = document.createElement('span');
