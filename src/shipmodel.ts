@@ -43,17 +43,24 @@ export const CORE_BOX = { x0: 0.3, x1: 0.72, z0: 0.04, z1: 0.26, y0: -0.16, y1: 
 /** Delar för Mark II:s kärnpuls: lägger till kärnans emissive (maskerad) som ett extra, per bildruta styrt värde i det befintliga materialet. */
 export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture, uChan: { value: number }, uCore: { value: number }, uNose: { value: number }, uGlow: { value: number }, uNoseGlow: { value: number }, uZap?: { value: number }, uZapT?: { value: number }): void {
   const prev = m.onBeforeCompile;
+  const enMask = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'models/Phantom_MarkII_Energy_wide.png'); enMask.flipY = false; enMask.anisotropy = 8; // laddas en gång per material (inte vid varje omkompilering)
   m.onBeforeCompile = (shader, r) => {
     prev.call(m, shader, r);
     shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying float vZx;' + String.fromCharCode(10) + 'void main() {').replace('#include <begin_vertex>', '#include <begin_vertex>' + String.fromCharCode(10) + 'vZx = position.x;'); // modellens lokala längdaxel (nos vid -x, bak vid +x) för Overdrive-svepet, som går från nosen till motorerna (intensitet 2,0)
     shader.uniforms.uCoreMask = { value: mask }; shader.uniforms.uChan = uChan; shader.uniforms.uCorePulse = uCore; shader.uniforms.uNose = uNose; shader.uniforms.uCoreGlow = uGlow; shader.uniforms.uNoseGlow = uNoseGlow; shader.uniforms.uZap = uZap ?? { value: 0 }; shader.uniforms.uZapT = uZapT ?? { value: 0 };
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uCoreMask; uniform float uCorePulse; uniform float uChan; uniform float uNose; uniform float uCoreGlow; uniform float uNoseGlow; uniform float uZap; uniform float uZapT; varying float vZx;\nvoid main() {').replace('#include <opaque_fragment>', '{ vec3 mk = texture2D(uCoreMask, vEmissiveMapUv).rgb; float cm = mk.r; float cl = dot(texture2D(emissiveMap, vEmissiveMapUv).rgb, vec3(0.33)); vec3 cc = vec3(0.02, 0.85, 0.78) * (1.0 + 1.6 * cl); float gate = smoothstep(0.1, 0.35, cl); outgoingLight = mix(outgoingLight, cc * uCoreGlow, clamp(cm, 0.0, 1.0) * gate); outgoingLight = mix(outgoingLight, cc * uNoseGlow, clamp(mk.g + mk.b, 0.0, 1.0) * smoothstep(0.1, 0.35, cl)); if (uZap > 0.002) { float zs = (0.95 + vZx) / 1.9; float zd = zs - uZapT; float zb = zd < 0.0 ? exp(zd * 3.2) : exp(-zd * zd * 160.0); float zl = dot(outgoingLight, vec3(0.33)); outgoingLight += vec3(0.04, 0.95, 0.85) * (0.12 + 0.9 * zl) * zb * uZap * 2.0; } }\n#include <opaque_fragment>').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  { vec3 em = texture2D(emissiveMap, vEmissiveMapUv).rgb; vec3 mk2 = texture2D(uCoreMask, vEmissiveMapUv).rgb; float eg = smoothstep(0.1, 0.35, dot(em, vec3(0.33))); totalEmissiveRadiance = totalEmissiveRadiance * uChan + em * mk2.r * eg * uCorePulse + em * (mk2.g + mk2.b) * uNose; }');
+    { // dynamiska energikanaler: Overdrive-vågens rena turkosa, additiva påslag, men bara där den separata masktexturen (modellens befintliga kanaler breddade på modellens yta) har en kanal; skrovets material är orört
+      shader.uniforms.uEnMask = { value: enMask }; shader.uniforms.uEnergy = energyU;
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uEnMask; uniform float uEnergy;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', '{ float ek = smoothstep(0.05, 0.6, dot(texture2D(uEnMask, vEmissiveMapUv).rgb, vec3(0.33))); outgoingLight += vec3(0.04, 0.95, 0.85) * ek * uEnergy; } if (uZap > 0.002) {');
+    }
   };
   m.customProgramCacheKey = () => 'phantomwraith-core';
 }
 
 /** Wraith-skrovets färgton (dev-färgväljaren i panelen; vitt = GLB:ns egen basfärg). */
 export const WRAITH_TUNE = { mkTint: '#5a5a5a' };
+/** Mark II:s dynamiska energikanaler: nivån på de breda kanalernas additiva energi (sätts per bildruta i render.ts: 0 stilla, tänds i flygning). */
+export const energyU = { value: 0 };
 /** Phantom Mark II (standard-Phantom): Game-modellen med 30 000 trianglar; High-modellen ligger i referens/models/ (laddas inte av spelet). Motorutloppen uppmätta ur geometrin: bakkanten x = +0,95 i filen (0,5 av längden 1,902), två utlopp på z = ±0,19 (0,10 av längden), y ≈ 0; radie ca 0,06. Samma Phantom-beteende som klinga. */
 export const MARKII_MODEL: ShipModelDef = { file: 'Phantom_MarkII_Game.glb', engineSide: 0.1, engineY: -0.002, neon: false, wraith: true, teal: true, flameSize: 0.62, tilt: 15 };
 export const SHIP_MODELS: Record<ShipModelId, ShipModelDef> = {
