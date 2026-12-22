@@ -54,7 +54,7 @@ export function makeCitySigns(plan: Building[], maxAnisotropy: number): CitySign
       void main() {
         vec3 w = aPos + vec3(aAxis.x, 0.0, aAxis.y) * (position.x * 2.0 * aAxis.z) + vec3(0.0, position.y * 2.0 * aAxis.w, 0.0);
         vUv = vec2((aCol + uv.x) / ${SIGN_COLUMNS.toFixed(1)}, uv.y);
-        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(w, 1.0); // modelMatrix: skyltarna vrids med stadsringen
       }`,
     fragmentShader: `uniform sampler2D uMap; varying vec2 vUv;
       void main() {

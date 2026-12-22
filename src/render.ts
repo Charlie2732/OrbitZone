@@ -149,6 +149,8 @@ function hunterFace(geo: THREE.BufferGeometry): void {
   geo.setAttribute('aFace', new THREE.BufferAttribute(f, 1));
 }
 const GEMINI_ROT: [number, number, number] = [Math.PI / 2, 0, 0]; // nosen (öppningen mellan armarna) redan mot +x i filen; ryggen (kupolen) mot kameran (+z)
+const CITY_RATE = 0.8; // bana 1: stadsringen rör sig med 80 % av kamerans fart (lugnare, mer filmisk stad); flyghastighet och fysik är orörda
+const SKY_PERIOD = (2 * Math.PI) / 3; // panoramat upprepas tre gånger runt horisonten (citysky.ts)
 const SKY_DRIFT = 0.9; // &skylinerorlig: texturen vrids 90 % av kamerans bana tillbaka, så den rör sig bara ca 10 % av vad en oändligt avlägsen bakgrund skulle göra
 const DOME_RING = 0.2; // kupolens fotradie i modellens normaliserade mått (för glöden)
 /** Lägger ett hörnattribut aDomeD: avstånd i bildplanet från kupolens mitt (kupolen = hörnen närmast kameran, +z). Hörn på undersidan får stort värde (ingen glöd). Körs en gång per modell. */
@@ -1698,6 +1700,8 @@ export class Renderer {
   // felsökning av svart flimrande streck: ?utanbloom, ?utanstreck, ?utanring, ?utancylinder stänger av en sak i taget, för test
   /** Dev-länk &barriargammal: den gamla energibarriären på bana 1 (före/efter). Finns bara i dev-bygget. */
   /** Bana 1:s panoramiska stadssiluett (standard: diskret rörlig, 2). Dev-länkar för jämförelse (bara dev-bygget): &skylinestilla = fast i världen, &skylinegammal = den tidigare bakgrunden utan panorama. */
+  private cityYaw = 0; private cityPrev: number | null = null; private cityCam = new THREE.Object3D(); // bana 1: stadsringens löpande vridning, kamerans vinkel förra bildrutan och kamerans läge i stadens vridna rum (för gallringen av skymda hus)
+  private skyYaw = 0; private skyPrev: number | null = null; // bana 1: panoramats löpande vridning och kamerans vinkel förra bildrutan
   private skyMode = import.meta.env.DEV ? ((q) => q.has('skylinegammal') ? 0 : q.has('skylinestilla') ? 1 : 2)(new URLSearchParams(location.search)) : 2;
   /** Cylinderjämförelse på bana 1 (dev-länk &cyl=a|b|c): E = standard (Energy Containment Field). Jämförelselägen (bara dev): A = öppen arena, B = den ursprungliga cylindern, C = mycket diskret transparent energivägg med tunn kontur, D = tunn kontur + B:s lodräta linjer svagt, starkast vid sidorna, E = Energy Containment Field: kontur med kärna och turkosa segment + 16 lodräta linjer, starkast nära kameran. */
   private cylMode = import.meta.env.DEV ? ((q) => { const v = q.get('cyl'); return v === 'a' ? 'a' : v === 'b' || q.has('barriargammal') ? 'b' : v === 'c' ? 'c' : v === 'd' ? 'd' : 'e'; })(new URLSearchParams(location.search)) : 'e';
@@ -1763,7 +1767,14 @@ export class Renderer {
   /** Bana 1:s varning: fönstren blinkar rött (0/1, kommer från manuset). */
   game1Alert = 0;
   private updateWindows(): void {
-    this.metro?.update(this.time, TUNING.windowBlink, TUNING.windowBlinkSpeed, this.game1Alert, this.camera, this.mood);
+    let mcam: THREE.Camera = this.camera;
+    { // stadsringen (hus, skyltar, trafik, markens vägnät och arenagolv) följer kameran delvis, så den rör sig med CITY_RATE av kamerans fart. Räknas upp löpande (inget hopp vid kameraomslaget)
+      if (this.cityPrev !== null) this.cityYaw = (this.cityYaw + (1 - CITY_RATE) * angleDiff(this.camTheta, this.cityPrev)) % (2 * Math.PI); this.cityPrev = this.camTheta;
+      const a = this.cityYaw, c = Math.cos(a), s = Math.sin(a), p = this.camera.position;
+      if (this.metro) this.metro.group.rotation.y = a; if (this.signs) { this.signs.mesh.rotation.y = a; this.signs.mesh.updateMatrix(); } if (this.traffic) { this.traffic.mesh.rotation.y = a; this.traffic.mesh.updateMatrix(); } this.ground.material.uniforms.uCityRot.value = a;
+      this.cityCam.position.set(p.x * c - p.z * s, p.y, p.z * c + p.x * s); mcam = this.cityCam as unknown as THREE.Camera; // gallringen räknar i stadens eget rum
+    }
+    this.metro?.update(this.time, TUNING.windowBlink, TUNING.windowBlinkSpeed, this.game1Alert, mcam, this.mood, this.cityYaw);
     const u = ((this.city as THREE.Mesh | undefined)?.material as THREE.Material | undefined)?.userData.windowUniforms;
     if (!u) return;
     u.uTime.value = this.time;
@@ -2000,7 +2011,7 @@ export class Renderer {
     this.updateWindows();
     if (this.signs) { if (this.signs.mesh.visible) this.signsReady = true; if (this.signsReady) this.signs.mesh.visible = game.level === 1; } // visas först när atlasen är laddad, och bara på bana 1
     if (this.traffic) { this.traffic.mesh.visible = game.level === 1; if (game.level === 1) this.traffic.update(this.time); }
-    if (game.level === 1) this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow, this.skyMode, this.skyMode === 2 ? SKY_DRIFT * this.camTheta : 0); this.ground.material.uniforms.uSky.value = this.skyMode > 0 ? 1 : 0;
+    if (game.level === 1) { if (this.skyPrev === null) this.skyYaw = SKY_DRIFT * this.camTheta; else this.skyYaw = (this.skyYaw + SKY_DRIFT * angleDiff(this.camTheta, this.skyPrev)) % SKY_PERIOD; this.skyPrev = this.camTheta; this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow, this.skyMode, this.skyMode === 2 ? this.skyYaw : 0); } // panoramats vridning räknas upp löpande ur kamerans rörelse (samma 90 % som förut); den omslagna kameravinkeln gav ett sidohopp på 0,7 bildbredder en gång per varv. Hålls inom en bildperiod (en tredjedels varv), så värdet växer aldrig this.ground.material.uniforms.uSky.value = this.skyMode > 0 ? 1 : 0;
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
     // ljus: skeppet lyser upp banan runt sig, explosioner blixtrar till

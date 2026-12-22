@@ -115,12 +115,12 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
  */
 export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uSky: { value: 0 }, uRadius: { value: radius }, uRoads: { value: (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q && q.has('vagar') ? Number(q.get('vagar')) : 1; })() }, uDetail: { value: 1 }, uInfra: { value: import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('infra') === '0' ? 0 : 1 }, uRoadMap: { value: makeRoadMask() } }, // uRoads: ?vagar= styrka (0 = av), uDetail: 0 låg, 1 medel, 2 hög
+    uniforms: { uCityRot: { value: 0 }, uSky: { value: 0 }, uRadius: { value: radius }, uRoads: { value: (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q && q.has('vagar') ? Number(q.get('vagar')) : 1; })() }, uDetail: { value: 1 }, uInfra: { value: import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('infra') === '0' ? 0 : 1 }, uRoadMap: { value: makeRoadMask() } }, // uRoads: ?vagar= styrka (0 = av), uDetail: 0 låg, 1 medel, 2 hög
     vertexShader: 'varying vec3 vWorld; void main() { vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
-    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra; uniform sampler2D uRoadMap;
+    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra, uCityRot; uniform sampler2D uRoadMap;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
-        vec2 p = vWorld.xz;
+        vec2 p = vWorld.xz; { float cr = cos(uCityRot), sr = sin(uCityRot); p = vec2(p.x * cr - p.y * sr, p.y * cr + p.x * sr); } // markens mönster (vägnät och arenagolv) vrids med stadsringen (render.ts, CITY_RATE); 0 = oförändrat
         float dCam = length(vWorld - cameraPosition);
         float r = length(p);
         vec3 col = vec3(0.009, 0.005, 0.02); // mörk, svagt lila mark

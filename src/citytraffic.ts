@@ -41,7 +41,7 @@ export function makeCityTraffic(lanes: readonly TrafficLane[] = TRAFFIC_LANES): 
     vertexShader: `attribute vec4 aCar; uniform vec2 uPhase; uniform float uY; varying vec2 vUv; varying float vKind;
       void main() {
         float a = aCar.y + (aCar.z < 0.5 ? uPhase.x : uPhase.y);
-        vec4 mv = viewMatrix * vec4(cos(a) * aCar.x, uY, sin(a) * aCar.x, 1.0);
+        vec4 mv = viewMatrix * modelMatrix * vec4(cos(a) * aCar.x, uY, sin(a) * aCar.x, 1.0); // modelMatrix: trafiken vrids med stadsringen
         float size = (aCar.w < 0.5 ? 0.36 : 0.3) + -mv.z * 0.004; // växer lite med avståndet: inget flimmer
         mv.xy += position.xy * size;
         vUv = position.xy * 2.0; vKind = aCar.w;

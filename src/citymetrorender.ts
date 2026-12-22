@@ -4,14 +4,14 @@
 import * as THREE from 'three';
 import { LIT_SHARE } from './citymaterial';
 import { newMood, type CityMood } from './citylife';
-import { METRO_BASE_Y, METRO_SECTORS, ROW_LOD, TIER_RES, planMetropolis, type Building, type MetroTier } from './citymetro';
+import { METRO_BASE_Y, TIER_RES, planMetropolis, type Building, type MetroTier } from './citymetro';
 
 const DIR = import.meta.env.BASE_URL + 'models/city_metro/';
 const NEXT_LOWER: Record<MetroTier, MetroTier | null> = { hog: 'medel', medel: 'lag', lag: null };
 /** Skärmstorleksbaserad detaljnivå: byggnadens höjd som andel av skärmhöjden. Under 'slab' ritas den enklaste nivån (3), under 'mid' nivå 2 (om raden inte redan har grövre). Högre kvalitet byter senare, så kraftfullare datorer behåller fulla detaljer. */
-const LOD_SIZE: Record<MetroTier, { slab: number; mid: number }> = { lag: { slab: 0.10, mid: 0.22 }, medel: { slab: 0.06, mid: 0.15 }, hog: { slab: 0.035, mid: 0.09 } };
+/** Fast detaljnivå per rad (främre, mitten, bakre) och stadsnivå. Nivån byts aldrig under spel: de tidigare bytena efter storlek i bild (ner till en enkel låda) syntes som att husen slogs av och på under flygning. */
+const FIXED_LOD: Record<MetroTier, [number, number, number]> = { lag: [1, 2, 2], medel: [1, 2, 2], hog: [0, 0, 1] };
 const NO_MOOD = newMood();
-const LOD_HYST = 0.12; // ±12 %: en mesh byter inte fram och tillbaka vid gränsen
 const ALBEDO_TARGET = 0.016; // linjär väggljushet efter justering (modellerna är olika mörka: 0,004 … 0,028)
 
 interface TexSet { alb: THREE.Texture; mask: THREE.Texture; wid: THREE.Texture; widSize: number }
@@ -23,7 +23,7 @@ export interface CityMetro {
   group: THREE.Group; tier: MetroTier; count: number;
   setTier(tier: MetroTier): boolean;
   /** Varje bildruta. Ges kameran slås sektorer bakom cylinderns horisont ifrån (de syns aldrig). */
-  update(time: number, blink: number, blinkSpeed: number, alert: number, camera?: THREE.Camera, mood?: CityMood): void;
+  update(time: number, blink: number, blinkSpeed: number, alert: number, camera?: THREE.Camera, mood?: CityMood, yaw?: number): void;
   /** Mätning: ritanrop, trianglar och textureminne för det kameran ser just nu (egen frustumtest, renderer.info är opålitlig med efterbehandling). */
   stats(camera: THREE.Camera): MetroStats;
 }
@@ -195,8 +195,9 @@ export async function loadCityMetro(renderer: THREE.WebGLRenderer, radius: numbe
   const group = new THREE.Group(); group.name = 'cityMetro';
   const qt = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), mt = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0);
   const meshes: Mesh[] = [];
-  for (let sec = 0; sec < METRO_SECTORS; sec++) for (let row = 0; row < 3; row++) for (let model = 0; model < shared.length; model++) {
-    const list: Building[] = plan.filter((b) => b.sector === sec && b.row === row && b.model === model);
+  // en mesh per rad och modell (högst 12 ritanrop): med fast detaljnivå behövs ingen uppdelning i sektorer, och kameran ser ändå nästan hela ringen
+  for (let row = 0; row < 3; row++) for (let model = 0; model < shared.length; model++) { const sec = 0;
+    const list: Building[] = plan.filter((b) => b.row === row && b.model === model);
     if (!list.length) continue;
     const ids = list.map((b) => plan.indexOf(b)); // plats i planen (för skymningstest)
     const info = new Float32Array(list.length * 4), attr = new THREE.InstancedBufferAttribute(info, 4);
@@ -255,26 +256,17 @@ export async function loadCityMetro(renderer: THREE.WebGLRenderer, radius: numbe
     setTier(next) {
       const set = sets.get(next); if (!set) return false;
       material.map = set.alb; uniforms.uMask.value = set.mask; uniforms.uWid.value = set.wid; uniforms.uWidSize.value.set(set.widSize, set.widSize);
-      const lod = ROW_LOD[next];
+      const lod = FIXED_LOD[next];
       for (const m of meshes) { m.lod = lod[m.row]; m.mesh.geometry = m.geos[m.lod]; }
       uniforms.uWaveQ.value = LIFE_TIER[next].wave;
       api.tier = next;
       return true;
     },
-    update(time, blink, blinkSpeed, alert, camera, mood = NO_MOOD) {
+    update(time, blink, blinkSpeed, alert, camera, mood = NO_MOOD, yaw = 0) {
       uniforms.uTime.value = time; uniforms.uBlink.value = blink; uniforms.uBlinkSpeed.value = blinkSpeed; uniforms.uAlert.value = alert;
-      uniforms.uDraw.value = mood.draw; uniforms.uBossMood.value = mood.bossMood; uniforms.uWaveFront.value = mood.waveFront; uniforms.uWaveAmp.value = mood.waveAmp; uniforms.uBossAz.value = mood.bossAz;
+      uniforms.uDraw.value = mood.draw; uniforms.uBossMood.value = mood.bossMood; uniforms.uWaveFront.value = mood.waveFront; uniforms.uWaveAmp.value = mood.waveAmp; uniforms.uBossAz.value = mood.bossAz - yaw; // husens egna vinklar ligger i stadens vridna rum
       if (!camera) return;
       computeHidden(camera.position.x, camera.position.y, camera.position.z); applyHidden();
-      // skärmstorleksbaserad detaljnivå (ingenting döljs: bortre sidan syns genom cylindern). s = högsta byggnadens höjd som andel av skärmhöjden, räknat från meshens närmaste kant.
-      const base = ROW_LOD[api.tier], th = LOD_SIZE[api.tier], tanHalf = Math.tan(THREE.MathUtils.degToRad(((camera as THREE.PerspectiveCamera).fov || 50) / 2));
-      for (const m of meshes) {
-        const dist = Math.max(1, camera.position.distanceTo(m.mesh.boundingSphere!.center) - m.spread), sz = m.hMax / (2 * dist * tanHalf);
-        const h = (limit: number, active: boolean) => (active ? limit * (1 + LOD_HYST) : limit * (1 - LOD_HYST));
-        const want = sz < h(th.slab, m.lod >= 3) ? 3 : sz < h(th.mid, m.lod >= 2) ? 2 : 0;
-        const lod = Math.max(base[m.row], want);
-        if (lod !== m.lod) { m.lod = lod; m.mesh.geometry = m.geos[lod]; }
-      }
     },
     stats(camera) {
       camera.updateMatrixWorld();

@@ -11,8 +11,8 @@ export function makeCitySky(): { mesh: THREE.Mesh<THREE.SphereGeometry, THREE.Sh
   let skyLoaded = false;
   const uniforms = { uTime: { value: 0 }, uGlow: { value: 0.7 }, uSkyMode: { value: 0 }, uYaw: { value: 0 }, uSkyTex: { value: skyTex as THREE.Texture } }; // uGlow: glödens styrka (1 = som i första versionen; standard 0,7 = 30 % svagare), från ?debug-panelen
   const mat = new THREE.ShaderMaterial({
-    uniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    uniforms, side: THREE.BackSide, depthWrite: false, depthTest: true, depthFunc: THREE.LessEqualDepth, fog: false,
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }', // bortre djupet: himlen ritas sist bland de ogenomskinliga ytorna, med djuptest, så bildpunkter som mark, hus och skepp redan täcker räknas inte (samma bild, mätt pixel för pixel)
     fragmentShader: `varying vec3 vDir; uniform float uTime; uniform float uGlow; uniform float uSkyMode, uYaw; uniform sampler2D uSkyTex;
       float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
       // stjärnor: en punkt i varje ruta i ett tredimensionellt rutnät, jämnt fördelade över himlen utan skarv
@@ -58,7 +58,7 @@ export function makeCitySky(): { mesh: THREE.Mesh<THREE.SphereGeometry, THREE.Sh
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(CITY_SKY_RADIUS, 48, 24), mat);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -1000;
+  mesh.renderOrder = 1000; // sist bland de ogenomskinliga ytorna (genomskinliga ritas ändå efteråt)
   return { mesh, update(time, camera, glow, mode = 0, yaw = 0) {
     if (mode > 0 && !skyLoaded) { skyLoaded = true; new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'city/skyline.webp', (t) => { t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; uniforms.uSkyTex.value = t; }); }
     uniforms.uSkyMode.value = mode; uniforms.uYaw.value = yaw; uniforms.uTime.value = time; if (glow !== undefined) uniforms.uGlow.value = glow; mesh.position.copy(camera); } };
