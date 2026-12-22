@@ -6,8 +6,8 @@ import { COMBO_MAX, gradeFor, getRecord, saveRecord, type Grade } from './score'
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
 // Premium HUD (D3.9): alla mått i enheten --hu (en procent av bredden på en 16:9-yta, begränsad av höjden), så ramen följer skärmstorleken utan att skymma stridsområdet.
-const HUD_K = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('cyl') === 'f' ? 0.9 : 1; // TILLFÄLLIGT provläge (cyl=f): hela HUD:en i 90 % storlek
-document.documentElement.style.setProperty('--hu', HUD_K === 1 ? 'min(1vw, 1.7778vh)' : `calc(min(1vw, 1.7778vh) * ${HUD_K})`);
+const HUD_K = 0.9; // hela gameplay-HUD:en i 90 % av den ursprungliga storleken; ramarna står kvar vid skärmens kanter (P) och anslutningarna förlängs till kraftmätaren (frameSvg)
+document.documentElement.style.setProperty('--hu', `calc(min(1vw, 1.7778vh) * ${HUD_K})`);
 const H = (n: number): string => `calc(var(--hu) * ${n})`;
 const P = (n: number): string => H(n / HUD_K); // lägen mot skärmens kanter: oskalade, så ramarna står kvar vid kanterna
 // Exo 2 (SIL OFL, lokala WOFF2-filer i public/fonts/, ingen extern hämtning): SemiBold 600 för etiketter och mätare, Bold 700 för poäng och stora siffror.
@@ -26,16 +26,17 @@ function frameSvg(right: boolean): SVGSVGElement {
   css(svg as unknown as HTMLElement, { position: 'absolute', inset: '0', width: '100%', height: '100%', overflow: 'visible' });
   const defs = document.createElementNS(SVGNS, 'defs'), g = document.createElementNS(SVGNS, 'linearGradient');
   const [fx, tx] = right ? [31.5, 13] : [1.8, 19];
+  const linkL = (49.1 / HUD_K - 16.93).toFixed(2), linkR = (50.2 - 49.1 / HUD_K).toFixed(2); // anslutningens ände mot kraftmätaren: samma avstånd till mätaren som i full storlek (32,17 respektive 1,1 när HUD_K = 1)
   for (const [k, v] of [['id', id], ['gradientUnits', 'userSpaceOnUse'], ['x1', String(fx)], ['y1', '0'], ['x2', String(tx)], ['y2', '0']]) g.setAttribute(k, v);
   for (const [o, op] of [['0', '0.9'], ['1', '0']]) { const st = document.createElementNS(SVGNS, 'stop'); st.setAttribute('offset', o); st.setAttribute('stop-color', '#35d6e8'); st.setAttribute('stop-opacity', op); g.append(st); }
   defs.append(g); svg.append(defs);
   const mk = (tag: string, a: Record<string, string>): void => { const el = document.createElementNS(SVGNS, tag); for (const k in a) el.setAttribute(k, a[k]); svg.append(el); };
   const line = { fill: 'none', 'stroke-width': '1', 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' };
   if (!right) { // vänster: snedkantad övre vänster/nedre vänster, övre kant som viker ned mot anslutningen vid POWER-mätaren
-    mk('polyline', { ...line, stroke: '#35d6e8', points: '1.8,6.46 0.06,4.49 0.06,2.21 1.8,0.54 27.03,0.54 29.78,3.35 32.17,3.35' });
+    mk('polyline', { ...line, stroke: '#35d6e8', points: '1.8,6.46 0.06,4.49 0.06,2.21 1.8,0.54 27.03,0.54 29.78,3.35 ' + linkL + ',3.35' });
     mk('line', { ...line, stroke: `url(#${id})`, x1: '1.8', y1: '6.46', x2: '19', y2: '6.46' });
   } else { // höger: spegelvänd anslutning, avfasade högra hörn, nedre linjen tonar bort åt vänster
-    mk('polyline', { ...line, stroke: '#35d6e8', points: '1.1,3.35 3.5,3.35 6.3,0.54 31.5,0.54 33.2,2.21 33.2,4.49 31.5,6.46' });
+    mk('polyline', { ...line, stroke: '#35d6e8', points: linkR + ',3.35 3.5,3.35 6.3,0.54 31.5,0.54 33.2,2.21 33.2,4.49 31.5,6.46' });
     mk('line', { ...line, stroke: `url(#${id})`, x1: '31.5', y1: '6.46', x2: '13', y2: '6.46' });
   }
   return svg;
