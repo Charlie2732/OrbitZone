@@ -20,8 +20,8 @@ const HF = `600 ${H(1)} ${FAM}`;
 const SVGNS = 'http://www.w3.org/2000/svg';
 /** Ramarna som i referensen (öppna, tunna, utan bakgrundslåda): vänster och höger har sina egna vinklar, den nedre linjen tonar bort mot mitten och en kort anslutning leder till kraftmätaren. Måtten är avmätta ur Godkänd HUD.png.png (px / 16,72 = enheter). */
 let frameId = 0;
-function frameSvg(right: boolean): SVGSVGElement {
-  const W = 33.3, Hh = 6.6, id = 'hf' + frameId++;
+function frameSvg(right: boolean, extra = 0, narrow = 0): SVGSVGElement { // provläget (vänster ram): extra sänker nederkanten, narrow flyttar den sneda högerkanten åt vänster (anslutningen till POWER-mätaren blir lika mycket längre); narrow > 0 ger också den mörka bottnen
+  const W = 33.3, Hh = 6.6 + extra, id = 'hf' + frameId++;
   const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`); svg.setAttribute('preserveAspectRatio', 'none');
   css(svg as unknown as HTMLElement, { position: 'absolute', inset: '0', width: '100%', height: '100%', overflow: 'visible' });
   const defs = document.createElementNS(SVGNS, 'defs'), g = document.createElementNS(SVGNS, 'linearGradient');
@@ -32,9 +32,17 @@ function frameSvg(right: boolean): SVGSVGElement {
   defs.append(g); svg.append(defs);
   const mk = (tag: string, a: Record<string, string>): void => { const el = document.createElementNS(SVGNS, tag); for (const k in a) el.setAttribute(k, a[k]); svg.append(el); };
   const line = { fill: 'none', 'stroke-width': '1', 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' };
+  const tx1 = 27.03 - narrow, tx2 = 29.78 - narrow; // övre kantens slut och den sneda kantens nedre ände
+  if (!right && narrow > 0) { // provläget: mörk botten innanför ramen som tonar ut åt höger, så bakgrunden (energiringen) inte stör texten
+    const bg = document.createElementNS(SVGNS, 'linearGradient');
+    for (const [k, v] of [['id', id + 'b'], ['gradientUnits', 'userSpaceOnUse'], ['x1', '0'], ['y1', '0'], ['x2', String(tx2 + 2)], ['y2', '0']]) bg.setAttribute(k, v);
+    for (const [o, op] of [['0', '0.8'], ['0.8', '0.8'], ['1', '0']]) { const st = document.createElementNS(SVGNS, 'stop'); st.setAttribute('offset', o); st.setAttribute('stop-color', '#040612'); st.setAttribute('stop-opacity', op); bg.append(st); }
+    defs.append(bg);
+    mk('polygon', { fill: `url(#${id}b)`, stroke: 'none', points: `1.8,${6.46 + extra} 0.06,${4.49 + extra} 0.06,2.21 1.8,0.54 ${tx1},0.54 ${tx2},3.35 ${tx2 + 2},3.35 ${tx2 + 2},${6.46 + extra}` });
+  }
   if (!right) { // vänster: snedkantad övre vänster/nedre vänster, övre kant som viker ned mot anslutningen vid POWER-mätaren
-    mk('polyline', { ...line, stroke: '#35d6e8', points: '1.8,6.46 0.06,4.49 0.06,2.21 1.8,0.54 27.03,0.54 29.78,3.35 ' + linkL + ',3.35' });
-    mk('line', { ...line, stroke: `url(#${id})`, x1: '1.8', y1: '6.46', x2: '19', y2: '6.46' });
+    mk('polyline', { ...line, stroke: '#35d6e8', points: `1.8,${6.46 + extra} 0.06,${4.49 + extra} 0.06,2.21 1.8,0.54 ${tx1},0.54 ${tx2},3.35 ` + linkL + ',3.35' });
+    mk('line', { ...line, stroke: `url(#${id})`, x1: '1.8', y1: String(6.46 + extra), x2: '19', y2: String(6.46 + extra) });
   } else { // höger: spegelvänd anslutning, avfasade högra hörn, nedre linjen tonar bort åt vänster
     mk('polyline', { ...line, stroke: '#35d6e8', points: linkR + ',3.35 3.5,3.35 6.3,0.54 31.5,0.54 33.2,2.21 33.2,4.49 31.5,6.46' });
     mk('line', { ...line, stroke: `url(#${id})`, x1: '31.5', y1: '6.46', x2: '13', y2: '6.46' });
@@ -141,6 +149,28 @@ slowTrack.append(slowFill);
 const slowStatus = document.createElement('span');
 css(slowStatus, { color: '#35e0f0', font: `600 ${H(1)} ${FAM}`, letterSpacing: '0.12em', whiteSpace: 'nowrap', marginLeft: H(1.1) });
 slowEl.append(slowLabel, slowTrack, slowStatus);
+
+// HYPERSHIFT (steg 1: bara presentation): en rad under STEALTH med samma mått som den. Visas bara när hyperHud.enabled satts före första bildrutan (dev-provet &hypershift=1); annars skapas raden aldrig och HUD:en är oförändrad.
+export const hyperHud: { enabled: boolean; mode: 'r' | 'a' | 'c'; pct: number } = { enabled: false, mode: 'r', pct: 100 }; // r = redo, a = aktiv, c = laddar
+const HYPER_EXTRA = 0.15, HYPER_NARROW = 4.5, HYPER_TOP = 1.1, HYPER_ROWS = [2.5, 3.7, 4.9], HYPER_LABEL = 7.1, HYPER_STATUS = 0.6; // provläget: raderna HYPERSHIFT, STEALTH, OVERDRIVE (1,2 emellan i stället för 1,5), LIVES-raden något högre, ramen 4,5 enheter smalare (statustexten är bara READY/ACTIVE) och en bredare gemensam etikettkolumn (HYPERSHIFT är ca 6,7 enheter brett: ca 0,85 enheter luft till mätaren, 15 px vid 1920×1080)
+const ABIL = { hyper: ['#ff536d', '#8f3443'], stealth: ['#adb4be', '#62676e'], over: ['#59e5cd', '#357f73'] } as const; // slutligt färgval (rubinröd, metallsilver, turkos): [färg, nedtonad under nedkylning]
+const abilPaint = (el: HTMLElement, track: HTMLElement, c: readonly [string, string], mode: 'a' | 'r' | 'c'): void => { // samma färg redo och aktiv; aktiv har starkare glöd, nedkylning är nedtonad utan glöd
+  el.style.color = mode === 'c' ? c[1] : c[0];
+  el.style.textShadow = mode === 'a' ? `0 0 10px ${c[0]}, 0 0 4px ${c[0]}` : mode === 'r' ? `0 0 6px ${c[0]}66` : 'none';
+  track.style.boxShadow = mode === 'a' ? `0 0 9px ${c[0]}cc` : mode === 'r' ? `0 0 4px ${c[0]}44` : 'none';
+};
+const hyperEl = document.createElement('div');
+css(hyperEl, { display: 'flex', alignItems: 'center', gap: H(0.45), font: HF, letterSpacing: '0.1em' });
+const hyperLabel = document.createElement('span'); hyperLabel.textContent = 'HYPERSHIFT';
+css(hyperLabel, { display: 'inline-block', width: H(6.6), whiteSpace: 'nowrap', color: '#fff' });
+const hyperTrack = document.createElement('div');
+css(hyperTrack, { width: H(7.3), height: H(0.62), border: '1px solid currentColor', borderRadius: H(0.15), overflow: 'hidden', boxSizing: 'border-box' });
+const hyperFill = document.createElement('div');
+css(hyperFill, { height: '100%', background: 'currentColor', width: '100%' });
+hyperTrack.append(hyperFill);
+const hyperStatus = document.createElement('span');
+css(hyperStatus, { font: `600 ${H(1)} ${FAM}`, letterSpacing: '0.12em', whiteSpace: 'nowrap', marginLeft: H(1.1) });
+hyperEl.append(hyperLabel, hyperTrack, hyperStatus);
 
 // Rouletten när POWER-mätaren blivit full (bana 1–2): en liten ruta under mätaren som snurrar och stannar, och en stor text mitt på skärmen när den stannat.
 /** Belöningen gick inte att få (maxgräns): visas som en poängbonus, till exempel BOMB FULL — SCORE BONUS. */
@@ -264,7 +294,9 @@ export function updateHud(game: Game, nextLevel: () => boolean | void, nextReady
     css(div, { width: '1px', height: H(1.3), background: 'rgba(120,230,255,0.45)', margin: `0 ${H(0.3)}` });
     r1.append(lifeLabel, lives, div, bombLabel, bombs); r2.append(burstEl); r3.append(slowEl);
     css(burstEl, { position: 'static' }); css(slowEl, { position: 'static' });
-    leftPanel.append(frameSvg(false), r1, r2, r3); rightPanel.append(scoreEl); extras.append(cryoEl, weaponEl);
+    if (hyperHud.enabled) { const r4 = hudRow(HYPER_ROWS[0]); r4.append(hyperEl); r1.style.top = H(HYPER_TOP); r3.style.top = H(HYPER_ROWS[1]); r2.style.top = H(HYPER_ROWS[2]); for (const l of [burstLabel, slowLabel, hyperLabel]) l.style.width = H(HYPER_LABEL); slowStatus.style.color = 'inherit'; for (const st of [burstStatus, slowStatus, hyperStatus]) st.style.marginLeft = H(HYPER_STATUS); leftPanel.style.height = H(6.6 + HYPER_EXTRA); extras.style.top = H(7.2 + HYPER_EXTRA); leftPanel.append(frameSvg(false, HYPER_EXTRA, HYPER_NARROW), r1, r4, r3, r2); } // ramens nederkant och raderna under ramen flyttas ned en rad
+    else leftPanel.append(frameSvg(false), r1, r2, r3);
+    rightPanel.append(scoreEl); extras.append(cryoEl, weaponEl);
     document.body.append(alarm, topShade, leftPanel, rightPanel, extras, rouletteEl, rewardBig, perfectEl, bar, end);
   }
   // banintrot (Game.introHold): hela gameplay-HUD:en är dold medan STAGE-texten visas och tonar in samtidigt (200 ms) när texten är borta, innan skeppets entré är slut och du får kontroll. Vanlig respawn rör inte introHold.
@@ -294,6 +326,7 @@ export function updateHud(game: Game, nextLevel: () => boolean | void, nextReady
     burstStatus.textContent = active ? 'OVERDRIVE ACTIVE' : ready ? 'OVERDRIVE READY' : ''; // under nedkylning: bara mätaren
     burstEl.style.color = active ? '#ffe27a' : ready ? '#7fe8ff' : '#9a8ab8';
     burstEl.style.textShadow = active ? '0 0 10px #ffb020' : ready ? '0 0 8px #30b8ff' : 'none';
+    if (hyperHud.enabled) { abilPaint(burstEl, burstTrack, ABIL.over, active ? 'a' : ready ? 'r' : 'c'); burstStatus.textContent = active ? 'ACTIVE' : ready ? 'READY' : ''; }
   });
   // roulett: snurrar (byter ruta ca 14 gånger i sekunden) och stannar på belöningen; stor text mitt på skärmen när den stannat
   const rl = game.roulette, spinning = rl.t >= 0 && !rl.stopped;
@@ -338,7 +371,17 @@ export function updateHud(game: Game, nextLevel: () => boolean | void, nextReady
     const lit = own ? abilReady : sReady;
     slowEl.style.color = abilOn ? '#e9b8ff' : lit ? '#bdf3ff' : '#9a8ab8';
     slowEl.style.textShadow = abilOn ? '0 0 10px #d94dff' : lit ? '0 0 8px #60d8ff' : 'none';
+    if (hyperHud.enabled) { abilPaint(slowEl, slowTrack, ABIL.stealth, abilOn ? 'a' : lit ? 'r' : 'c'); slowStatus.textContent = abilOn ? 'ACTIVE' : lit ? 'READY' : ''; }
   });
+
+  if (hyperHud.enabled) {
+    const hm = hyperHud.mode, hp = Math.max(0, Math.min(100, Math.round(hyperHud.pct / 2) * 2));
+    set('hyperbar', hm + hp, () => {
+      hyperStatus.textContent = hm === 'a' ? 'ACTIVE' : hm === 'r' ? 'READY' : ''; // under nedkylning: bara mätaren
+      hyperFill.style.width = `${hp}%`;
+      abilPaint(hyperEl, hyperTrack, ABIL.hyper, hm);
+    });
+  }
 
   const boss = game.boss;
   const ent = boss.active && boss.enter > 0 && game.entranceOn ? game.entr.t : -1; // bana 1:s filmiska entré (-1 = ingen): varningsramen tonar ut före vågen, mätaren fylls under aktiveringen

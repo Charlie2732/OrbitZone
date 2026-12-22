@@ -12,7 +12,8 @@ export type VoiceId =
   | 'perfect' | 'overdriveReady' | 'stealthOff' | 'stealthReady' | 'shockwave' | 'firepower' | 'shieldOn' | 'shieldDown'
   | 'squelch' | 'command' | 'ack' | 'command0' | 'ack0' // uppdragsintrot (bana 1, första starten)
   | 'hostiles' | 'heavy' | 'threat' | 'lastLife' | 'neutralized' | 'complete' | 'failed'
-  | 'secured' | 'nextOp'; // Mission Debrief (bana 1): Phantoms alternativa segerreplik och Commands svar
+  | 'secured' | 'nextOp'
+  | 'hypershift' | 'hypershiftOff' | 'hypershiftReady'; // Mission Debrief (bana 1): Phantoms alternativa segerreplik och Commands svar
 
 // pri: 0 introduktion, 1 vanligt statusmeddelande, 2 lyckad förmågeaktivering, 3 Perfect Cloak, 4 kritiskt. gap = minsta tid (s) mellan två uppspelningar av samma meddelande.
 const DEF: Record<VoiceId, { file: string; pri: number; gap: number; wait?: boolean }> = {
@@ -41,6 +42,9 @@ const DEF: Record<VoiceId, { file: string; pri: number; gap: number; wait?: bool
   failed: { file: 'mission_failed.mp3', pri: 4, gap: 10 },
   secured: { file: 'phantom_sector_secured.mp3', pri: 4, gap: 10 },
   nextOp: { file: 'command_next_operation_sahara_storm.mp3', pri: 4, gap: 10 },
+  hypershift: { file: 'hypershift_activated.mp3', pri: 2, gap: 0 }, // HYPERSHIFT (steg 1: bara presentationsprovet &hypershift=1 spelar dem)
+  hypershiftOff: { file: 'hypershift_deactivated.mp3', pri: 1, gap: 6 },
+  hypershiftReady: { file: 'hypershift_ready.mp3', pri: 1, gap: 6, wait: true },
 };
 const IDS = Object.keys(DEF) as VoiceId[];
 const buffers: Partial<Record<VoiceId, AudioBuffer>> = {};

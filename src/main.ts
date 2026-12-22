@@ -14,6 +14,7 @@ import { COMBO_MAX } from './score';
 import { makePops } from './scorepop';
 import { bossShape } from './boss';
 import { preloadVoice, playVoice, stopVoice } from './voice';
+import { enableHypershiftDemo, installHypershiftDemo } from './hypershiftdemo';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel, restartMusic } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
@@ -37,6 +38,7 @@ const ship = getShip(params.ship);
 const game = new Game(params.enemies, params.invincible, ship);
 applyProductionConfig(game); // bana 1 följer manuset, och bana 1:s boss har hjärnan (se entities.ts)
 let enemyDebug: ((g: typeof game) => void) | null = null; // testlägen (?fiendetyp=, ?enemydebug) finns bara i dev-bygget, se devtools.ts
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('hypershift') === '1') { enableHypershiftDemo(); installHypershiftDemo(); } // HYPERSHIFT steg 1: presentationsprov (HUD och röster), bara dev
 if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') enemyDebug = installDevTools(game, params.level, window.location.search, (t, y, o) => renderer.project(t, y, o));
 if (params.shipModel === 'skepp2') { game.skepp2 = true; game.rail.left = Math.max(0, Math.round(TUNING.railCount)); } // ?skepp=2: railgun på Shift/LT
 if (new URLSearchParams(window.location.search).has('bomber')) game.endlessBombs = true; // ?bomber: obegränsat, för test
