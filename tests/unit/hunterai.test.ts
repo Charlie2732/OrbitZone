@@ -3,6 +3,7 @@ import { Game, type Hooks } from '../../src/entities';
 import { resetTuning, TUNING } from '../../src/tuning';
 import { angleDiff, RADIUS } from '../../src/world';
 import { HunBrain, hunRoll, HUN_STALK, HUN_SHADOW, HUN_COMMIT, HUN_HUNT, HUN_DISENGAGE, HUN_RECOVER, HUN_SEARCH } from '../../src/hunterai';
+import { HUN_L1_SIZE } from '../../src/enemies';
 
 beforeEach(resetTuning);
 const hooks = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot() {} } as unknown as Hooks;
@@ -15,7 +16,7 @@ const mk = (n = 1, phase = 2.3) => {
   return g;
 };
 const dist = (g: Game, i = 0) => { const e = g.enemies[i]; return Math.hypot(angleDiff(g.ship.theta, e.theta) * RADIUS, g.ship.y - e.y); };
-const contact = () => (1.15 * 1.5 * ((1 + 1.15) / 2) * 0.82 + TUNING.shipHit) * TUNING.modelScale;
+const contact = () => (1.15 * 1.5 * HUN_L1_SIZE * ((1 + 1.15) / 2) * 0.82 + TUNING.shipHit) * TUNING.modelScale; // spelets verkliga kontaktavstånd: Hunters träffyta på bana 1 följer storleksfaktorn, Phantoms träffyta är oförändrad
 
 describe('Hunter-hjärnan (Rovdjuret)', () => {
   it('personligheten ligger inom de godkända värdena och är densamma för samma frö', () => {

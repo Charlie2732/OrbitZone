@@ -20,6 +20,8 @@ export const ENEMY_SIZE = 1.5;
 export const ENF_MUZZLE_FWD = 0.44, ENF_MUZZLE_UP = 0.22;
 /** Gemini på bana 1 (godkänt): modellen är 15 % mindre än de övriga alien-modellernas grundstorlek. Träffyta, kontaktmarginal (Game.rad) och laddningsglöd följer samma faktor. Andra banor är oförändrade. */
 export const GEM_L1_SIZE = 0.85;
+/** Bana 1: individuella storleksfaktorer för Enforcer (−15 %), Interceptor (−10 %) och Hunter (−20 %). Modell, träffyta, kontaktmarginal och mynningar följer samma faktor. Elite Enforcer behåller full storlek (faktor 1). Andra banor är orörda. */
+export const ENF_L1_SIZE = 0.85, INT_L1_SIZE = 0.9, HUN_L1_SIZE = 0.8;
 export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> = {
   skold: { radius: 1.0 * ENEMY_SIZE, fireMul: 1 },
   spets: { radius: 0.85 * ENEMY_SIZE, fireMul: 2.2 },
@@ -34,7 +36,7 @@ export const ENEMY_DEFS: Record<EnemyKind, { radius: number; fireMul: number }> 
 /** Avståndet från jägarens mitt till nosspetsen. Modellen är lika lång som UFO:t är bred. */
 /** Hunters vapenpipor (klornas främre spetsar, uppmätta i den korrigerade modellramen: främre spetsar vid x 0,45–0,49 och y ±0,129, i modellens normaliserade enhet). hunterUnit = en normaliserad enhet i spelenheter. */
 export const HUN_MUZZLE_FWD = 0.47, HUN_MUZZLE_UP = 0.13;
-export const hunterUnit = (): number => 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale;
+export const hunterUnit = (): number => 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale * HUN_L1_SIZE;
 /** Hunters enhet vid designstorleken 1,15: positioneringen (var Hunter ska ligga för ett skott) ska inte ändras av den synliga storleken. */
 export const hunterUnitRef = (): number => 13 * modelUnit() * ENEMY_SIZE * 0.55 * 1.15;
 export const hunterNose = (): number => 0.5 * 13 * modelUnit() * ENEMY_SIZE * 0.55 * TUNING.enemyScale;

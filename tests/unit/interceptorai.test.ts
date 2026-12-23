@@ -3,6 +3,7 @@ import { Game, type Hooks } from '../../src/entities';
 import { resetTuning, TUNING } from '../../src/tuning';
 import { angleDiff, RADIUS } from '../../src/world';
 import { INT_STRIKE, INT_RECOVER, INT_SEARCH, INT_BREAK } from '../../src/interceptorai';
+import { INT_L1_SIZE } from '../../src/enemies';
 
 beforeEach(resetTuning);
 const hooks = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot() {} } as unknown as Hooks;
@@ -39,7 +40,7 @@ describe('Interceptor-hjärnan', () => {
   });
   it('kolliderar inte med ett skepp som flyger runt (ingen självmordsfiende): inga kontakter och säkert avstånd i alla tillstånd', () => {
     TUNING.enemyDodge = 0.5; const g = mk(11), dt = 1 / 60; let minAll = 99;
-    const contact = (0.85 * 1.5 * ((1 + 1.15) / 2) * 0.82 + TUNING.shipHit) * TUNING.modelScale;
+    const contact = (0.85 * 1.5 * INT_L1_SIZE * ((1 + 1.15) / 2) * 0.82 + TUNING.shipHit) * TUNING.modelScale; // spelets verkliga kontaktavstånd: Interceptors träffyta på bana 1 följer storleksfaktorn, Phantoms träffyta är oförändrad
     for (let i = 0; i < 60 * 60; i++) {
       const t = i * dt; g.update(dt, { moveX: Math.sin(t * 0.7) > 0 ? 1 : -1, moveY: Math.sin(t * 1.3), fire: false } as never, hooks);
       for (const e of g.enemies) if (e.alive && e.ib) minAll = Math.min(minAll, Math.hypot(angleDiff(g.ship.theta, e.theta) * RADIUS, g.ship.y - e.y));

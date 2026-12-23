@@ -59,7 +59,7 @@ import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP, GEM_L1_SIZE } from './enemies';
 import { ENF_CHARGE } from './enforcerai';
 import { CRYO_TIME, HIT_FLASH, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
 import { JetFlames } from './jetflame';
-import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP } from './enemies';
+import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, ENF_L1_SIZE, INT_L1_SIZE, HUN_L1_SIZE } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
 /** Osynlighetens förlopp (S = fläckarnas spridning, C = andel glas). Tider i sekunder. */
@@ -1612,9 +1612,9 @@ export class Renderer {
     c[i * 3] = k; c[i * 3 + 1] = k; c[i * 3 + 2] = elite ? k * 0.94 : k; // Elite Enforcer: 6 % mindre blått i instansfärgen är signalen till shadern (bärnstensfärgade kanaler); skrovet påverkas knappt
   }
 
-  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false, heavy = false, agile = false): void {
+  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false, heavy = false, agile = false, elite = false): void {
     const m = mesh.instanceMatrix.array as Float32Array;
-    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale * (mesh === this.gem ? GEM_L1_SIZE : 1); // samma diameter som UFO:t; Gemini-modellen (ritas bara på bana 1) är 15 % mindre
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale * (mesh === this.gem ? GEM_L1_SIZE : mesh === this.enf ? (elite ? 1 : ENF_L1_SIZE) : mesh === this.icp ? INT_L1_SIZE : mesh === this.hunt ? HUN_L1_SIZE : 1); // samma diameter som UFO:t; Gemini-modellen (ritas bara på bana 1) är 15 % mindre
     const ease = 1 - Math.exp(-(heavy ? 3 : agile ? 9 : 5) * dt); // heavy (Enforcer): tyngre lutning och krängning
     // nosen pekar dit fienden verkar röra sig på skärmen: egen fart minus kamerans, annars ser den ut att flyga baklänges
     const relTheta = en.velTheta - this.camVelTheta, relY = en.velY - this.camVelY;
@@ -2019,8 +2019,8 @@ export class Renderer {
         { const hb = en.hb; if (hb && (hb.lState === 1 || hb.flashT > 0) && this.hunFxN < this.hunFx.length) { const fx = this.hunFx[this.hunFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = hb.lState === 1 ? Math.max(0, Math.min(1, 1 - hb.lT / hb.lWarn)) : -1; fx.flash = hb.flashT > 0 ? hb.flashT / 0.1 : 0; fx.side = hb.lSide; } } // Predator Lance: uppladdning och mynningsflamma vid klornas spetsar (ritas som puffar i writeShots)
         continue; } // bana 1: Hunter; annars det gamla fatet
       if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); this.hullFlash(this.gem, ng, en.hitFlash); ng++; { const gb = en.gb; if (gb && gb.cState === 1 && this.gemFxN < this.gemFx.length) { const fx = this.gemFx[this.gemFxN++]; fx.theta = en.theta; fx.y = en.y; fx.prog = Math.max(0, Math.min(1, 1 - gb.cT / gb.cWarn)); } } continue; } // bana 1: Gemini; annars det lila tefatet
-      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true); this.hullFlash(this.enf, ne, en.hitFlash, en.elite); ne++;
-        const eb = en.eb; if (eb && (eb.state === ENF_CHARGE || eb.flashT > 0) && this.enfFxN < this.enfFx.length) { const fx = this.enfFx[this.enfFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = eb.state === ENF_CHARGE ? Math.max(0, Math.min(1, 1 - eb.chargeT / 0.8)) : -1; fx.flash = eb.flashT > 0 ? eb.flashT / 0.16 : 0; fx.side = eb.state === ENF_CHARGE ? 0 : eb.flashSide; } // laddning och mynningsblixt vid de två vapenpiporna (ritas som puffar i writeShots)
+      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true, false, en.elite); this.hullFlash(this.enf, ne, en.hitFlash, en.elite); ne++;
+        const eb = en.eb; if (eb && (eb.state === ENF_CHARGE || eb.flashT > 0) && this.enfFxN < this.enfFx.length) { const fx = this.enfFx[this.enfFxN++]; fx.k = en.elite ? 1 : ENF_L1_SIZE; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = eb.state === ENF_CHARGE ? Math.max(0, Math.min(1, 1 - eb.chargeT / 0.8)) : -1; fx.flash = eb.flashT > 0 ? eb.flashT / 0.16 : 0; fx.side = eb.state === ENF_CHARGE ? 0 : eb.flashSide; } // laddning och mynningsblixt vid de två vapenpiporna (ritas som puffar i writeShots)
         continue; }
       const saucer = this.ufos?.get(en.kind);
       if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
@@ -2366,7 +2366,7 @@ export class Renderer {
    * minor = pulserande röda klot, långa skott = smala lila strålar, droppar = gröna droppar med kort svans.
    */
   /** Enforcers laddning och mynningsblixt: några få puffar vid de faktiska vapenpiporna (framtill, uppe och nere på nosen). */
-  private enfFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, dir: 1, charge: 0, flash: 0, side: 0 }));
+  private enfFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, dir: 1, charge: 0, flash: 0, side: 0, k: 1 }));
   private enfFxN = 0;
   private intFx = Array.from({ length: 6 }, () => ({ theta: 0, y: 0, dir: 1, warn: 0, flash: 0 }));
   private intFxN = 0;
@@ -2377,9 +2377,9 @@ export class Renderer {
   private cryoShip = { on: false, theta: 0, y: 0, age: 0, left: 0 };
   private writeShots(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
     const MS = TUNING.modelScale;
-    const K = enforcerScale();
+    const K0 = enforcerScale();
     for (let q = 0; q < this.enfFxN; q++) {
-      const fx = this.enfFx[q];
+      const fx = this.enfFx[q], K = K0 * fx.k;
       if (n + 12 > MAX_PARTICLES) break;
       for (const sd of [1, -1]) {
         const mth = fx.theta + (fx.dir * ENF_MUZZLE_FWD * K) / RADIUS, my = fx.y + sd * ENF_MUZZLE_UP * K;
@@ -2416,7 +2416,7 @@ export class Renderer {
     for (let q = 0; q < this.intFxN; q++) { // Interceptors förvarning (växande grön gnista med het kärna vid nosen) och mynningsblixt
       const fx = this.intFx[q];
       if (n + 4 > MAX_PARTICLES) break;
-      const mth = fx.theta + (fx.dir * 0.46 * K) / RADIUS, x = RADIUS * Math.sin(mth), z = RADIUS * Math.cos(mth);
+      const mth = fx.theta + (fx.dir * 0.46 * K0 * INT_L1_SIZE) / RADIUS, x = RADIUS * Math.sin(mth), z = RADIUS * Math.cos(mth);
       if (fx.warn >= 0) {
         const c = fx.warn, fl = 1 + 0.3 * Math.sin(this.time * 63 + q * 2);
         n = this.puff(n, m, col, e, x, fx.y, z, (0.15 + 0.75 * c * c) * fl * MS, 0.05, 0.7 + 1.5 * c, 0.2 + 0.3 * c);
