@@ -331,7 +331,7 @@ export class Renderer {
   private shipMesh: THREE.Group | null = null;
   private hyperSurface = { value: new THREE.Vector3(0, 0, 0) }; // amp, reveal, local animation time
   private hyperSurfaceOn = false;
-  private hyperSurfaceShort = false; // Surface Light (&plasma=4): effekten är en kort puls på 1,2 s vid aktiveringen
+  private hyperSurfaceShort = false; // Surface Light (&hyperfx=4): effekten är en kort puls på 1,2 s vid aktiveringen
   private hyperFx: HypershiftFx | null = null; // HYPERSHIFT steg 2 (bara dev-provet &hypershift=1): energifältet kring skeppet
   /** Phantoms osynlighet: böjningspasset i bildkedjan, de små blå gnistorna (phantom_gnistor.png) och flimret när ett skott passerar nära. */
   private cloakPass!: CloakPass;
@@ -896,7 +896,7 @@ export class Renderer {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
       const surfaceMode = import.meta.env.DEV && hyperHud.enabled && markii
-        ? new URLSearchParams(window.location.search).get('plasma') : null;
+        ? new URLSearchParams(window.location.search).get('hyperfx') : null;
       const surfaceHyper = surfaceMode === '3' || surfaceMode === '4';
       this.hyperSurfaceOn = surfaceHyper;
       this.hyperSurfaceShort = surfaceMode === '4';
@@ -919,7 +919,7 @@ export class Renderer {
       this.shipMesh = g;
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, energy: wraith ? false : def.energy, purple: wraith && !markii, teal: markii, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
-      if (import.meta.env.DEV && hyperHud.enabled && markii && !surfaceHyper) { this.hyperFx = makeHypershiftFx(this.shipDef.length * this.shipMeshUnit, ((v) => (v === '0' ? 0 : v === '1' ? 1 : 2))(new URLSearchParams(window.location.search).get('plasma'))); /* A/B: &plasma=0 = filamentvarianten, &plasma=1 = första Liquid Plasma, annars den förädlade */ g.add(this.hyperFx.field); }
+      if (import.meta.env.DEV && hyperHud.enabled && markii && !surfaceHyper) { this.hyperFx = makeHypershiftFx(this.shipDef.length * this.shipMeshUnit, ((v) => (v === '0' ? 0 : v === '1' ? 1 : 2))(new URLSearchParams(window.location.search).get('hyperfx'))); /* A/B: &hyperfx=0 = filamentvarianten, &hyperfx=1 = första Liquid Plasma, annars den förädlade */ g.add(this.hyperFx.field); }
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
   }
