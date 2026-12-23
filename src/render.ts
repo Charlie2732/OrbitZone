@@ -336,7 +336,7 @@ export class Renderer {
   private odFlow = { value: new THREE.Vector2(0, 0) }; // aktiv fas: nivå (jämnad), tid // Overdrive: filmisk aktiveringspuls (bara dev)
   private odPulse = { value: new THREE.Vector3(0, 0, 0) }; // styrka, svep (0 = aktern, 1 = nosen), tid
   private warpMode = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('hyperwarp') : null; // '1' = med tunn rubinkontur, '2' = enbart förvrängning (ingen kontur, ingen färg)
-  private warpOn = this.warpMode === '1' || this.warpMode === '2' || this.warpMode === '3'; // '3' = som '2' med 25 % starkare förvrängning // Hypershift: Reality Warp (bara dev)
+  private warpOn = this.warpMode === '1' || this.warpMode === '2' || this.warpMode === '3' || this.warpMode === '4'; // '4' = exakt V3:s shader, men mitten följer skeppets ritade läge i stället för aktiveringspunkten // '3' = som '2' med 25 % starkare förvrängning // Hypershift: Reality Warp (bara dev)
   private warpU = { value: new THREE.Vector4(0.5, 0.5, 0, 0) }; private warpA = { value: new THREE.Vector2(1, 0) }; // mitt (uv), radie, styrka; bildförhållande, tid
   private warpPrev = -1; private warpTheta = 0; private warpY = 0;
   private hyperSurfaceShort = false; // Surface Light (&hyperfx=4): effekten är en kort puls på 1,2 s vid aktiveringen
@@ -577,8 +577,8 @@ export class Renderer {
 			}
 			gl_FragColor = texture2D( tDiffuse, cuv );
 			gl_FragColor.rgb = gl_FragColor.rgb * ( 1.0 - hwShade ) + vec3( 0.55, 0.02, 0.06 ) * hwRim * 0.45;`);
-      if (this.warpMode === '3') { if (!om.material.fragmentShader.includes('* uHW.w * 0.05 )')) throw new Error('Reality Warp: amplituden hittades inte'); om.material.fragmentShader = om.material.fragmentShader.replace('* uHW.w * 0.05 )', '* uHW.w * 0.0625 )'); } // variant 3: bara amplituden, 0,05 × 1,25
-      if (this.warpMode === '2' || this.warpMode === '3') om.material.fragmentShader = om.material.fragmentShader.replace('float xr = he / ( hw * 0.2 ); hwRim = exp( - xr * xr ) * uHW.w;', '').replace(' + vec3( 0.55, 0.02, 0.06 ) * hwRim * 0.45', ''); // variant 2: konturen och dess beräkning stryks ur shadern, allt annat är identiskt
+      if (this.warpMode === '3' || this.warpMode === '4') { if (!om.material.fragmentShader.includes('* uHW.w * 0.05 )')) throw new Error('Reality Warp: amplituden hittades inte'); om.material.fragmentShader = om.material.fragmentShader.replace('* uHW.w * 0.05 )', '* uHW.w * 0.0625 )'); } // variant 3: bara amplituden, 0,05 × 1,25
+      if (this.warpMode === '2' || this.warpMode === '3' || this.warpMode === '4') om.material.fragmentShader = om.material.fragmentShader.replace('float xr = he / ( hw * 0.2 ); hwRim = exp( - xr * xr ) * uHW.w;', '').replace(' + vec3( 0.55, 0.02, 0.06 ) * hwRim * 0.45', ''); // variant 2: konturen och dess beräkning stryks ur shadern, allt annat är identiskt
       om.material.needsUpdate = true;
     }
     this.composer.addPass(outPass);
@@ -2134,7 +2134,8 @@ export class Renderer {
       if (t >= 0 && (this.warpPrev < 0 || t < this.warpPrev)) { this.warpTheta = game.ship.theta; this.warpY = game.ship.y; }
       this.warpPrev = t;
       if (t >= 0 && t < 0.8 && !this.test.bloom) {
-        const inv = 1 - t / 0.8, p = this.tmpV.set(Math.sin(this.warpTheta) * RADIUS, this.warpY, Math.cos(this.warpTheta) * RADIUS).project(this.camera);
+        this.camera.updateMatrixWorld(); // kameran flyttades nyss (updateCamera) men dess matriser räknas annars om först vid ritningen: utan detta projicerades punkten med FÖRRA bildrutans kamera (snett under fart)
+        const inv = 1 - t / 0.8, p = (this.warpMode === '4' && this.shipMesh ? this.tmpV.setFromMatrixPosition(this.shipMesh.matrix) : this.tmpV.set(Math.sin(this.warpTheta) * RADIUS, this.warpY, Math.cos(this.warpTheta) * RADIUS)).project(this.camera); // V4: skeppets ritade läge DENNA bildruta (satt av placeShipMesh ovan), ingen eftersläpning
         u.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, 0.02 + 0.55 * (1 - inv * inv * inv), Math.min(1, t / 0.04) * inv * Math.sqrt(inv));
         this.warpA.value.set(this.camera.aspect, t);
       } else if (u.w !== 0) u.w = 0;
