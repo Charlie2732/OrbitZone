@@ -216,6 +216,9 @@ export const SWERVE_TIME = 0.7;
 export const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
 /** Det en AI tror sig veta om spelaren: samma form som det den läser ur Ship (bara läge, fart, håll och om du lever). */
 export interface Perceived { alive: boolean; theta: number; y: number; velTheta: number; velY: number; facing: 1 | -1 }
+export const HYPER_TIME = 5; // Hypershift (dev-provläge): aktiv tid i sekunder
+export const HYPER_COOL = 30; // återuppladdning, börjar när den aktiva fasen är slut
+export const HYPER_SLOW = 0.3; // vanliga fiender och deras skott går i 30 % fart
 export const CLOAK_TIME = 7; // Phantom: så här länge är skeppet osynligt (och går inte att träffa); vilan till nästa räknas från att det blir synligt igen
 const SWERVE_LIFT = 2; // det lilla lyftet när du flyger rakt fram
 const SWERVE_DISTANCE = 6; // så långt ur skottlinjen planet går
@@ -298,6 +301,8 @@ export class Bullet {
 }
 
 export interface Hooks {
+  /** Hypershift (dev-provläge): aktiverad, avaktiverad, redo igen. */
+  hypershift?(what: 'on' | 'off' | 'ready'): void;
   shot(): void;
   enemyShot(kind: BulletKind): void;
   /** Enforcer laddar sin Heavy Plasma Bolt (laddljud). */
@@ -498,6 +503,9 @@ export class Game {
   level = 1;
   /** 1 = vanlig fart. Mindre i slow motion: då går allt segt utom din eld, som håller full fart. */
   timeScale = 1;
+  /** Hypershift (dev-provläge, slås på av main.ts; av = spelet är exakt som förut). Ett enda tillstånd för förmåga, HUD, grafik och röster: hyperT = aktiv tid kvar, hyperCool = uppladdning kvar, hyperK = fiendernas tidsfaktor (1 = normal). */
+  hyperOn = false; hyperAsk = false; hyperT = 0; hyperCool = 0; hyperK = 1;
+  private eLag = 0; // hur långt fiendernas klocka ligger efter spelets (växer bara medan Hypershift bromsar)
 
   /**
    * Banintrot: i så här många sekunder finns inga fiender (inte heller turordningar eller jägare). När tiden är slut placeras de
@@ -517,6 +525,7 @@ export class Game {
   /** Börjar om på en bana: tre liv, tom mätare, vanliga skott. */
   startLevel(level: number): void {
     this.level = level; this.voiceEntryT = 0;
+    this.hyperAsk = false; this.hyperT = 0; this.hyperCool = 0; this.hyperK = 1; // Hypershift börjar om vid ny bana och omstart
     if (level === 1 || this.state === 'over') this.firstFillDone = false; // ny spelomgång (bana 1 eller efter game over): den snabba första belöningen gäller igen, annars bara en gång
     this.state = 'play'; this.lives = LIVES; this.fills = 0; this.bombs = BOMBS; this.rail.left = Math.max(0, Math.round(TUNING.railCount)); this.crystalPoints = 0; this.bossDone = false;
     this.boss.active = false; this.boss.beam = 'off';
@@ -655,6 +664,16 @@ export class Game {
   private aiCloaked = false; private aiCloakT = 0; private aiReveal = Infinity; private aiHad = false;
   private aiOut: Perceived = { alive: true, theta: 0, y: 0, velTheta: 0, velY: 0, facing: 1 };
   /** Körs en gång per tick, före all AI. Phantom osynlig = ship.cloak && dodgeLeft > 0. */
+  /** Hypershift: tillståndet stegas i verklig tid (annan slow motion förlänger det inte). Bossar är opåverkade: under bosskamp är fiendernas tidsfaktor 1. */
+  private hyperTick(rt: number, hooks: Hooks): void {
+    const ship = this.ship;
+    if (this.hyperAsk) { this.hyperAsk = false; if (this.state === 'play' && ship.alive && ship.arrive <= 0 && this.introHold <= 0 && this.hyperT <= 0 && this.hyperCool <= 0) { this.hyperT = HYPER_TIME; hooks.hypershift?.('on'); } } // ingen återaktivering under aktiv fas eller uppladdning
+    else if (this.hyperT > 0) { this.hyperT -= rt; if (this.hyperT <= 0 || !ship.alive) { this.hyperT = 0; this.hyperCool = HYPER_COOL; hooks.hypershift?.('off'); } } // slut (eller död): uppladdningen börjar
+    else if (this.hyperCool > 0) { this.hyperCool -= rt; if (this.hyperCool <= 0) { this.hyperCool = 0; hooks.hypershift?.('ready'); } }
+    const want = this.hyperT > 0 && !this.boss.active ? HYPER_SLOW : 1;
+    this.hyperK += (want - this.hyperK) * (1 - Math.exp(-rt * (want < this.hyperK ? 12 : 4))); // snabbt in, mjuk återgång (inga ryck)
+    if (Math.abs(want - this.hyperK) < 0.003) this.hyperK = want;
+  }
   private aiTick(dt: number): void {
     const s = this.ship, on = s.alive && s.cloak && s.dodgeLeft > 0;
     if (on) {
@@ -1280,6 +1299,7 @@ export class Game {
     if (this.skepp2) this.runRail(dt, input, hooks); // skepp 2: Shift/LT laddar railgun (ingen roll, ingen slow motion)
     if (input.bomb) { input.bomb = false; if (this.plasma && this.burst) this.useStorm(hooks); else this.useBomb(hooks); } // bomben: chockvåg på Phantom
     this.time += dt;
+    if (this.hyperOn) this.hyperTick(dt / this.timeScale, hooks);
     if (this.bombSumT > 0 && (this.bombSumT -= dt) <= 0) { hooks.scored?.(this.bombSum, 1, this.ship.theta, this.ship.y + 2, 'sum'); this.bombSum = 0; } // bomben är slut: en summa vid skeppet
     if (this.state === 'play' && this.introHold <= 0) { this.runTime += dt; if (this.comboT > 0 && (this.comboT -= dt) <= 0) { this.comboT = 0; this.combo = 1; } }
     this.stormT = this.level === 2 ? this.stormT + dt : 0; // samma klocka som sandstormens utseende (render.ts): 0 utanför bana 2
@@ -1357,6 +1377,10 @@ export class Game {
     if (this.level === 4 && ship.alive) this.runLevel4(dt); // bana 4: vågor, en grupp i taget
     if (this.level === 3 && ship.alive) this.runLevel3(dt); // turordningen: tefat, paus, tefat, paus, jägare, halvmånar, paus
     if (this.level === 3) this.runMoons(dt, hooks);
+    // Hypershift: härifrån till och med fiendeskotten går fiendernas egen klocka (koordinator, taktik, hjärnor, laddningar, nedkylningar, rörelse och skottens fart och livslängd).
+    // Både dt och this.time byts, så relativa och absoluta fiendetimers följer samma klocka; spelets globala timeScale rörs inte. Under annan slow motion gäller den långsammaste av de två (ingen dubbel skalning).
+    const realDt = dt, realTime = this.time;
+    if (this.hyperOn) { if (this.hyperK < 1) { dt = (realDt / this.timeScale) * Math.min(this.timeScale, this.hyperK); this.eLag += realDt - dt; } this.time = realTime - this.eLag; }
     { let n = 0, air = 0; if (this.level === 1) { for (const x of this.enemies) if (x.alive && !x.guard && (x.kind === 'skold' || x.kind === 'spets' || x.kind === 'tvilling' || x.kind === 'fat')) n++; for (const x of this.enemyBullets) if (x.alive) air += Coordinator.airWeight(x.kind); } this.coord.frame(n, air); if (this.level === 1 && this.tac.due(this.time)) this.tacticsThink(); }
     this.hunAtt = this.hunAttNext; this.hunAttNext = 0;
     this.hunChg = this.hunChgNext; this.hunChgNext = 0; { let l = 0; for (const x of this.enemyBullets) if (x.alive && x.kind === 'lans') l++; this.hunLive = l; } // Predator Lance: aktiva projektiler och reserverade laddningar
@@ -1558,6 +1582,7 @@ export class Game {
       b.life -= shot; b.age += shot;
       if (b.life <= 0 || b.y < Y_MIN - 0.5 || b.y > HEIGHT + 1) b.alive = false;
     }
+    if (this.hyperOn) { dt = realDt; this.time = realTime; } // tillbaka till spelets klocka
 
     if (this.contactSafeT > 0) this.contactSafeT = Math.max(0, this.contactSafeT - dt);
     if (this.ambushWasGhost && !this.boss.ghost && this.boss.active && this.inBossBox()) this.ambushGraceT = AMBUSH_GRACE; // landade medan du stod i träffytan

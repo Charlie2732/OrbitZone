@@ -14,7 +14,7 @@ import { COMBO_MAX } from './score';
 import { makePops } from './scorepop';
 import { bossShape } from './boss';
 import { preloadVoice, playVoice, stopVoice } from './voice';
-import { enableHypershiftDemo, installHypershiftDemo } from './hypershiftdemo';
+import { enableHypershiftDemo, installHypershiftDemo, syncHypershift } from './hypershiftdemo';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel, restartMusic } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
 import { startIntro, updateIntro, introVisible } from './studiointro';
@@ -156,7 +156,11 @@ window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic()
 
 /** [ljusstyrka, ljusfärg, blixtstorlek] per fiendetyp på bana 1 (befintlig explosionslampa och addBlast; ingen ny ljuskälla). */
 const EXPLOSION_LIGHT: Record<string, [number, number, number]> = { skold: [10, 0xff5a30, 5.5], spets: [7, 0x60ff70, 3.4], tvilling: [7, 0x70c8ff, 4.0], fat: [9, 0xffa030, 5.0] };
+// HYPERSHIFT steg 3: gameplay-provläge (bara dev, &hypershift=2). C aktiverar; allt annat (tider, HUD, grafik, röster) följer spelets tillstånd.
+const hyperPlay = import.meta.env.DEV && new URLSearchParams(window.location.search).get('hypershift') === '2';
+if (hyperPlay) { enableHypershiftDemo(); game.hyperOn = true; window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) game.hyperAsk = true; }); }
 const hooks: Hooks = {
+  hypershift(what) { if (hyperPlay) playVoice(what === 'on' ? 'hypershift' : what === 'off' ? 'hypershiftOff' : 'hypershiftReady'); },
   shot() {
     playShot();
     rumble(0, 0.25, 40, TUNING.rumble); // lätt puls i kontrollen
@@ -407,6 +411,7 @@ function frame(now: number): void {
   if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare
   while (acc >= step) {
     game.update(step, input, hooks);
+    if (game.hyperOn) syncHypershift(game.hyperT, game.hyperCool);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
       for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
     }

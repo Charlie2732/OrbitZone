@@ -2,13 +2,21 @@
 // aktivering (4 s, mätaren töms) -> avaktivering -> uppladdning 30 s -> redo (rösten en gång). Ingen gameplay-effekt: rör bara hyperHud och spelar röster.
 import { hyperHud } from './hud';
 import { playVoice } from './voice';
+import { HYPER_TIME, HYPER_COOL } from './entities';
 
-const ACTIVE = 4, COOLDOWN = 30;
+const ACTIVE = HYPER_TIME, COOLDOWN = HYPER_COOL; // samma värden som gameplay-tillståndet (en källa)
 
 /** Sekunder sedan aktiveringen medan Hypershift är aktiv, annars -1. Läses ur provets befintliga tillstånd (ingen egen timer). */
 export const hyperActiveT = (): number => (hyperHud.enabled && hyperHud.mode === 'a' ? ACTIVE * (1 - hyperHud.pct / 100) : -1);
 /** Sekunder sedan avaktiveringen medan mätaren laddar, annars -1. */
 export const hyperOffT = (): number => (hyperHud.enabled && hyperHud.mode === 'c' ? COOLDOWN * (hyperHud.pct / 100) : -1);
+
+/** Steg 3 (gameplay, &hypershift=2): HUD-raden, grafiken och rösterna läser spelets eget tillstånd; här förs det bara över till hyperHud (ingen egen timer). */
+export function syncHypershift(activeLeft: number, coolLeft: number): void {
+  if (activeLeft > 0) { hyperHud.mode = 'a'; hyperHud.pct = 100 * activeLeft / ACTIVE; }
+  else if (coolLeft > 0) { hyperHud.mode = 'c'; hyperHud.pct = 100 * (1 - coolLeft / COOLDOWN); }
+  else { hyperHud.mode = 'r'; hyperHud.pct = 100; }
+}
 
 /** Slår på HUD-raden (måste ske före första bildrutan). */
 export function enableHypershiftDemo(): void { hyperHud.enabled = true; hyperHud.mode = 'r'; hyperHud.pct = 100; }

@@ -396,7 +396,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'level3Pause', group: 'Turordning (bana 3)', label: 'Paus mellan stegen (s)', min: 0, max: 15, step: 0.5, value: 3 },
   { key: 'railCharge', group: 'Skepp 2', label: 'Railgun: laddtid (s)', min: 0.1, max: 4, step: 0.1, value: 0.6 },
   { key: 'railDamage', group: 'Skepp 2', label: 'Railgun: skada (skott)', min: 1, max: 30, step: 1, value: 5 },
-  { key: 'burstTime', group: 'Phantom', label: 'Överdrift: längd (s)', min: 1, max: 10, step: 0.5, value: 3.5 },
+  { key: 'burstTime', group: 'Phantom', label: 'Överdrift: längd (s)', min: 1, max: 10, step: 0.5, value: 5 },
   { key: 'burstMul', group: 'Phantom', label: 'Överdrift: eldhastighet (x)', min: 1, max: 5, step: 0.1, value: 2.9 },
   { key: 'rouletteBomb', group: 'Roulett', label: 'Vikt: BOMB', min: 0, max: 100, step: 1, value: 30 },
   { key: 'rouletteShield', group: 'Roulett', label: 'Vikt: SHIELD', min: 0, max: 100, step: 1, value: 30 },
