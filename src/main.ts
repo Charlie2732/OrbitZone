@@ -158,7 +158,7 @@ window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic()
 const EXPLOSION_LIGHT: Record<string, [number, number, number]> = { skold: [10, 0xff5a30, 5.5], spets: [7, 0x60ff70, 3.4], tvilling: [7, 0x70c8ff, 4.0], fat: [9, 0xffa030, 5.0] };
 // HYPERSHIFT steg 3: gameplay-provläge (bara dev, &hypershift=2). C aktiverar; allt annat (tider, HUD, grafik, röster) följer spelets tillstånd.
 const odFree = import.meta.env.DEV && new URLSearchParams(window.location.search).has('odfri'); // bara dev: ingen väntan mellan Overdrive-aktiveringar, för visuell provning
-if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('odpulse') === '4') game.odSpeed = 1.5; // Reactor Surge (bara dev): 1,5 × normal fart i sidled under Overdrive (ordinarie värde 1,2), samma mjuka in- och utgång
+{ const p = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('odpulse') : null; if (p === null || p === '4') game.odSpeed = 1.5; } // ordinarie Overdrive (Reactor Surge): 1,5 × normal fart i sidled. Bara dev: &odpulse=0–3 ger den äldre farten 1,2 för jämförelse. // // Reactor Surge (bara dev): 1,5 × normal fart i sidled under Overdrive (ordinarie värde 1,2), samma mjuka in- och utgång
 if (import.meta.env.DEV) { const v = Number(new URLSearchParams(window.location.search).get('odfart')); if (v > 0) game.odSpeed = v; } // bara dev (&odfart=1.2|1.5): Overdrives fart i sidled för sig, för att mäta fart och utseende var för sig
 const hyperFree = import.meta.env.DEV && new URLSearchParams(window.location.search).has('hyperfri');
 const hyperPlay = import.meta.env.DEV && new URLSearchParams(window.location.search).get('hypershift') === '2';

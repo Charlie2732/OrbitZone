@@ -331,9 +331,10 @@ export class Renderer {
   private shipMesh: THREE.Group | null = null;
   private hyperSurface = { value: new THREE.Vector3(0, 0, 0) }; // amp, reveal, local animation time
   private hyperSurfaceOn = false;
-  private odPulseMode = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('odpulse') : null; // '1' = svep, '2' = Reactor Ignition
+  private odPulseMode = (import.meta.env.DEV ? new URLSearchParams(window.location.search).get('odpulse') : null) ?? '4'; // ordinarie: '4' Reactor Surge. Bara dev: &odpulse=0 (den äldre effekten ensam), 1, 2, 3 för jämförelse; // '1' = svep, '2' = Reactor Ignition
   private odPulseOn = this.odPulseMode === '1' || this.odPulseMode === '2' || this.odPulseMode === '3' || this.odPulseMode === '4'; // '3' = Reactor Overload, '4' = Reactor Surge
   private odFlow = { value: new THREE.Vector2(0, 0) }; // aktiv fas: nivå (jämnad), tid // Overdrive: filmisk aktiveringspuls (bara dev)
+  private odSwap: { mesh: THREE.Mesh; rest: THREE.Material; od: THREE.Material }[] = []; private odSwapOn = false; private odWarm = 0;
   private odPulse = { value: new THREE.Vector3(0, 0, 0) }; // styrka, svep (0 = aktern, 1 = nosen), tid
   private warpMode = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('hyperwarp') : null; // '1' = med tunn rubinkontur, '2' = enbart förvrängning (ingen kontur, ingen färg)
   private warpOn = this.warpMode === '1' || this.warpMode === '2' || this.warpMode === '3' || this.warpMode === '4'; // '4' = exakt V3:s shader, men mitten följer skeppets ritade läge i stället för aktiveringspunkten // '3' = som '2' med 25 % starkare förvrängning // Hypershift: Reality Warp (bara dev)
@@ -924,7 +925,7 @@ export class Renderer {
     const markii = this.shipModel === 'klinga'; // Phantom är Mark II (standard, ingen parameter)
     const wraith = markii; // delar materialvägen (PBR + Cloak-skugga) med Mark II
     this.markii = markii;
-    this.wraithOn = wraith; this.wraithMats.length = 0;
+    this.wraithOn = wraith; this.wraithMats.length = 0; this.odSwap.length = 0; this.odSwapOn = false; this.odWarm = 0;
     const def = markii ? { ...SHIP_MODELS.klinga, tilt: TUNING.mkTilt } : SHIP_MODELS[this.shipModel];
     loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length, THREE.MathUtils.degToRad(def.tilt ?? 0), def.rot).then((g) => {
       if (loadId !== this.shipLoadId) return;
@@ -934,7 +935,7 @@ export class Renderer {
       const surfaceHyper = surfaceMode === '3' || surfaceMode === '4';
       this.hyperSurfaceOn = surfaceHyper;
       this.hyperSurfaceShort = surfaceMode === '4';
-      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.chanU, this.coreU, this.noseU, this.coreG, this.noseG, this.zapU, this.zapTU, surfaceHyper ? this.hyperSurface : undefined, surfaceMode === '4', import.meta.env.DEV && this.odPulseOn ? this.odPulse : undefined, this.odPulseMode === '4' ? 4 : this.odPulseMode === '3' ? 3 : this.odPulseMode === '2' ? 2 : 1, this.odFlow); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
+      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { const od = this.markii && this.odPulseOn ? m.clone() : null; /* Overdrive: eget material med pulsens shader, används bara medan pulsen syns; i vila ritas skrovet med exakt den ursprungliga shadern */ glowWraith(m); const mask = this.markii ? buildCoreMask((o as THREE.Mesh).geometry) : null; if (mask) coreMaterial(m, mask, this.chanU, this.coreU, this.noseU, this.coreG, this.noseG, this.zapU, this.zapTU, surfaceHyper ? this.hyperSurface : undefined, surfaceMode === '4'); if (od && mask) { glowWraith(od); coreMaterial(od, mask, this.chanU, this.coreU, this.noseU, this.coreG, this.noseG, this.zapU, this.zapTU, surfaceHyper ? this.hyperSurface : undefined, surfaceMode === '4', this.odPulse, this.odPulseMode === '4' ? 4 : this.odPulseMode === '3' ? 3 : this.odPulseMode === '2' ? 2 : 1, this.odFlow); this.wraithMats.push(od); this.odSwap.push({ mesh: o as THREE.Mesh, rest: m, od }); } this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
       else if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
       hideLines(g); // före motorlågorna, som är genomskinliga
       if (def.magenta || wraith) g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
@@ -954,6 +955,7 @@ export class Renderer {
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, energy: wraith ? false : def.energy, purple: wraith && !markii, teal: markii, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
       if (import.meta.env.DEV && hyperHud.enabled && markii && !surfaceHyper) { this.hyperFx = makeHypershiftFx(this.shipDef.length * this.shipMeshUnit, ((v) => (v === '0' ? 0 : v === '1' ? 1 : 2))(new URLSearchParams(window.location.search).get('hyperfx'))); /* A/B: &hyperfx=0 = filamentvarianten, &hyperfx=1 = första Liquid Plasma, annars den förädlade */ g.add(this.hyperFx.field); }
+      if (this.odSwap.length) { this.odWarm = 3; this.odSwapOn = true; for (const p of this.odSwap) p.mesh.material = p.od; } // förvärmning: skeppets tre första ritade bildrutor (bakom laddningen/entrén) ritas med Overdrive-materialet med nollställd puls (ser exakt ut som viloläget), så att just den shadervariant som används i spel kompileras och texturerna laddas upp före första aktiveringen
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
   }
@@ -1659,15 +1661,16 @@ export class Renderer {
   private setShipLift(v: number): void {
     if (this.shipLift === v) return;
     this.shipLift = v;
-    this.shipMesh!.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    const lift = (m: THREE.MeshStandardMaterial | undefined): void => {
       if (!m || !m.isMeshStandardMaterial) return;
       m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = v;
       m.metalness = Math.min(m.metalness, 0.35); // hög metall ser nästan svart ut i en mörk scen
       m.envMapIntensity = 1 + v;
       for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) { t.anisotropy = 8; t.needsUpdate = true; } // skarpare i sneda vinklar
       m.needsUpdate = true;
-    });
+    };
+    this.shipMesh!.traverse((o) => lift((o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined));
+    for (const p of this.odSwap) { lift(p.rest as THREE.MeshStandardMaterial); lift(p.od as THREE.MeshStandardMaterial); } // Overdrive-materialet och vilomaterialet får samma lyft: annars fick bara det som råkade sitta på meshen lyftet (det andra blev mörkt)
   }
 
   /** Lägger glb-skeppet på cylindern, vänt åt det håll skeppet flyger, med rullning och lutning. */
@@ -1971,8 +1974,9 @@ export class Renderer {
           this.chanU.value = ch; this.coreG.value = lut(e, CORE_GLOW); energyU.value = lut(e, WIDE_ENERGY); /* dynamiska energikanaler: de breda kanalernas egen nivå */ this.coreU.value = lut(e, CORE_TOT) + 0.5 * Math.min(1, Math.abs(ship.velY) / 11.5) - ch; // C7.3: kärnornas totala multiplikator direkt (stilla 0,7, flygning 2,4, acceleration 3,2, Overdrive 4,2): tydlig skillnad mellan stilla och flygning
           this.noseU.value = lut(e, NOSE_TOT) - ch; this.noseG.value = this.coreG.value; { const pk = this.zapT > 0 ? Math.max(0, 1 - (1.2 - this.zapT) / 0.35) : 0; this.coreG.value += 1.6 * pk; this.coreU.value += 2.0 * pk; } // aktiveringspuls vid gravitationskärnorna (första ca 0,35 s) /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
         }
-        if (import.meta.env.DEV && this.odPulseOn) { const t = game.burstT > 0 ? game.powerTime - game.burstT : -1, u = this.odPulse.value; if (t >= 0 && t < 0.6) { if (this.odPulseMode === '2' || this.odPulseMode === '3' || this.odPulseMode === '4') u.set(smooth(0, 0.12, t) * (1 - smooth(0.14, 0.3, t)), smooth(0.12, 0.24, t), smooth(0.12, 0.16, t) * (1 - smooth(0.3, 0.6, t))); else u.set(Math.min(1, t / 0.04) * (1 - smooth(0.42, 0.6, t)), smooth(0, 0.44, t), t); } else if (u.x !== 0 || u.z !== 0) u.set(0, 0, 0); } // 0–0,44 s svep från aktern till nosen, borta vid 0,6 s; läser Overdrives eget tillstånd
-        if (import.meta.env.DEV && (this.odPulseMode === '3' || this.odPulseMode === '4')) { const f = this.odFlow.value, on = game.burstT > 0 && game.powerTime - game.burstT > 0.22 ? 1 : 0; f.x += (on - f.x) * (1 - Math.exp(-Math.min(dt, 0.1) * (on ? 9 : 11))); if (f.x < 0.002 && !on) f.x = 0; else f.y = (f.y + dt) % 600; } // aktiv fas: tonas in efter urladdningen, snabb mjuk återgång (ca 0,3 s) när Overdrive tar slut
+        if (this.odPulseOn) { const t = game.burstT > 0 ? game.powerTime - game.burstT : -1, u = this.odPulse.value; if (t >= 0 && t < 0.6) { if (this.odPulseMode === '2' || this.odPulseMode === '3' || this.odPulseMode === '4') u.set(smooth(0, 0.12, t) * (1 - smooth(0.14, 0.3, t)), smooth(0.12, 0.24, t), smooth(0.12, 0.16, t) * (1 - smooth(0.3, 0.6, t))); else u.set(Math.min(1, t / 0.04) * (1 - smooth(0.42, 0.6, t)), smooth(0, 0.44, t), t); } else if (u.x !== 0 || u.z !== 0) u.set(0, 0, 0); } // 0–0,44 s svep från aktern till nosen, borta vid 0,6 s; läser Overdrives eget tillstånd
+        if (this.odPulseMode === '4' || (import.meta.env.DEV && this.odPulseMode === '3')) { const f = this.odFlow.value, on = game.burstT > 0 && game.powerTime - game.burstT > 0.22 ? 1 : 0; f.x += (on - f.x) * (1 - Math.exp(-Math.min(dt, 0.1) * (on ? 9 : 11))); if (f.x < 0.002 && !on) f.x = 0; else f.y = (f.y + dt) % 600; } // aktiv fas: tonas in efter urladdningen, snabb mjuk återgång (ca 0,3 s) när Overdrive tar slut
+        if (this.odSwap.length) { if (this.odWarm > 0 && this.shipMesh!.visible) this.odWarm--; const on = this.odWarm > 0 || this.odPulse.value.x !== 0 || this.odPulse.value.z !== 0 || this.odFlow.value.x !== 0; if (on !== this.odSwapOn) { this.odSwapOn = on; for (const p of this.odSwap) p.mesh.material = on ? p.od : p.rest; } }
         if (import.meta.env.DEV && this.hyperSurfaceOn) {
           const active = hyperActiveT(), off = hyperOffT();
           const u = this.hyperSurface.value;

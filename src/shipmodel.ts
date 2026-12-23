@@ -103,7 +103,7 @@ ${uHyperSurfaceLight ? `            // Surface Light: preserve the silver materi
         `);
     }
   };
-  if (import.meta.env.DEV && uOdPulse) { // Overdrive: filmisk aktiveringspuls (bara dev, &odpulse=1). Ett eget tillägg i samma materialkrok; övriga block är orörda.
+  if (uOdPulse && (import.meta.env.DEV || odStyle === 4)) { // ordinarie: bara Reactor Surge (4); varianterna 1–3 finns bara i dev-bygget // Overdrive: filmisk aktiveringspuls (bara dev, &odpulse=1). Ett eget tillägg i samma materialkrok; övriga block är orörda.
     const base = m.onBeforeCompile;
     m.onBeforeCompile = (shader, r) => {
       base.call(m, shader, r);
@@ -134,7 +134,7 @@ ${uHyperSurfaceLight ? `            // Surface Light: preserve the silver materi
           if (uZap > 0.002) {`);
         return;
       }
-      if (odStyle === 3) { // Reactor Overload (&odpulse=3): Reactor Ignitions aktivering plus en aktiv fas med överladdade kanaler och levande energiflöden. uOdFlow = (aktiv nivå, tid).
+      if (import.meta.env.DEV && odStyle === 3) { // Reactor Overload (&odpulse=3): Reactor Ignitions aktivering plus en aktiv fas med överladdade kanaler och levande energiflöden. uOdFlow = (aktiv nivå, tid).
         // Kanalmasken som Overdrive redan läser varje bildruta återanvänds (ek lyfts ut ur sitt block): ingen extra texturläsning.
         const EK = '{ float ek = smoothstep(';
         if (!shader.fragmentShader.includes(EK)) throw new Error('Reactor Overload: kanalmaskens läsning hittades inte');
@@ -161,7 +161,7 @@ ${uHyperSurfaceLight ? `            // Surface Light: preserve the silver materi
           if (uZap > 0.002) {`);
         return;
       }
-      if (odStyle === 2) { // Reactor Ignition (&odpulse=2): uOdPulse = (uppladdning i aktern, urladdningens front 0–1, urladdningens nivå). Urladdningen går genom de befintliga energikanalerna (uEnMask) och panelerna.
+      if (import.meta.env.DEV && odStyle === 2) { // Reactor Ignition (&odpulse=2): uOdPulse = (uppladdning i aktern, urladdningens front 0–1, urladdningens nivå). Urladdningen går genom de befintliga energikanalerna (uEnMask) och panelerna.
         shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform vec3 uOdPulse;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', `
           if (uOdPulse.x + uOdPulse.z > 0.001) {
             float opX = clamp((vCl.x + 0.95) / 1.90, 0.0, 1.0); // 0 = nosen, 1 = aktern
@@ -179,7 +179,7 @@ ${uHyperSurfaceLight ? `            // Surface Light: preserve the silver materi
           if (uZap > 0.002) {`);
         return;
       }
-      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform vec3 uOdPulse;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', `
+      if (import.meta.env.DEV) shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform vec3 uOdPulse;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', `
           if (uOdPulse.x > 0.001) {
             float opX = clamp((vCl.x + 0.95) / 1.90, 0.0, 1.0); // 0 = nosen, 1 = aktern
             float opD = opX - mix(1.22, -0.22, uOdPulse.y) + 0.045 * sin(vCl.z * 9.0 + uOdPulse.z * 9.0) + 0.025 * sin(vCl.y * 15.0 - uOdPulse.z * 6.0); // fronten går från aktern till nosen och böljar över skrovet
@@ -192,7 +192,7 @@ ${uHyperSurfaceLight ? `            // Surface Light: preserve the silver materi
           if (uZap > 0.002) {`);
     };
   }
-  m.customProgramCacheKey = () => (import.meta.env.DEV && uHyperSurface ? (uHyperSurfaceLight ? 'phantomwraith-core-hypershift-surface-light-v1' : 'phantomwraith-core-hypershift-surface-v1') : 'phantomwraith-core') + (import.meta.env.DEV && uOdPulse ? (odStyle === 4 ? '-odpulse4' : odStyle === 3 ? '-odpulse3' : odStyle === 2 ? '-odpulse2' : '-odpulse') : '');
+  m.customProgramCacheKey = () => (import.meta.env.DEV && uHyperSurface ? (uHyperSurfaceLight ? 'phantomwraith-core-hypershift-surface-light-v1' : 'phantomwraith-core-hypershift-surface-v1') : 'phantomwraith-core') + (uOdPulse ? (odStyle === 4 ? '-odpulse4' : odStyle === 3 ? '-odpulse3' : odStyle === 2 ? '-odpulse2' : '-odpulse') : '');
 }
 
 /** Wraith-skrovets färgton (dev-färgväljaren i panelen; vitt = GLB:ns egen basfärg). */
