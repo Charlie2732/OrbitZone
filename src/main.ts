@@ -157,6 +157,9 @@ window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic()
 /** [ljusstyrka, ljusfärg, blixtstorlek] per fiendetyp på bana 1 (befintlig explosionslampa och addBlast; ingen ny ljuskälla). */
 const EXPLOSION_LIGHT: Record<string, [number, number, number]> = { skold: [10, 0xff5a30, 5.5], spets: [7, 0x60ff70, 3.4], tvilling: [7, 0x70c8ff, 4.0], fat: [9, 0xffa030, 5.0] };
 // HYPERSHIFT steg 3: gameplay-provläge (bara dev, &hypershift=2). C aktiverar; allt annat (tider, HUD, grafik, röster) följer spelets tillstånd.
+const odFree = import.meta.env.DEV && new URLSearchParams(window.location.search).has('odfri'); // bara dev: ingen väntan mellan Overdrive-aktiveringar, för visuell provning
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('odpulse') === '4') game.odSpeed = 1.5; // Reactor Surge (bara dev): 1,5 × normal fart i sidled under Overdrive (ordinarie värde 1,2), samma mjuka in- och utgång
+if (import.meta.env.DEV) { const v = Number(new URLSearchParams(window.location.search).get('odfart')); if (v > 0) game.odSpeed = v; } // bara dev (&odfart=1.2|1.5): Overdrives fart i sidled för sig, för att mäta fart och utseende var för sig
 const hyperFree = import.meta.env.DEV && new URLSearchParams(window.location.search).has('hyperfri');
 const hyperPlay = import.meta.env.DEV && new URLSearchParams(window.location.search).get('hypershift') === '2';
 if (hyperPlay) { enableHypershiftDemo(); game.hyperOn = true; window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) game.hyperAsk = true; }); }
@@ -413,6 +416,7 @@ function frame(now: number): void {
   while (acc >= step) {
     game.update(step, input, hooks);
     if (hyperPlay && hyperFree && game.hyperCool > 0.5) game.hyperCool = 0.5; // bara dev (&hyperfri): ingen väntan mellan aktiveringar, för visuell provning
+    if (odFree && game.burstCool > 0.5) game.burstCool = 0.5;
     if (game.hyperOn) syncHypershift(game.hyperT, game.hyperCool);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
       for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);

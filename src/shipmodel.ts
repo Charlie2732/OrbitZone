@@ -41,7 +41,7 @@ export const WING_Z0 = 0.3; // uppmätt: de lysande vingmarkeringarna ligger vid
 export const CORE_BOX = { x0: 0.3, x1: 0.72, z0: 0.04, z1: 0.26, y0: -0.16, y1: 0.12 };
 
 /** Delar för Mark II:s kärnpuls: lägger till kärnans emissive (maskerad) som ett extra, per bildruta styrt värde i det befintliga materialet. */
-export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture, uChan: { value: number }, uCore: { value: number }, uNose: { value: number }, uGlow: { value: number }, uNoseGlow: { value: number }, uZap?: { value: number }, uZapT?: { value: number }, uHyperSurface?: { value: THREE.Vector3 }, uHyperSurfaceLight = false): void {
+export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture, uChan: { value: number }, uCore: { value: number }, uNose: { value: number }, uGlow: { value: number }, uNoseGlow: { value: number }, uZap?: { value: number }, uZapT?: { value: number }, uHyperSurface?: { value: THREE.Vector3 }, uHyperSurfaceLight = false, uOdPulse?: { value: THREE.Vector3 }, odStyle = 1, uOdFlow?: { value: THREE.Vector2 }): void {
   const prev = m.onBeforeCompile;
   const enMask = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'models/Phantom_MarkII_Energy_wide.png'); enMask.flipY = false; enMask.anisotropy = 8; // laddas en gång per material (inte vid varje omkompilering)
   m.onBeforeCompile = (shader, r) => {
@@ -103,7 +103,96 @@ ${uHyperSurfaceLight ? `            // Surface Light: preserve the silver materi
         `);
     }
   };
-  m.customProgramCacheKey = () => import.meta.env.DEV && uHyperSurface ? (uHyperSurfaceLight ? 'phantomwraith-core-hypershift-surface-light-v1' : 'phantomwraith-core-hypershift-surface-v1') : 'phantomwraith-core';
+  if (import.meta.env.DEV && uOdPulse) { // Overdrive: filmisk aktiveringspuls (bara dev, &odpulse=1). Ett eget tillägg i samma materialkrok; övriga block är orörda.
+    const base = m.onBeforeCompile;
+    m.onBeforeCompile = (shader, r) => {
+      base.call(m, shader, r);
+      shader.uniforms.uOdPulse = uOdPulse;
+      if (odStyle === 4) { // Reactor Surge (&odpulse=4): Reactor Ignitions aktivering (V2) plus breda energiflöden från aktern mot nosen under hela den aktiva tiden. uOdFlow = (aktiv nivå, tid).
+        // Kanalmasken som Overdrive redan läser varje bildruta återanvänds (ek lyfts ut ur sitt block): ingen extra texturläsning.
+        const EK = '{ float ek = smoothstep(';
+        if (!shader.fragmentShader.includes(EK)) throw new Error('Reactor Surge: kanalmaskens läsning hittades inte');
+        shader.uniforms.uOdFlow = uOdFlow ?? { value: new THREE.Vector2(0, 0) };
+        shader.fragmentShader = shader.fragmentShader.replace(EK, 'float ek = 0.0; { ek = smoothstep(').replace('void main() {', 'uniform vec3 uOdPulse; uniform vec2 uOdFlow;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', `
+          if (uOdPulse.x + uOdPulse.z + uOdFlow.x > 0.001) {
+            float opX = clamp((vCl.x + 0.95) / 1.90, 0.0, 1.0); // 0 = nosen, 1 = aktern
+            float opF = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+            float opL = clamp(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            float opS = smoothstep(0.5, 1.0, opX);
+            float opE = opX - mix(1.12, -0.12, uOdPulse.y);
+            float opR = smoothstep(-0.07, 0.03, opE);
+            float opEdge = exp(-opE * opE / 0.004) * (1.0 - smoothstep(0.8, 1.0, uOdPulse.y));
+            float opA = uOdPulse.x * opS * (0.22 + 0.95 * ek + 0.5 * opL + 0.4 * opF * opF)
+                      + uOdPulse.z * opR * (1.5 * ek + 0.28 * opL + 0.32 * opF * opF + 0.55 * opEdge * (0.3 + opL)); // exakt V2:s aktivering
+            float opT = uOdFlow.y;
+            float opW = sin(opX * 6.5 + opT * 7.5 + 1.4 * sin(vCl.z * 5.0 + opT * 1.1)); // breda vågor: ungefär en våglängd över skrovet, från aktern mot nosen
+            float opP = smoothstep(0.05, 0.85, 0.5 + 0.5 * opW);
+            float opB = uOdFlow.x * (ek * (0.25 + 1.7 * opP) + opP * (0.10 + 0.24 * opL + 0.55 * opF * opF));
+            outgoingLight *= 1.0 - 0.22 * uOdFlow.x * (1.0 - ek) * (1.0 - opP); // djupare metall i vågdalarna: kontrasten bär effekten, inte en ljusare helhet
+            outgoingLight += vec3(0.03, 0.88, 0.80) * min(opA + opB, 1.35);
+          }
+          if (uZap > 0.002) {`);
+        return;
+      }
+      if (odStyle === 3) { // Reactor Overload (&odpulse=3): Reactor Ignitions aktivering plus en aktiv fas med överladdade kanaler och levande energiflöden. uOdFlow = (aktiv nivå, tid).
+        // Kanalmasken som Overdrive redan läser varje bildruta återanvänds (ek lyfts ut ur sitt block): ingen extra texturläsning.
+        const EK = '{ float ek = smoothstep(';
+        if (!shader.fragmentShader.includes(EK)) throw new Error('Reactor Overload: kanalmaskens läsning hittades inte');
+        shader.uniforms.uOdFlow = uOdFlow ?? { value: new THREE.Vector2(0, 0) };
+        shader.fragmentShader = shader.fragmentShader.replace(EK, 'float ek = 0.0; { ek = smoothstep(').replace('void main() {', 'uniform vec3 uOdPulse; uniform vec2 uOdFlow;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', `
+          if (uOdPulse.x + uOdPulse.z + uOdFlow.x > 0.001) {
+            float opX = clamp((vCl.x + 0.95) / 1.90, 0.0, 1.0); // 0 = nosen, 1 = aktern
+            float opF = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+            float opL = clamp(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            float opS = smoothstep(0.5, 1.0, opX);
+            float opE = opX - mix(1.12, -0.12, uOdPulse.y);
+            float opR = smoothstep(-0.07, 0.03, opE);
+            float opEdge = exp(-opE * opE / 0.004) * (1.0 - smoothstep(0.8, 1.0, uOdPulse.y));
+            float opA = uOdPulse.x * opS * (0.25 + 1.0 * ek + 0.5 * opL + 0.4 * opF * opF)
+                      + uOdPulse.z * opR * (1.6 * ek + 0.28 * opL + 0.32 * opF * opF + 0.8 * opEdge * (0.3 + opL));
+            float opT = uOdFlow.y;
+            float opW = sin(opX * 20.0 + opT * 8.5 + 2.6 * sin(vCl.z * 7.0 + opT * 1.3)); // energipulser som löper från aktern mot nosen
+            float opP = smoothstep(0.45, 0.95, 0.5 + 0.5 * opW); // lokala koncentrationer, inte jämn ljusning
+            float opQ = 0.5 + 0.5 * sin(opX * 8.0 - vCl.z * 11.0 + opT * 3.7); // långsammare variation över panelerna
+            float opB = uOdFlow.x * (ek * (0.45 + 1.05 * opP) + opP * opQ * (0.30 * opL + 0.38 * opF * opF));
+            outgoingLight *= 1.0 - 0.10 * uOdFlow.x * (1.0 - ek) * (1.0 - opP); // något djupare metall mellan flödena: kontrast i stället för ljusare skrov
+            outgoingLight += vec3(0.03, 0.88, 0.80) * min(opA + opB, 1.4);
+          }
+          if (uZap > 0.002) {`);
+        return;
+      }
+      if (odStyle === 2) { // Reactor Ignition (&odpulse=2): uOdPulse = (uppladdning i aktern, urladdningens front 0–1, urladdningens nivå). Urladdningen går genom de befintliga energikanalerna (uEnMask) och panelerna.
+        shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform vec3 uOdPulse;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', `
+          if (uOdPulse.x + uOdPulse.z > 0.001) {
+            float opX = clamp((vCl.x + 0.95) / 1.90, 0.0, 1.0); // 0 = nosen, 1 = aktern
+            float opK = smoothstep(0.05, 0.6, dot(texture2D(uEnMask, vEmissiveMapUv).rgb, vec3(0.33))); // skrovets energikanaler
+            float opF = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+            float opL = clamp(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            float opS = smoothstep(0.5, 1.0, opX); // reaktorn och akterpartiet
+            float opE = opX - mix(1.12, -0.12, uOdPulse.y);
+            float opR = smoothstep(-0.07, 0.03, opE); // det urladdningen redan nått
+            float opEdge = exp(-opE * opE / 0.004) * (1.0 - smoothstep(0.8, 1.0, uOdPulse.y)); // urladdningens skarpa front
+            float opA = uOdPulse.x * opS * (0.22 + 0.95 * opK + 0.5 * opL + 0.4 * opF * opF)
+                      + uOdPulse.z * opR * (1.5 * opK + 0.28 * opL + 0.32 * opF * opF + 0.55 * opEdge * (0.3 + opL));
+            outgoingLight += vec3(0.03, 0.88, 0.80) * min(opA, 1.25);
+          }
+          if (uZap > 0.002) {`);
+        return;
+      }
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform vec3 uOdPulse;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', `
+          if (uOdPulse.x > 0.001) {
+            float opX = clamp((vCl.x + 0.95) / 1.90, 0.0, 1.0); // 0 = nosen, 1 = aktern
+            float opD = opX - mix(1.22, -0.22, uOdPulse.y) + 0.045 * sin(vCl.z * 9.0 + uOdPulse.z * 9.0) + 0.025 * sin(vCl.y * 15.0 - uOdPulse.z * 6.0); // fronten går från aktern till nosen och böljar över skrovet
+            float opBand = exp(-opD * opD / 0.010); // själva energifronten
+            float opWake = smoothstep(0.0, 0.06, opD) * exp(-opD / 0.26); // avklingande efterglöd bakom fronten
+            float opF = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0); // metallreflex i släpljus
+            float opL = clamp(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0); // följer skrovets egna ljusa paneler och kanter
+            outgoingLight += vec3(0.05, 0.90, 0.82) * (opBand * (0.22 + 0.95 * opL + 0.55 * opF * opF) + opWake * (0.05 + 0.30 * opL)) * uOdPulse.x;
+          }
+          if (uZap > 0.002) {`);
+    };
+  }
+  m.customProgramCacheKey = () => (import.meta.env.DEV && uHyperSurface ? (uHyperSurfaceLight ? 'phantomwraith-core-hypershift-surface-light-v1' : 'phantomwraith-core-hypershift-surface-v1') : 'phantomwraith-core') + (import.meta.env.DEV && uOdPulse ? (odStyle === 4 ? '-odpulse4' : odStyle === 3 ? '-odpulse3' : odStyle === 2 ? '-odpulse2' : '-odpulse') : '');
 }
 
 /** Wraith-skrovets färgton (dev-färgväljaren i panelen; vitt = GLB:ns egen basfärg). */
