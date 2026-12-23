@@ -161,7 +161,7 @@ const odFree = import.meta.env.DEV && new URLSearchParams(window.location.search
 { const p = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('odpulse') : null; if (p === null || p === '4') game.odSpeed = 1.5; } // ordinarie Overdrive (Reactor Surge): 1,5 × normal fart i sidled. Bara dev: &odpulse=0–3 ger den äldre farten 1,2 för jämförelse. // // Reactor Surge (bara dev): 1,5 × normal fart i sidled under Overdrive (ordinarie värde 1,2), samma mjuka in- och utgång
 if (import.meta.env.DEV) { const v = Number(new URLSearchParams(window.location.search).get('odfart')); if (v > 0) game.odSpeed = v; } // bara dev (&odfart=1.2|1.5): Overdrives fart i sidled för sig, för att mäta fart och utseende var för sig
 const hyperFree = import.meta.env.DEV && new URLSearchParams(window.location.search).has('hyperfri');
-const hyperPlay = import.meta.env.DEV && new URLSearchParams(window.location.search).get('hypershift') === '2';
+const hyperPlay = startShip === 'klinga' && ((p) => p === null || p === '2')(import.meta.env.DEV ? new URLSearchParams(window.location.search).get('hypershift') : null); // ordinarie för Phantom. Bara dev: &hypershift=0 stänger av (A/B), =1 är det äldre presentationsprovet
 if (hyperPlay) { enableHypershiftDemo(); game.hyperOn = true; window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) game.hyperAsk = true; }); }
 const hooks: Hooks = {
   hypershift(what) { if (hyperPlay) playVoice(what === 'on' ? 'hypershift' : what === 'off' ? 'hypershiftOff' : 'hypershiftReady'); },

@@ -53,7 +53,7 @@ export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture,
       shader.uniforms.uEnMask = { value: enMask }; shader.uniforms.uEnergy = energyU;
       shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uEnMask; uniform float uEnergy;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', '{ float ek = smoothstep(0.05, 0.6, dot(texture2D(uEnMask, vEmissiveMapUv).rgb, vec3(0.33))); outgoingLight += vec3(0.04, 0.95, 0.85) * ek * uEnergy; } if (uZap > 0.002) {');
     }
-    if (import.meta.env.DEV && uHyperSurface) {
+    if (uHyperSurface && (import.meta.env.DEV || uHyperSurfaceLight)) { // ordinarie: bara Surface Light; Surface V1 finns bara i dev-bygget
       // Hypershift surface candidate: uses the actual Phantom mesh, not a second shell.
       // vCl is the local model position already supplied by glowWraith; nose = -X.
       shader.uniforms.uHyperSurface = uHyperSurface;
@@ -192,7 +192,7 @@ ${uHyperSurfaceLight ? `            // Surface Light: preserve the silver materi
           if (uZap > 0.002) {`);
     };
   }
-  m.customProgramCacheKey = () => (import.meta.env.DEV && uHyperSurface ? (uHyperSurfaceLight ? 'phantomwraith-core-hypershift-surface-light-v1' : 'phantomwraith-core-hypershift-surface-v1') : 'phantomwraith-core') + (uOdPulse ? (odStyle === 4 ? '-odpulse4' : odStyle === 3 ? '-odpulse3' : odStyle === 2 ? '-odpulse2' : '-odpulse') : '');
+  m.customProgramCacheKey = () => (uHyperSurface ? (uHyperSurfaceLight ? 'phantomwraith-core-hypershift-surface-light-v1' : 'phantomwraith-core-hypershift-surface-v1') : 'phantomwraith-core') + (uOdPulse ? (odStyle === 4 ? '-odpulse4' : odStyle === 3 ? '-odpulse3' : odStyle === 2 ? '-odpulse2' : '-odpulse') : '');
 }
 
 /** Wraith-skrovets färgton (dev-färgväljaren i panelen; vitt = GLB:ns egen basfärg). */

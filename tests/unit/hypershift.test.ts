@@ -72,10 +72,20 @@ describe('Hypershift (gameplay, dev-provläge)', () => {
     const a = trace(false), b = trace(true);
     expect(a.ev).toBe(0); expect(a.k).toBe(1); expect(b.s).toBe(a.s); expect(b.n).toBe(a.n);
   });
-  it('bossar är opåverkade: under bosskamp står fiendernas tidsfaktor kvar på 1', () => {
+  it('bossar: under bosskamp nekas aktiveringen utan att något förbrukas, och fiendernas tidsfaktor står kvar på 1', () => {
     const g = mk(), { r, h } = mkHooks(), b = bullet(g, 2);
     g.boss.active = true; g.hyperAsk = true; const a = b.theta; run(g, h, 1);
-    expect(r.ev).toEqual(['on']); expect(g.hyperK).toBe(1); expect(b.theta - a).toBeCloseTo(0.05, 4);
+    expect(r.ev).toEqual([]); expect(g.hyperT).toBe(0); expect(g.hyperCool).toBe(0); expect(g.hyperK).toBe(1); expect(b.theta - a).toBeCloseTo(0.05, 4);
+    g.boss.active = false; g.hyperAsk = true; run(g, h, 0.05); expect(r.ev).toEqual(['on']); // direkt tillgänglig efter bossen: ingen uppladdning förbrukades
+  });
+  it('slow motion (Perfect Stealth) samtidigt: fiendeskotten går med den långsammaste av de två faktorerna, inte produkten', () => {
+    const g = mk(), { h } = mkHooks();
+    g.hyperAsk = true; run(g, h, 1.5); expect(g.hyperK).toBeCloseTo(0.3, 2);
+    for (const [ts, want] of [[0.5, 0.3], [0.2, 0.1]] as const) { // 0,5: skottbromsen ger 0,34, Hypershift 0,30 är långsammast; 0,2: skottbromsen 0,10 är långsammast
+      g.timeScale = ts; const b = bullet(g, 2), a0 = b.theta; for (let i = 0; i < 30; i++) g.update(DT * ts, idle(), h); // 0,5 s verklig tid
+      expect((b.theta - a0) / (0.05 * 30 * DT)).toBeCloseTo(want, 2); b.alive = false;
+    }
+    g.timeScale = 1;
   });
   it('död avslutar den aktiva fasen och startar uppladdningen; ny bana nollställer allt', () => {
     const g = mk(), { r, h } = mkHooks();

@@ -900,3 +900,23 @@ Ersätter uppgiften i avsnittet "Overdrive: Reactor Surge V4 och högre flygfart
 
 ## Framtida åtgärdsärende: hack vid första Stealth-aktiveringen (befintligt, inte åtgärdat)
 Första gången Stealth aktiveras efter en sidladdning blir en bildruta 250–300 ms (uppmätt 250, 250, 267, 283, 283, 301 ms i synlig Chrome på Intel HD 520). Orsak: exakt en shader länkas direkt efter knapptrycket (mätt genom att räkna `linkProgram`-anrop). Hacket finns lika i den gamla standarden (`&odpulse=0`) och beror inte på Overdrive eller materialbytet. Vilken shader det är har inte fastställts (troligen något i Stealths ritsteg som först används då). Åtgärd i en separat uppgift: förvärm den shadern bakom laddningen; det kräver ändring i Stealths system (`src/cloak.ts` eller dess koppling i `render.ts`), som hittills varit fredat.
+
+# Hypershift permanent i normalläget och produktionsbygget (mark2-dev, ej committad vid skrivandet)
+
+Ersätter uppgifterna i avsnitten "Hypershift (dev-provläge …)" och "Reality Warp" om att Hypershift bara finns i dev-bygget. Koden: `src/main.ts` (`hyperPlay`), `src/entities.ts` (bossblockering i `hyperTick`, skottbromsen vid `shotBrake`), `src/render.ts` (`warpMode` och `surfaceMode` standard '4'), `src/shipmodel.ts` (Surface Light i alla byggen), `tests/unit/hypershift.test.ts` (10 tester).
+- **Normalläget utan parametrar, bara Phantom (`klinga` som startskepp):** C aktiverar; 5 s aktiv, 30 s uppladdning, fiender och deras skott i 30 % fart, Phantom och egna skott i normal fart, Surface Light 1,2 s, Reality Warp V4 0,8 s med amplitud 0,0625 och mitten på skeppets ritade läge, HUD-raden och rösterna som i provläget.
+- **Bara dev:** `&hypershift=0` (av, för A/B), `=1` (det äldre presentationsprovet), `&hyperfx=0–3`, `&hyperwarp=0–3`, `&hyperfri`. Produktionsbygget innehåller Surface Light, Reality Warp V4 och tangenten C, men inte dev-växlarna (kontrollerat med sökning i bygget). Att Surface V1 och energifältet är bortrensade följer av koden (bakom `import.meta.env.DEV`) men är inte kontrollerat i det minifierade bygget.
+- **Bossar:** medan en boss är aktiv nekas aktiveringen och varken aktiv tid eller uppladdning förbrukas; direkt efter bossen går den att aktivera (testat). Hypershift mot bossar hanteras i en senare uppgift. Testet som tidigare krävde att aktiveringen gick igenom under bosskamp är omskrivet till det nya kravet.
+- **Perfect Stealth-slowmotion samtidigt (rättat):** fiendeskottens extra broms under slow motion multiplicerades förut med Hypershifts faktor. Nu gäller den långsammaste av de två (`min(timeScale × skottbroms, hyperK)`); utan Hypershift är slow motion exakt som förut. Testat: vid tidsskala 0,5 går skotten i 0,30 (Hypershift långsammast), vid 0,2 i 0,10 (skottbromsen långsammast).
+- **Overdrives två material:** både vilomaterialet och Overdrive-materialet har Surface Light-koden från laddningen, så ingen ny shadervariant länkas vid aktivering (uppmätt: noll `linkProgram`-anrop inom 1 s efter C i två nya sidladdningar).
+- **Mätning (Intel HD 520, synlig Chrome, fönster 1536 × 738, riktiga bana 1 med fiender, full fart, två par, inga skärmbilder i mätfönstren):** vila ny 21,2 / 21,2 fps mot utan 21,2 / 20,9; 5 s efter C 20,6 / 20,8 mot 20,9 / 20,9; därefter 20,8 / 21,1 mot 21,0 / 20,9. Median 50 ms, p95 50–51 ms, max 67 ms i alla. Bildrutorna efter C 33–67 ms. En tidigare mätning samma dag var störd av skärmbilder i mätfönstret och används inte.
+- **Alla tre förmågorna samtidigt (en körning):** HUD visar HYPERSHIFT, STEALTH och OVERDRIVE ACTIVE; en bildruta på 250 ms vid första aktiveringen, vilket är det befintliga Stealth-hacket (se åtgärdsärendet ovan).
+- Kontroller: tsc ren, 90 filer / 868 tester, produktionsbygge.
+
+## Kvarstående (Hypershift)
+- **Paus:** spelet har ingen pausfunktion (bara musiken pausas när fliken döljs), så det finns inget pausläge att spärra aktiveringen mot.
+- **Död och respawn** är bara kontrollerade i enhetstest (död avslutar den aktiva fasen och startar uppladdningen, ny bana nollställer allt), inte i webbläsaren. Banbyte inne i spelet och PLAY AGAIN är inte provade med Hypershift.
+- **Bana 2–4** är inte provade; Hypershift är påslagen där också.
+- Reality Warp-koden ligger nu alltid i utdatastegets shader för Phantom (styrka noll utanför pulsen). Mätningen ovan visar ingen kostnad, men underlaget är två par i ett fönster mindre än full HD.
+- Skeppet väljs vid start (`startShip`); byts skepp under sessionen följer Hypershift inte med (i dag finns bara Phantom som spelbart skepp).
+- Utseendet under samtidig Overdrive, Stealth och Hypershift är inte granskat på bild av mig.

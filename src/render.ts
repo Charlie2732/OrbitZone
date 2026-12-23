@@ -336,7 +336,7 @@ export class Renderer {
   private odFlow = { value: new THREE.Vector2(0, 0) }; // aktiv fas: nivå (jämnad), tid // Overdrive: filmisk aktiveringspuls (bara dev)
   private odSwap: { mesh: THREE.Mesh; rest: THREE.Material; od: THREE.Material }[] = []; private odSwapOn = false; private odWarm = 0;
   private odPulse = { value: new THREE.Vector3(0, 0, 0) }; // styrka, svep (0 = aktern, 1 = nosen), tid
-  private warpMode = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('hyperwarp') : null; // '1' = med tunn rubinkontur, '2' = enbart förvrängning (ingen kontur, ingen färg)
+  private warpMode = (import.meta.env.DEV ? new URLSearchParams(window.location.search).get('hyperwarp') : null) ?? '4'; // ordinarie: '4' (följer skeppet). Bara dev: &hyperwarp=0 av, 1–3 tidigare varianter; // '1' = med tunn rubinkontur, '2' = enbart förvrängning (ingen kontur, ingen färg)
   private warpOn = this.warpMode === '1' || this.warpMode === '2' || this.warpMode === '3' || this.warpMode === '4'; // '4' = exakt V3:s shader, men mitten följer skeppets ritade läge i stället för aktiveringspunkten // '3' = som '2' med 25 % starkare förvrängning // Hypershift: Reality Warp (bara dev)
   private warpU = { value: new THREE.Vector4(0.5, 0.5, 0, 0) }; private warpA = { value: new THREE.Vector2(1, 0) }; // mitt (uv), radie, styrka; bildförhållande, tid
   private warpPrev = -1; private warpTheta = 0; private warpY = 0;
@@ -556,7 +556,7 @@ export class Renderer {
     this.composer.addPass(this.bloom);
     const outPass = new OutputPass();
     this.cloakPass.patchOutput(outPass as unknown as Parameters<CloakPass['patchOutput']>[0]); // Cloak-böjningen körs i OutputPass (inget eget helskärmspass)
-    if (import.meta.env.DEV && this.warpOn) { // Hypershift: Reality Warp (bara dev, &hyperwarp=1). En isolerad variant av utdatastegets shader: läskoordinaten förskjuts FÖRE den enda färgläsningen som redan görs
+    if (this.warpOn) { // Hypershift: Reality Warp (bara dev, &hyperwarp=1). En isolerad variant av utdatastegets shader: läskoordinaten förskjuts FÖRE den enda färgläsningen som redan görs
       // (ingen extra texturläsning, inget nytt pass). Utan parametern är shadern exakt den vanliga. Varianten kompileras vid utdatastegets första bildruta, alltså före gameplay.
       const om = (outPass as unknown as { material: THREE.ShaderMaterial; uniforms: Record<string, { value: unknown }> });
       const OLD = 'gl_FragColor = texture2D( tDiffuse, cuv );';
@@ -930,8 +930,8 @@ export class Renderer {
     loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length, THREE.MathUtils.degToRad(def.tilt ?? 0), def.rot).then((g) => {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
-      const surfaceMode = import.meta.env.DEV && hyperHud.enabled && markii
-        ? new URLSearchParams(window.location.search).get('hyperfx') : null;
+      const surfaceMode = hyperHud.enabled && markii
+        ? ((import.meta.env.DEV ? new URLSearchParams(window.location.search).get('hyperfx') : null) ?? '4') : null; // ordinarie: '4' Surface Light. Bara dev: &hyperfx=0–3 tidigare varianter
       const surfaceHyper = surfaceMode === '3' || surfaceMode === '4';
       this.hyperSurfaceOn = surfaceHyper;
       this.hyperSurfaceShort = surfaceMode === '4';
@@ -1977,7 +1977,7 @@ export class Renderer {
         if (this.odPulseOn) { const t = game.burstT > 0 ? game.powerTime - game.burstT : -1, u = this.odPulse.value; if (t >= 0 && t < 0.6) { if (this.odPulseMode === '2' || this.odPulseMode === '3' || this.odPulseMode === '4') u.set(smooth(0, 0.12, t) * (1 - smooth(0.14, 0.3, t)), smooth(0.12, 0.24, t), smooth(0.12, 0.16, t) * (1 - smooth(0.3, 0.6, t))); else u.set(Math.min(1, t / 0.04) * (1 - smooth(0.42, 0.6, t)), smooth(0, 0.44, t), t); } else if (u.x !== 0 || u.z !== 0) u.set(0, 0, 0); } // 0–0,44 s svep från aktern till nosen, borta vid 0,6 s; läser Overdrives eget tillstånd
         if (this.odPulseMode === '4' || (import.meta.env.DEV && this.odPulseMode === '3')) { const f = this.odFlow.value, on = game.burstT > 0 && game.powerTime - game.burstT > 0.22 ? 1 : 0; f.x += (on - f.x) * (1 - Math.exp(-Math.min(dt, 0.1) * (on ? 9 : 11))); if (f.x < 0.002 && !on) f.x = 0; else f.y = (f.y + dt) % 600; } // aktiv fas: tonas in efter urladdningen, snabb mjuk återgång (ca 0,3 s) när Overdrive tar slut
         if (this.odSwap.length) { if (this.odWarm > 0 && this.shipMesh!.visible) this.odWarm--; const on = this.odWarm > 0 || this.odPulse.value.x !== 0 || this.odPulse.value.z !== 0 || this.odFlow.value.x !== 0; if (on !== this.odSwapOn) { this.odSwapOn = on; for (const p of this.odSwap) p.mesh.material = on ? p.od : p.rest; } }
-        if (import.meta.env.DEV && this.hyperSurfaceOn) {
+        if (this.hyperSurfaceOn) {
           const active = hyperActiveT(), off = hyperOffT();
           const u = this.hyperSurface.value;
           if (this.hyperSurfaceShort) { // 0–0,38 s svep, full till 0,65 s, mjuk uttoning till 1,2 s; därefter helt borta och ingen återkomst vid avaktiveringen
@@ -2133,7 +2133,7 @@ export class Renderer {
     const ca = this.trauma * this.trauma * TUNING.chroma * 0.03 + this.slow * 0.006;
     this.finish.enabled = !this.test.bloom && !IS_MOBILE && quality >= 0.5 && ca > 0.0004;
     this.finish.uniforms.uCA.value = ca;
-    if (import.meta.env.DEV && this.warpOn) { // världsförankrad vid aktiveringspunkten: punkten projiceras till bilden varje bildruta
+    if (this.warpOn) { // världsförankrad vid aktiveringspunkten: punkten projiceras till bilden varje bildruta
       const t = hyperActiveT(), u = this.warpU.value;
       if (t >= 0 && (this.warpPrev < 0 || t < this.warpPrev)) { this.warpTheta = game.ship.theta; this.warpY = game.ship.y; }
       this.warpPrev = t;

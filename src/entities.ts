@@ -667,7 +667,7 @@ export class Game {
   /** Hypershift: tillståndet stegas i verklig tid (annan slow motion förlänger det inte). Bossar är opåverkade: under bosskamp är fiendernas tidsfaktor 1. */
   private hyperTick(rt: number, hooks: Hooks): void {
     const ship = this.ship;
-    if (this.hyperAsk) { this.hyperAsk = false; if (this.state === 'play' && ship.alive && ship.arrive <= 0 && this.introHold <= 0 && this.hyperT <= 0 && this.hyperCool <= 0) { this.hyperT = HYPER_TIME; hooks.hypershift?.('on'); } } // ingen återaktivering under aktiv fas eller uppladdning
+    if (this.hyperAsk) { this.hyperAsk = false; if (this.state === 'play' && ship.alive && ship.arrive <= 0 && this.introHold <= 0 && this.hyperT <= 0 && this.hyperCool <= 0 && !this.boss.active /* under bosskamp har Hypershift ingen effekt ännu: aktiveringen nekas och ingenting förbrukas */) { this.hyperT = HYPER_TIME; hooks.hypershift?.('on'); } } // ingen återaktivering under aktiv fas eller uppladdning
     else if (this.hyperT > 0) { this.hyperT -= rt; if (this.hyperT <= 0 || !ship.alive) { this.hyperT = 0; this.hyperCool = HYPER_COOL; hooks.hypershift?.('off'); } } // slut (eller död): uppladdningen börjar
     else if (this.hyperCool > 0) { this.hyperCool -= rt; if (this.hyperCool <= 0) { this.hyperCool = 0; hooks.hypershift?.('ready'); } }
     const want = this.hyperT > 0 && !this.boss.active ? HYPER_SLOW : 1;
@@ -1573,7 +1573,8 @@ export class Game {
 
     // i slow motion går fiendens skott halvt så fort till, så att planet hinner vrida undan innan de är framme.
     // Inte mindre än hälften: skottet ska ha passerat innan väjningens skydd tar slut.
-    const shot = this.timeScale < 1 ? dt * (1 - 0.5 * Math.min(1, (1 - this.timeScale) / 0.8)) : dt;
+    const shotBrake = 1 - 0.5 * Math.min(1, (1 - this.timeScale) / 0.8); // fiendeskottens extra broms under slow motion (Perfect Stealth)
+    const shot = this.timeScale >= 1 ? dt : this.hyperOn && this.hyperK < 1 ? (realDt / this.timeScale) * Math.min(this.timeScale * shotBrake, this.hyperK) : dt * shotBrake; // Hypershift samtidigt: den långsammaste av de två faktorerna gäller, de multipliceras inte
     for (const b of this.enemyBullets) {
       if (!b.alive) continue;
       if (b.turn > 0 && this.ship.alive) this.steerMissile(b, shot);
