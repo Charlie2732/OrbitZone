@@ -46,6 +46,7 @@ import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymate
 import { pickCityTier } from './citytowers';
 import type { CityTowers } from './citytowerrender';
 import { cityMode, pickMetroTier, planMetropolis } from './citymetro';
+import { GFX, gfxAniso } from './graphics'; // grafikprofilen (Auto/Low/Medium/High/Ultra): se graphics.ts. Auto = normalläget, oförändrat
 import { CityLife, newMood } from './citylife';
 import type { CityMetro } from './citymetrorender';
 import { makeCitySky } from './citysky';
@@ -190,6 +191,7 @@ export const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(point
 
 /** Fienderna ritas lite större på telefon, så de syns när kameran backat ut på en smal skärm. */
 const MOBILE_ENEMY_SCALE = IS_MOBILE ? 1.35 : 1;
+const METRO_Y = -0.4; // stadens bashöjd (skyskrapornas fot); marken ligger 0,22 under
 
 const cube = () => modelUnit() * 0.92;
 
@@ -505,6 +507,7 @@ export class Renderer {
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    if (GFX.reflections === 'scene' || GFX.lighting === 'local') this.premiumLevel('stad');
     const mat = () => { const m = new THREE.MeshStandardMaterial(); this.mats.push(m); return m; };
     const geo = new THREE.BoxGeometry(1, 1, 1); // byts mot rundad kub i updateLook()
     this.bodies = this.makeMesh(geo, mat(), BODY_CAPACITY);
@@ -548,7 +551,7 @@ export class Renderer {
     this.makeBeam();
 
     // Flerprovtagning (MSAA) i bildkedjan: utan den blir alla kanter och tunna linjer kantiga och prickiga. Färre prov på telefon.
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_MOBILE ? 2 : 4, stencilBuffer: true });
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: GFX.msaa ?? (IS_MOBILE ? 2 : 4), stencilBuffer: true });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.cloakPass = new CloakPass(this.scene, this.camera);
@@ -611,7 +614,7 @@ export class Renderer {
       old.dispose();
     }
     for (const m of this.mats) { m.roughness = 0.8 - 0.6 * TUNING.shine; m.metalness = 0.5 * TUNING.shine; }
-    this.scene.environmentIntensity = TUNING.envLight;
+    this.scene.environmentIntensity = TUNING.envLight * (GFX.reflections === 'scene' ? 1.7 : 1); // banans miljö är mörkare än det neutrala rummet: reflexerna lyfts så att metallen inte svartnar
     this.renderer.toneMappingExposure = TUNING.exposure;
   }
 
@@ -741,6 +744,7 @@ export class Renderer {
     let pr = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2); // telefoner har ofta 3x: det är för tungt genom bloom
     if (level < 0.6) pr = Math.min(pr, 1);
     if (level < 0.4) pr = Math.min(pr, IS_MOBILE ? 0.75 : 0.8); // dator får lite mer, så att planet inte blir så grynigt
+    if (GFX.renderScale !== null) pr = Math.min((window.devicePixelRatio || 1) * GFX.renderScale, GFX.maxPixelRatio); // fast profil: renderingsskala gånger skärmens pixeltäthet, inga adaptiva sänkningar
     const fr = this.frameRect(), w = fr.w, h = fr.h;
     const key = `${window.innerWidth}x${window.innerHeight}@${pr}`;
     if (!force && key === this.pixelKey) return;
@@ -884,6 +888,33 @@ export class Renderer {
   }
 
   private wraithMats: THREE.MeshStandardMaterial[] = [];
+  // --- High och Ultra (graphics.ts: reflections, lighting, post, shadows): inget av detta skapas i Auto, Low eller Medium ---
+  private levelKind: 'stad' | 'oken' | 'is' | 'lava' = 'stad';
+  private sceneEnvs: Record<string, THREE.Texture> = {}; private baseEnv: THREE.Texture | null = null; private premHemi: THREE.HemisphereLight | null = null; private premRim: THREE.DirectionalLight | null = null; private anisoT = 0;
+  /** Miljöreflexer som motsvarar banan (i stället för det neutrala rummet): en statisk miljö per bana, byggd en gång med samma teknik som studiomiljön. Ingen reflektionskamera. */
+  private sceneEnv(kind: 'stad' | 'oken' | 'is' | 'lava'): THREE.Texture {
+    if (this.sceneEnvs[kind]) return this.sceneEnvs[kind];
+    const P: Record<string, { bg: number; panels: [number, number, number, number, number, number, number][] }> = { // bredd, höjd, färg, styrka, x, y, z
+      stad: { bg: 0x05030c, panels: [[40, 3, 0xc030d0, 2.4, 0, -1, -16], [40, 3, 0x20d8e8, 1.8, 0, -1, 16], [3, 40, 0xc030d0, 1.6, -16, -1, 0], [3, 40, 0x20d8e8, 1.6, 16, -1, 0], [10, 4, 0xcfd8ff, 2.6, -7, 11, 5], [22, 22, 0x3a1466, 0.7, 0, 16, 0], [26, 26, 0x1a0c30, 0.5, 0, -14, 0], [3, 2, 0xffc890, 2.0, 9, 3, -12]] },
+      oken: { bg: 0x1c0c08, panels: [[9, 6, 0xffa050, 5.0, -14, 3, -9], [40, 5, 0xc85a30, 1.4, 0, 0, 16], [26, 26, 0x6a3a70, 0.8, 0, 16, 0], [26, 26, 0xb06a3a, 1.0, 0, -14, 0]] },
+      is: { bg: 0x04101e, panels: [[9, 6, 0xcfe6ff, 4.2, -14, 3, -9], [36, 4, 0x40e0c0, 1.3, 0, 6, 16], [26, 26, 0x284a80, 0.8, 0, 16, 0], [26, 26, 0xb8d8f0, 1.1, 0, -14, 0]] },
+      lava: { bg: 0x040101, panels: [[26, 26, 0xff5a18, 2.4, 0, -14, 0], [8, 5, 0xff8040, 2.2, -14, 2, -9], [40, 3, 0xa02008, 1.2, 0, -2, 16], [22, 22, 0x1a0806, 0.5, 0, 16, 0]] },
+    };
+    const sc = new THREE.Scene(); sc.background = new THREE.Color(P[kind].bg);
+    for (const [w, h, c, i, x, y, z] of P[kind].panels) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); sc.add(m); }
+    const pm = new THREE.PMREMGenerator(this.renderer), t = pm.fromScene(sc, 0.05).texture; pm.dispose();
+    sc.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.geometry.dispose(); (me.material as THREE.Material).dispose(); } });
+    return (this.sceneEnvs[kind] = t);
+  }
+  /** Provlägets miljö och extra ljus för banan: himmelsljus (uppifrån och studs från marken) och ett kantljus mot solen. Anropas vid start och banbyte. */
+  private premiumLevel(kind: 'stad' | 'oken' | 'is' | 'lava'): void {
+    if (GFX.reflections === 'scene') { this.baseEnv = this.baseEnv ?? this.scene.environment; this.scene.environment = this.sceneEnv(kind); }
+    if (GFX.lighting === 'local') {
+      if (!this.premHemi) { this.premHemi = new THREE.HemisphereLight(0xffffff, 0x000000, 0.55); this.premRim = new THREE.DirectionalLight(0xffffff, 0.9); this.scene.add(this.premHemi, this.premRim); }
+      const c = { stad: [0x6a4ac8, 0x501a70, 0x40e0ff], oken: [0x9a70b0, 0xc07040, 0xff8a50], is: [0x7fb0ff, 0xc8e4ff, 0x60ffd8], lava: [0x301008, 0xff4a10, 0xff7030] }[kind];
+      this.premHemi.color.set(c[0]); this.premHemi.groundColor.set(c[1]); this.premRim!.color.set(c[2]); this.premRim!.position.set(4, 2.5, -5); // snett bakifrån, mitt emot solen
+    }
+  }
   private studioEnv: THREE.Texture | null = null; // Mark II: statisk studiomiljö, PMREM skapas en gång (lat) och återanvänds
   private makeStudioEnv(): THREE.Texture {
     // Mörkt rum med några stora, mjuka ljuspaneler (nyckel uppe till vänster, svag kant bakom, kall remsa under): framhäver kanter och former utan vita fläckar.
@@ -1293,7 +1324,7 @@ export class Renderer {
    * tills dess ritas den gamla modellen. ?enforcer=2048 / ?interceptor=2048 laddar originaltexturen (för jämförelse).
    */
   private loadAlien(name: 'enforcer' | 'interceptor' | 'gemini' | 'hunter', rot: [number, number, number], glow: 'r' | 'g' | 'b' | 'h', set: (m: THREE.InstancedMesh) => void, gain = 1.5, emis = 2.0, look = { metal: 0.55, rough: 0.35, env: 1.6, contrast: 1 }): void {
-    const big = new URLSearchParams(location.search).get(name) === '2048';
+    const big = GFX.enemyHiTex || new URLSearchParams(location.search).get(name) === '2048';
     loadInstancedModel(import.meta.env.BASE_URL + 'models/enemy_' + name + (big ? '.glb' : '_1024.glb'), rot).then(({ geometry, material }) => {
       if (glow === 'h') { hunterFace(geometry); geometry.applyMatrix4(HUNTER_FRAME); } // Hunter: ansiktet (aFace) beräknas på geometrin som förut; därefter läggs fronten längs +x och ryggen mot kameran (+z), se HUNTER_FRAME
       if (glow === 'b') domeDistance(geometry); // Gemini: avstånd från kupolens mitt, per hörn (engångsberäkning)
@@ -1668,7 +1699,7 @@ export class Renderer {
       m.emissiveMap = m.map; m.emissive.setScalar(1); m.emissiveIntensity = v;
       m.metalness = Math.min(m.metalness, 0.35); // hög metall ser nästan svart ut i en mörk scen
       m.envMapIntensity = 1 + v;
-      for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) { t.anisotropy = 8; t.needsUpdate = true; } // skarpare i sneda vinklar
+      for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) { t.anisotropy = gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; } // skarpare i sneda vinklar
       m.needsUpdate = true;
     };
     this.shipMesh!.traverse((o) => lift((o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined));
@@ -1739,6 +1770,7 @@ export class Renderer {
   private city!: THREE.Object3D;
   private towers: CityTowers | null = null; // ?stad=gammal: reserv, Meshy-tornen ovanpå husens sockel
   private life = new CityLife(); private mood = newMood(); // Living City: stadens stämning (se citylife.ts)
+  private cityShadows: { mesh: THREE.Mesh; setDir(x: number, z: number): void } | null = null; // skyskrapornas markskuggor (High och Ultra): skapas aldrig i Auto, Low eller Medium
   private metro: CityMetro | null = null; // bana 1: metropolen av fyra Meshy-byggnader (standard); laddas i bakgrunden
   private cylinder!: ReturnType<typeof makeCylinder>;
   private rings: ReturnType<typeof makeRing>[] = [];
@@ -1815,6 +1847,8 @@ export class Renderer {
     this.sun.color.set(desert ? 0xffa050 : ice ? 0xb8dcff : lava ? 0xff6a30 : 0xffffff);
     this.sun.intensity = desert ? 3 : ice ? 2.7 : lava ? 1.2 : 1.2;
     if (desert || ice || lava) this.sun.position.set(-10, 1.5, -7); else this.sun.position.set(-3, 5, 2);
+    this.levelKind = desert ? 'oken' : ice ? 'is' : lava ? 'lava' : 'stad';
+    if (GFX.reflections === 'scene' || GFX.lighting === 'local') this.premiumLevel(this.levelKind);
   }
 
   /** Bana 1: de blinkande fönstrens tid, andel och takt (värdena kommer från panelen) skickas till stadens shader. */
@@ -1826,6 +1860,7 @@ export class Renderer {
       if (this.cityPrev !== null) this.cityYaw = (this.cityYaw + (1 - CITY_RATE) * angleDiff(this.camTheta, this.cityPrev)) % (2 * Math.PI); this.cityPrev = this.camTheta;
       const a = this.cityYaw, c = Math.cos(a), s = Math.sin(a), p = this.camera.position;
       if (this.metro) this.metro.group.rotation.y = a; if (this.signs) { this.signs.mesh.rotation.y = a; this.signs.mesh.updateMatrix(); } if (this.traffic) { this.traffic.mesh.rotation.y = a; this.traffic.mesh.updateMatrix(); } this.ground.material.uniforms.uCityRot.value = a;
+      if (this.cityShadows) { const sp = this.sun.position, dx = -sp.x, dz = -sp.z, m = this.cityShadows.mesh; m.rotation.y = a; m.visible = this.ground.visible; this.cityShadows.setDir(dx * c - dz * s, dx * s + dz * c); } // skuggorna pekar bort från solen i världen, omräknat till stadens vridna rum
       this.cityCam.position.set(p.x * c - p.z * s, p.y, p.z * c + p.x * s); mcam = this.cityCam as unknown as THREE.Camera; // gallringen räknar i stadens eget rum
     }
     this.metro?.update(this.time, TUNING.windowBlink, TUNING.windowBlinkSpeed, this.game1Alert, mcam, this.mood, this.cityYaw);
@@ -1878,12 +1913,13 @@ export class Renderer {
 
   /** Bana 1: metropolen laddas i bakgrunden. Nivå: ?stad=lag|medel|hog, annars mobil = låg, kraftigt grafikkort = hög, annars medel. Misslyckas laddningen ritas blockhusen i stället. */
   private loadMetro(): void {
-    const tier = pickMetroTier(location.search, IS_MOBILE, this.gpuName());
-    import('./citymetrorender').then((m) => m.loadCityMetro(this.renderer, RADIUS, tier, location.search)).then((t) => {
+    const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName());
+    import('./citymetrorender').then((m) => m.loadCityMetro(this.renderer, RADIUS, tier, location.search, GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined)).then((t) => {
       this.metro = t; t.group.visible = this.city.visible; this.scene.add(t.group);
       this.ground.material.uniforms.uDetail.value = t.tier === 'lag' ? 0 : t.tier === 'hog' ? 2 : 1; // vägnätets detaljnivå följer stadens
       if (new URLSearchParams(location.search).has('debug')) (window as unknown as { __cityStats?: () => unknown }).__cityStats = () => t.stats(this.camera);
       console.info(`[stad] metropol, nivå ${t.tier}, ${t.count} byggnader`);
+      if (GFX.shadows !== 'off') import('./cityshadows').then((m) => { const sp = this.sun.position, sh = m.makeCityShadows(planMetropolis(RADIUS), METRO_Y - 0.22, Math.min(1.4, Math.hypot(sp.x, sp.z) / Math.max(0.5, sp.y)), GFX.shadows === 'high' ? 0.62 : 0.5); sh.mesh.visible = this.ground.visible; this.cityShadows = sh; this.scene.add(sh.mesh); console.info('[stad] skuggor: ' + GFX.shadows); });
     }).catch((e) => {
       console.warn('[stad] metropolen kunde inte laddas, blockhusen ritas i stället', e);
       const buildings = cityBuildings(RADIUS), old = makeCityMesh(buildings);
@@ -2128,6 +2164,8 @@ export class Renderer {
     this.bloom.strength = TUNING.bloomStrength * this.bloomFade * (IS_MOBILE ? 0.6 : 1); // på telefon blir glöden större i förhållande till bilden, så den dras ner
     this.bloom.radius = TUNING.bloomRadius;
     this.bloom.threshold = TUNING.bloomThreshold;
+    if (GFX.post === 'extended') { this.bloom.strength *= 1.3; this.bloom.threshold = Math.min(0.98, TUNING.bloomThreshold + 0.1); } // kraftigare glöd men bara från det som verkligen lyser: neon och energi glöder mer, ytorna runt omkring mindre (högre kontrast)
+    if (GFX.anisotropy !== null && (this.anisoT -= dt) <= 0) { this.anisoT = 3; const a = Math.min(GFX.anisotropy, this.renderer.capabilities.getMaxAnisotropy()); this.scene.traverse((o) => { const ms = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap]) if (t && t.anisotropy < a) { t.anisotropy = a; t.needsUpdate = true; } }); } // enhetlig texturfiltrering: var tredje sekund höjs alla modellers texturer till profilens nivå (även sådana som laddas senare); Auto har ingen nivå och hoppar över detta
     // Vinjetten är en CSS-overlay (kostar inget). Färgsplittringen är ett helskärmssteg som bara körs vid stora
     // explosioner, aldrig på mobil, och aldrig när kvaliteten sjunkit.
     this.focusOn(game.ship.theta, game.ship.y);

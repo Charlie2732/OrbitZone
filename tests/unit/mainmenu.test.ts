@@ -14,7 +14,7 @@ describe('Huvudmeny (fas A)', () => {
   it('riktiga knappar, och bara START GAME och SHIP SELECT har egen funktion; övriga är tomma undersidor med väg tillbaka', () => {
     expect(menuSource).toMatch(/createElement\('button'\)/);
     expect(menuSource).toMatch(/case 'start': go\(actions\.start\)/); expect(menuSource).toMatch(/case 'ship': go\(actions\.shipSelect\)/);
-    for (const k of ['archives', 'options']) expect(menuSource).toMatch(new RegExp("case '" + k + "': .*openPage[(]"));
+    for (const k of ['archives']) expect(menuSource).toMatch(new RegExp("case '" + k + "': .*openPage[(]")); expect(menuSource).toMatch(/case 'options': openOptions[(][)]/); // OPTIONS är nu en riktig sida (grafikval)
     expect(menuSource).toMatch(/case 'leaders': openLeaders[(][)]/); expect(menuSource).toMatch(/case 'quit': openQuit[(][)]/); // D1: riktiga sidor (lokala rekord) och QUIT med besked
     expect(menuSource).toMatch(/'BACK'/);
   });

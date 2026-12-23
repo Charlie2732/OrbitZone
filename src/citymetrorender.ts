@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { LIT_SHARE } from './citymaterial';
 import { newMood, type CityMood } from './citylife';
+import { GFX } from './graphics';
 import { METRO_BASE_Y, TIER_RES, planMetropolis, type Building, type MetroTier } from './citymetro';
 
 const DIR = import.meta.env.BASE_URL + 'models/city_metro/';
@@ -31,7 +32,7 @@ export interface CityMetro {
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 async function loadSet(renderer: THREE.WebGLRenderer, tier: MetroTier, cache: Map<string, THREE.Texture>): Promise<TexSet> {
-  const aniso = Math.min(tier === 'hog' ? 8 : tier === 'medel' ? 4 : 2, renderer.capabilities.getMaxAnisotropy());
+  const aniso = Math.min(GFX.anisotropy ?? (tier === 'hog' ? 8 : tier === 'medel' ? 4 : 2), renderer.capabilities.getMaxAnisotropy()); // profilens filtrering om den är satt, annars nivåns gamla värde
   const get = async (name: string, kind: 'color' | 'data' | 'id'): Promise<THREE.Texture> => {
     const hit = cache.get(name); if (hit) return hit;
     const t = await new THREE.TextureLoader().loadAsync(DIR + name);
@@ -68,7 +69,7 @@ interface MetroUniforms {
 export type MetroLight = 'pbr' | 'enkel';
 /** Living City (förenklad): effektstyrka per nivå. Bossens våg skalas ner på svagare datorer. */
 const LIFE_TIER: Record<MetroTier, { wave: number }> = { lag: { wave: 0.6 }, medel: { wave: 0.9 }, hog: { wave: 1 } };
-function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearchParams, light: MetroLight, tier: MetroTier, gain: number[]) {
+function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearchParams, light: MetroLight, tier: MetroTier, gain: number[], env?: THREE.Texture) {
   const num = (k: string, d: number) => { const v = Number(q.get(k)); return q.has(k) && Number.isFinite(v) ? v : d; };
   const lin = (c: number[]) => { const col = new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace); return new THREE.Vector3(col.r, col.g, col.b); };
   const uniforms = {
@@ -83,6 +84,7 @@ function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearc
   };
   const mat: THREE.Material & { map: THREE.Texture | null } = light === 'pbr' ? new THREE.MeshStandardMaterial({ map: set.alb, color: 0xffffff, roughness: 0.5, metalness: 0.5 }) : new THREE.MeshLambertMaterial({ map: set.alb, color: 0xffffff });
   mat.userData.uniforms = uniforms;
+  if (env && light === 'pbr') { const sm = mat as unknown as THREE.MeshStandardMaterial; sm.envMap = env; sm.envMapIntensity = 2.6; } // grafikprovläget (High/Ultra med &premium): fasaderna speglar banans miljö; glaset blankare och metallen tydligare. Utan env är materialet exakt som förut
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -160,8 +162,8 @@ function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearc
           gEmis *= bld;
           diffuseColor.rgb *= uAlbedo * gain * dim * (0.9 + 0.2 * hash31(vec3(seed, 1.0, 8.0))) * (1.0 - gCover * lit);
         }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(0.5, 0.15, gCover);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(0.45, 0.85, gCover);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = ' + (env ? 'mix(0.34, 0.05, gCover)' : 'mix(0.5, 0.15, gCover)') + ';')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = ' + (env ? 'mix(0.62, 1.0, gCover)' : 'mix(0.45, 0.85, gCover)') + ';')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           // kantglöd i neonfärg: siluetterna lyser svagt cyan eller magenta (ger de mörka tornen närvaro utan att ändra deras form)
@@ -176,7 +178,7 @@ function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearc
 interface Mesh { ids: number[]; srcMat: Float32Array; srcInfo: Float32Array; vis: Uint8Array; spread: number; hMax: number; lod: number; sector: number; mesh: THREE.InstancedMesh; geos: THREE.BufferGeometry[]; row: number; model: number; tris: number[] }
 
 /** Bygger metropolen. Måste laddas före användning; bara vald nivå och nivån under laddas, så ett nivåbyte kan inte orsaka stopp. */
-export async function loadCityMetro(renderer: THREE.WebGLRenderer, radius: number, tier: MetroTier, query: string): Promise<CityMetro> {
+export async function loadCityMetro(renderer: THREE.WebGLRenderer, radius: number, tier: MetroTier, query: string, env?: THREE.Texture): Promise<CityMetro> {
   const plan = planMetropolis(radius);
   const [meta, bin] = await Promise.all([fetch(DIR + 'meta.json').then((r) => r.json() as Promise<Meta>), fetch(DIR + 'lod.bin').then((r) => r.arrayBuffer())]);
   const cache = new Map<string, THREE.Texture>();
@@ -189,7 +191,7 @@ export async function loadCityMetro(renderer: THREE.WebGLRenderer, radius: numbe
   // delade geometribuffertar per modell och nivå; varje mesh har egna instansdata
   const shared = meta.models.map((m) => m.lods.map((l) => lodGeometry(bin, l)));
   const gains = meta.models.map((m) => Math.max(0.4, Math.min(3, ALBEDO_TARGET / m.albedoMedianLinear)));
-  const material = makeMaterial(sets.get(tier)!, meta.neonPrimaries, qp, light, tier, gains);
+  const material = makeMaterial(sets.get(tier)!, meta.neonPrimaries, qp, light, tier, gains, env);
   const uniforms = material.userData.uniforms as MetroUniforms & Record<string, { value: unknown }>;
 
   const group = new THREE.Group(); group.name = 'cityMetro';

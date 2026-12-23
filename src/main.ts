@@ -4,6 +4,7 @@ import { Renderer, IS_MOBILE } from './render';
 import { installDevTools } from './devtools';
 import { Particles, EXPLOSION_FX, SHIP_DEATH_FX, type ExplosionFx } from './particles';
 import { Quality } from './quality';
+import { GFX } from './graphics';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
@@ -106,7 +107,7 @@ if (params.level === 3) goToLevel(3); // ?bana=3: isvärlden, för test
 if (params.level === 4) goToLevel(4); // ?bana=4: vulkanvärlden, för test
 if (params.boss && params.level === 3) { game.targetEnemies = 0; game.fills = 2; game.startBoss(); } // ?bana=3&boss: tefatet, bana 3:s boss, för att se det
 if (params.boss && params.level === 2) { TUNING.hunterCount = 0; game.targetEnemies = 0; TUNING.stormStrength = 0; game.fills = 2; game.startBoss(); } // ?bana=2&boss: möt bana 2:s boss direkt, för att testa
-const quality = new Quality();
+const quality = new Quality(); quality.lowFps = GFX.fpsLow; quality.highFps = GFX.fpsHigh; if (!GFX.adaptive) quality.level = GFX.effectLevel; // grafikprofilen: FPS-mål och, för fasta profiler, en fast effektnivå (Auto: 55/58 och nivå 1 som förut)
 // På telefon backar kameran långt ut, så samma fart ser långsammare ut på skärmen: upp/ner får 1,5 gånger så hög fart (reglaget visar värdet).
 if (IS_MOBILE) TUNING.shipSpeedVertical = Math.min(20, TUNING.shipSpeedVertical * 1.5);
 // Fingerstyrning: kameran närmare (allt större) och halv träffyta, eftersom elden och styrningen är enklare att hantera då.
@@ -361,7 +362,7 @@ let slowLeft = 0, saves = 0;
 function frame(now: number): void {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); // efter flikbyte hoppar vi inte i tid, och tiden går aldrig bakåt
   last = now;
-  if (!FULL_QUALITY) quality.update(dt); // dev: &fullkvalitet = ingen adaptiv kvalitetssänkning (nivå 1 hela tiden)
+  if (!FULL_QUALITY && GFX.adaptive) quality.update(dt); // dev: &fullkvalitet = ingen adaptiv kvalitetssänkning (nivå 1 hela tiden)
   const intro = restarting ? false : updateIntro(dt);
   const title = titleVisible(); // ligger redan under studiobilden, så att den tonar över till startsidan och inte till spelet
   if (title && !intro) { startMenuMusic(); revealMenu(); } // musiken börjar så fort startsidan kommer, efter studiobilden

@@ -12,6 +12,8 @@ const UP_AFTER = 15; // s utan sänkning innan vi höjer: långsamt, så kvalite
 
 export class Quality {
   level = 1;
+  /** FPS-mål (sätts från grafikprofilen, graphics.ts): sänker under lowFps, höjer över highFps. */
+  lowFps = LOW_FPS; highFps = HIGH_FPS;
   avgMs = 16.7;
   private time = 0;
   private sinceChange = 0;
@@ -25,10 +27,10 @@ export class Quality {
     if (this.time < WARMUP) return;
 
     const fps = 1000 / this.avgMs;
-    if (fps < LOW_FPS && this.sinceChange >= DOWN_COOLDOWN && this.level > MIN_LEVEL) {
+    if (fps < this.lowFps && this.sinceChange >= DOWN_COOLDOWN && this.level > MIN_LEVEL) {
       this.level = Math.max(MIN_LEVEL, this.level - STEP_DOWN);
       this.sinceChange = 0;
-    } else if (fps > HIGH_FPS && this.sinceChange >= UP_AFTER && this.level < 1) {
+    } else if (fps > this.highFps && this.sinceChange >= UP_AFTER && this.level < 1) {
       this.level = Math.min(1, this.level + STEP_UP);
       this.sinceChange = 0;
     }

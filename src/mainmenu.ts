@@ -5,6 +5,7 @@
 import { playMenuMove, playMenuSelect, playMenuBack } from './audio';
 import { buildCredits } from './credits';
 import { getRecord } from './score';
+import { GFX, GFX_CHOICES, GFX_INFO, saveGfx, storedGfx } from './graphics';
 
 export interface MenuActions { start(): void; shipSelect(): void }
 type Id = 'start' | 'ship' | 'leaders' | 'archives' | 'options' | 'credits' | 'quit';
@@ -84,8 +85,9 @@ export function buildMainMenu(parent: HTMLElement, actions: MenuActions, initial
   const reveal = (): void => { if (!dead) requestAnimationFrame(() => root.classList.add('pm-in')); };
   if (revealNow) reveal();
 
+  let panelMove: ((d: number) => void) | null = null; // upp/ner på en undersida med ett val (OPTIONS)
   let panelAct: (() => void) | null = null; // Enter/A på en undersida med en huvudåtgärd (QUIT NOW)
-  const closePanel = (): boolean => { if (!panel) return false; const p = panel; panel = null; panelAct = null; scroller = null; p.remove(); list.classList.remove('pm-hide', 'pm-cr'); playMenuBack(); return true; };
+  const closePanel = (): boolean => { if (!panel) return false; const p = panel; panel = null; panelAct = null; panelMove = null; scroller = null; p.remove(); list.classList.remove('pm-hide', 'pm-cr'); playMenuBack(); return true; };
   let scroller: HTMLElement | null = null;
   const openCredits = (): void => { // eftertexter: långsam CSS-rullning (stängs av vid prefers-reduced-motion, då går listan att skrolla med upp/ner), BACK nere till vänster
     list.classList.add('pm-hide'); root.classList.add('pm-cr');
@@ -106,6 +108,19 @@ export function buildMainMenu(parent: HTMLElement, actions: MenuActions, initial
     for (let lv = 1; lv <= 4; lv++) { const r = t.insertRow(); r.insertCell().textContent = String(lv); for (const id of ['klinga']) r.insertCell().textContent = getRecord(id, lv) ? getRecord(id, lv).toLocaleString('en-US') : '—'; }
     const note = document.createElement('p'); note.textContent = 'Best scores on this device.'; p.append(t, note);
   });
+  const openOptions = (): void => { // grafikval: sparas direkt och gäller från nästa laddning (bildkedjan skapas vid start). Upp/ner byter, Enter verkställer, Escape/B går tillbaka
+    let sel = Math.max(0, GFX_CHOICES.indexOf(storedGfx()));
+    mkPage('OPTIONS', (p) => {
+      const pick = document.createElement('button'); pick.type = 'button'; pick.tabIndex = -1; pick.className = 'pm-btn'; const info = document.createElement('p'), note = document.createElement('p');
+      const show = (): void => { const c = GFX_CHOICES[sel]; pick.textContent = 'GRAPHICS: ' + c.toUpperCase(); info.textContent = GFX_INFO[c]; note.textContent = c === GFX.preset ? 'Active now.' : 'Saved. Press Enter or click APPLY to reload the game with this setting.'; };
+      const step = (d: number): void => { sel = (sel + d + GFX_CHOICES.length) % GFX_CHOICES.length; saveGfx(GFX_CHOICES[sel]); playMenuMove(); show(); };
+      const apply = (): void => { if (GFX_CHOICES[sel] !== GFX.preset) window.location.reload(); else closePanel(); };
+      pick.addEventListener('click', () => step(1)); panelMove = step; panelAct = apply;
+      const ap = document.createElement('button'); ap.type = 'button'; ap.tabIndex = -1; ap.className = 'pm-btn'; ap.textContent = 'APPLY'; ap.addEventListener('click', apply);
+      show(); p.append(pick, info, note, ap);
+    });
+    panel?.querySelectorAll('.pm-btn').forEach((b, i) => b.classList.toggle('pm-on', i === 0));
+  };
   const openQuit = (): void => { // en webbsida får inte stänga en flik som användaren öppnat själv: försök, och visa annars ett tydligt besked
     let quitBtn: HTMLButtonElement | null = null, msg: HTMLParagraphElement | null = null;
     mkPage('QUIT GAME', (p) => {
@@ -138,14 +153,14 @@ export function buildMainMenu(parent: HTMLElement, actions: MenuActions, initial
       case 'ship': go(actions.shipSelect); break;
       case 'leaders': openLeaders(); break;
       case 'archives': openPage('ALIEN ARCHIVES'); break;
-      case 'options': openPage('OPTIONS'); break;
+      case 'options': openOptions(); break;
       case 'credits': openCredits(); break;
       case 'quit': openQuit(); break;
     }
   }
   return {
     reveal,
-    move(dir) { if (scroller) { scroller.scrollTop += dir * 60; return; } if (dead || panel) return; mark((cur + dir + ITEMS.length) % ITEMS.length, true); },
+    move(dir) { if (panelMove) { panelMove(dir); return; } if (scroller) { scroller.scrollTop += dir * 60; return; } if (dead || panel) return; mark((cur + dir + ITEMS.length) % ITEMS.length, true); },
     activate,
     back() { return closePanel(); },
     overlayOpen() { return panel !== null; },
