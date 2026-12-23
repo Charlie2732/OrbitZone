@@ -49,6 +49,9 @@ import { cityMode, pickMetroTier, planMetropolis } from './citymetro';
 import { CityLife, newMood } from './citylife';
 import type { CityMetro } from './citymetrorender';
 import { makeCitySky } from './citysky';
+import { makeHypershiftFx, type HypershiftFx } from './hypershiftfx';
+import { hyperActiveT, hyperOffT } from './hypershiftdemo';
+import { hyperHud } from './hud';
 import { makeCityTraffic, type CityTraffic } from './citytraffic';
 import { makeCitySigns, type CitySigns } from './citysigns';
 import type { ShipDef } from './ships';
@@ -326,6 +329,10 @@ export class Renderer {
   private debris: THREE.InstancedMesh;
   /** Skeppsmodellen (glb). Tills den laddats, eller om den inte går att ladda, ritas voxelskeppet. */
   private shipMesh: THREE.Group | null = null;
+  private hyperSurface = { value: new THREE.Vector3(0, 0, 0) }; // amp, reveal, local animation time
+  private hyperSurfaceOn = false;
+  private hyperSurfaceShort = false; // Surface Light (&plasma=4): effekten är en kort puls på 1,2 s vid aktiveringen
+  private hyperFx: HypershiftFx | null = null; // HYPERSHIFT steg 2 (bara dev-provet &hypershift=1): energifältet kring skeppet
   /** Phantoms osynlighet: böjningspasset i bildkedjan, de små blå gnistorna (phantom_gnistor.png) och flimret när ett skott passerar nära. */
   private cloakPass!: CloakPass;
   /** De blå elektriska slingorna: färdiga slingbilder (ritas en gång i makeBoltAtlas) som små ytor i klungor över skeppet. */
@@ -873,6 +880,11 @@ export class Renderer {
   private wraithOn = false; // dev: Phantom Wraith visas (?wraith); lutningen följer reglaget varje bildruta
   private loadShip(): void {
     const loadId = ++this.shipLoadId; // ett äldre skepp som laddar klart efter ett byte ska inte läggas in
+    if (import.meta.env.DEV) {
+      this.hyperFx = null;
+      this.hyperSurfaceOn = false;
+      this.hyperSurface.value.set(0, 0, 0);
+    }
     this.shipMeshUnit = modelUnit();
     const length = this.shipDef.length * this.shipMeshUnit; // samma längd som voxelskeppet
     const markii = this.shipModel === 'klinga'; // Phantom är Mark II (standard, ingen parameter)
@@ -883,7 +895,12 @@ export class Renderer {
     loadShipModel(import.meta.env.BASE_URL + 'models/' + def.file, length, THREE.MathUtils.degToRad(def.tilt ?? 0), def.rot).then((g) => {
       if (loadId !== this.shipLoadId) return;
       g.matrixAutoUpdate = false;
-      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.chanU, this.coreU, this.noseU, this.coreG, this.noseG, this.zapU, this.zapTU); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
+      const surfaceMode = import.meta.env.DEV && hyperHud.enabled && markii
+        ? new URLSearchParams(window.location.search).get('plasma') : null;
+      const surfaceHyper = surfaceMode === '3' || surfaceMode === '4';
+      this.hyperSurfaceOn = surfaceHyper;
+      this.hyperSurfaceShort = surfaceMode === '4';
+      if (wraith) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) { glowWraith(m); if (this.markii) coreMaterial(m, buildCoreMask((o as THREE.Mesh).geometry), this.chanU, this.coreU, this.noseU, this.coreG, this.noseG, this.zapU, this.zapTU, surfaceHyper ? this.hyperSurface : undefined, surfaceMode === '4'); this.wraithMats.push(m); const aniso = this.renderer.capabilities.getMaxAnisotropy(); for (const t of [m.map, m.normalMap, m.metalnessMap, m.emissiveMap]) if (t) { t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } } }); // dev: full anisotropi och mipmaps på Wraith-texturerna
       else if (def.neon) g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.isMeshStandardMaterial) glowNeon(m, this.neonBoost, this.chargeGlow); });
       hideLines(g); // före motorlågorna, som är genomskinliga
       if (def.magenta || wraith) g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.enable(CLOAK_LAYER); }); // skeppets delar finns även i böjningslagret
@@ -902,6 +919,7 @@ export class Renderer {
       this.shipMesh = g;
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, energy: wraith ? false : def.energy, purple: wraith && !markii, teal: markii, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
+      if (import.meta.env.DEV && hyperHud.enabled && markii && !surfaceHyper) { this.hyperFx = makeHypershiftFx(this.shipDef.length * this.shipMeshUnit, ((v) => (v === '0' ? 0 : v === '1' ? 1 : 2))(new URLSearchParams(window.location.search).get('plasma'))); /* A/B: &plasma=0 = filamentvarianten, &plasma=1 = första Liquid Plasma, annars den förädlade */ g.add(this.hyperFx.field); }
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
   }
@@ -1919,6 +1937,20 @@ export class Renderer {
           this.chanU.value = ch; this.coreG.value = lut(e, CORE_GLOW); energyU.value = lut(e, WIDE_ENERGY); /* dynamiska energikanaler: de breda kanalernas egen nivå */ this.coreU.value = lut(e, CORE_TOT) + 0.5 * Math.min(1, Math.abs(ship.velY) / 11.5) - ch; // C7.3: kärnornas totala multiplikator direkt (stilla 0,7, flygning 2,4, acceleration 3,2, Overdrive 4,2): tydlig skillnad mellan stilla och flygning
           this.noseU.value = lut(e, NOSE_TOT) - ch; this.noseG.value = this.coreG.value; { const pk = this.zapT > 0 ? Math.max(0, 1 - (1.2 - this.zapT) / 0.35) : 0; this.coreG.value += 1.6 * pk; this.coreU.value += 2.0 * pk; } // aktiveringspuls vid gravitationskärnorna (första ca 0,35 s) /* C7.5: nosens självlysande glöd följer samma kurva som kärnorna */ // C7.3: nosen tillbaka på C7.1-nivån (1,25) och konstant i stillhet/flygning; följer bara Overdrive (e > 1,1)
         }
+        if (import.meta.env.DEV && this.hyperSurfaceOn) {
+          const active = hyperActiveT(), off = hyperOffT();
+          const u = this.hyperSurface.value;
+          if (this.hyperSurfaceShort) { // 0–0,38 s svep, full till 0,65 s, mjuk uttoning till 1,2 s; därefter helt borta och ingen återkomst vid avaktiveringen
+            if (active >= 0 && active < 1.2) u.set(smooth(0, 0.10, active) * (1 - smooth(0.65, 1.2, active)), Math.min(1, active / 0.38), active);
+            else if (u.x !== 0) u.set(0, 0, 0);
+          }
+          else if (active >= 0) u.set(smooth(0, 0.10, active), Math.min(1, active / 0.38), active);
+          else if (off >= 0 && off < 0.75) {
+            const k = 1 - smooth(0, 0.75, off);
+            u.set(k * k, 1, 4 + off); // continuous phase across existing four-second demo
+          } else if (u.x !== 0) u.set(0, 0, 0);
+        }
+        if (this.hyperFx) { const wr = this.shipMesh?.userData.wrap as THREE.Object3D | undefined; if (wr) this.hyperFx.field.rotation.copy(wr.rotation); this.hyperFx.update(this.time, hyperActiveT(), hyperOffT()); } // fältet får modellens egen lutning (annars sticker vingarna ut genom det lägre skalet) // HYPERSHIFT: följer provets tillstånd (bara utseende)
         { const od = game.burstT > 0; if (od && !this.burstPrev) this.zapT = 1.2; this.burstPrev = od; this.zapT = Math.max(0, this.zapT - dt); const el = 1.2 - this.zapT, fk = Math.min(1, Math.max(0, (1.2 - el) / 0.6)); this.zapU.value = this.zapT > 0 ? fk * fk * (3 - 2 * fk) : 0; this.zapTU.value = Math.min(1.25, el / 0.95 * 1.25) - 0.15; } // Overdrive aktiveras: en kort elektrisk urladdning över skrovet som tonas bort på ca 1,2 s (bara utseende)
         this.jets!.update(this.time, dt, game.burstT > 0 ? 1 : shipThrust(ship), game.burstT > 0, (this.pivOn() ? Math.sin(Math.PI * this.shipTurn) * TUNING.alrEnergy : 0), this.pivOn()); if (this.glow.count) this.setGlow(0); } /* överdrift: motorelden på full effekt (lång och blåvit) */
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);

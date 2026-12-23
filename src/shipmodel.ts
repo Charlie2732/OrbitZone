@@ -41,7 +41,7 @@ export const WING_Z0 = 0.3; // uppmätt: de lysande vingmarkeringarna ligger vid
 export const CORE_BOX = { x0: 0.3, x1: 0.72, z0: 0.04, z1: 0.26, y0: -0.16, y1: 0.12 };
 
 /** Delar för Mark II:s kärnpuls: lägger till kärnans emissive (maskerad) som ett extra, per bildruta styrt värde i det befintliga materialet. */
-export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture, uChan: { value: number }, uCore: { value: number }, uNose: { value: number }, uGlow: { value: number }, uNoseGlow: { value: number }, uZap?: { value: number }, uZapT?: { value: number }): void {
+export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture, uChan: { value: number }, uCore: { value: number }, uNose: { value: number }, uGlow: { value: number }, uNoseGlow: { value: number }, uZap?: { value: number }, uZapT?: { value: number }, uHyperSurface?: { value: THREE.Vector3 }, uHyperSurfaceLight = false): void {
   const prev = m.onBeforeCompile;
   const enMask = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'models/Phantom_MarkII_Energy_wide.png'); enMask.flipY = false; enMask.anisotropy = 8; // laddas en gång per material (inte vid varje omkompilering)
   m.onBeforeCompile = (shader, r) => {
@@ -53,8 +53,57 @@ export function coreMaterial(m: THREE.MeshStandardMaterial, mask: THREE.Texture,
       shader.uniforms.uEnMask = { value: enMask }; shader.uniforms.uEnergy = energyU;
       shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform sampler2D uEnMask; uniform float uEnergy;' + String.fromCharCode(10) + 'void main() {').replace('if (uZap > 0.002) {', '{ float ek = smoothstep(0.05, 0.6, dot(texture2D(uEnMask, vEmissiveMapUv).rgb, vec3(0.33))); outgoingLight += vec3(0.04, 0.95, 0.85) * ek * uEnergy; } if (uZap > 0.002) {');
     }
+    if (import.meta.env.DEV && uHyperSurface) {
+      // Hypershift surface candidate: uses the actual Phantom mesh, not a second shell.
+      // vCl is the local model position already supplied by glowWraith; nose = -X.
+      shader.uniforms.uHyperSurface = uHyperSurface;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', 'uniform vec3 uHyperSurface;\nvoid main() {')
+        .replace('if (uZap > 0.002) {', `
+          if (uHyperSurface.x > 0.001) {
+            float hsT = uHyperSurface.z;
+            float hsX = clamp((vCl.x + 0.95) / 1.90, 0.0, 1.0);
+            float hsFront = mix(-0.15, 1.15, uHyperSurface.y);
+            float hsD = hsFront - hsX;
+            float hsReveal = smoothstep(-0.10, 0.08, hsD);
+            float hsFlash = (1.0 - smoothstep(0.0, 0.13, abs(hsD))) *
+                            (1.0 - smoothstep(0.78, 1.0, uHyperSurface.y));
+
+            // Broad, asymmetric liquid interference. No thin contours, detached lines,
+            // high frequency noise, new texture reads or animated geometry.
+            float hsWarp = sin(vCl.z * 6.0 + vCl.y * 8.0 + hsT * 2.4);
+            float hsA = sin(vCl.x * 6.4 + vCl.z * 4.5 + hsWarp * 1.4 - hsT * 4.0);
+            float hsB = sin(vCl.x * 3.8 - vCl.z * 8.2 + vCl.y * 6.0 - hsT * 2.7 + hsA * 0.7);
+            float hsFlow = 0.62 * hsA + 0.38 * hsB;
+            float hsBody = smoothstep(-0.18, 0.58, hsFlow);
+            float hsGlint = smoothstep(0.48, 0.90, hsFlow);
+
+            // Reuse existing light and emissive luminance gate, retaining the PBR detail
+            // and protecting the original turquoise emissive channels.
+            float hsLum = clamp(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            float hsProtect = 1.0 - 0.95 * gate;
+            float hsEnergy = uHyperSurface.x * hsProtect * hsReveal;
+${uHyperSurfaceLight ? `            // Surface Light: preserve the silver material between luminous concentrations.
+            // Broad low-level radiance plus saturated, mobile highlights, not an albedo tint.
+            // Reuse the same three sine waves, existing gate, body, glint and sweep.
+            float hsHot = hsEnergy * (0.10 * hsBody +
+                          1.08 * hsGlint * (0.68 + 0.32 * hsLum) + 0.82 * hsFlash);
+            float hsLocal = clamp(hsEnergy * (0.65 * hsGlint + 0.60 * hsFlash), 0.0, 0.85);
+            // Compress the underlying achromatic highlight only where the ruby emission
+            // is intense, rather than washing the entire grey hull pink.
+            outgoingLight *= 1.0 - 0.50 * hsLocal;
+            outgoingLight += vec3(0.98, 0.025, 0.068) * hsHot;` : `            vec3 hsRuby = outgoingLight * vec3(1.0, 0.30, 0.39) +
+                          vec3(0.56, 0.018, 0.051) * (0.45 + 0.55 * hsLum);
+            float hsMix = clamp(hsEnergy * (0.78 * hsBody + 0.35 * hsFlash), 0.0, 0.86);
+            outgoingLight = mix(outgoingLight, hsRuby, hsMix);
+            outgoingLight += vec3(0.78, 0.032, 0.080) * hsEnergy *
+                             (0.24 * hsGlint * (0.40 + 0.60 * hsLum) + 0.46 * hsFlash);`}
+          }
+          if (uZap > 0.002) {
+        `);
+    }
   };
-  m.customProgramCacheKey = () => 'phantomwraith-core';
+  m.customProgramCacheKey = () => import.meta.env.DEV && uHyperSurface ? (uHyperSurfaceLight ? 'phantomwraith-core-hypershift-surface-light-v1' : 'phantomwraith-core-hypershift-surface-v1') : 'phantomwraith-core';
 }
 
 /** Wraith-skrovets färgton (dev-färgväljaren i panelen; vitt = GLB:ns egen basfärg). */

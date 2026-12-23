@@ -5,6 +5,11 @@ import { playVoice } from './voice';
 
 const ACTIVE = 4, COOLDOWN = 30;
 
+/** Sekunder sedan aktiveringen medan Hypershift är aktiv, annars -1. Läses ur provets befintliga tillstånd (ingen egen timer). */
+export const hyperActiveT = (): number => (hyperHud.enabled && hyperHud.mode === 'a' ? ACTIVE * (1 - hyperHud.pct / 100) : -1);
+/** Sekunder sedan avaktiveringen medan mätaren laddar, annars -1. */
+export const hyperOffT = (): number => (hyperHud.enabled && hyperHud.mode === 'c' ? COOLDOWN * (hyperHud.pct / 100) : -1);
+
 /** Slår på HUD-raden (måste ske före första bildrutan). */
 export function enableHypershiftDemo(): void { hyperHud.enabled = true; hyperHud.mode = 'r'; hyperHud.pct = 100; }
 
