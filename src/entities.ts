@@ -216,7 +216,7 @@ export const SWERVE_TIME = 0.7;
 export const SWERVE_REST = 1.5; // sekunder från en väjning till nästa
 /** Det en AI tror sig veta om spelaren: samma form som det den läser ur Ship (bara läge, fart, håll och om du lever). */
 export interface Perceived { alive: boolean; theta: number; y: number; velTheta: number; velY: number; facing: 1 | -1 }
-export const CLOAK_TIME = 5; // Phantom: så här länge är skeppet osynligt (och går inte att träffa); vilan till nästa räknas från att det blir synligt igen
+export const CLOAK_TIME = 7; // Phantom: så här länge är skeppet osynligt (och går inte att träffa); vilan till nästa räknas från att det blir synligt igen
 const SWERVE_LIFT = 2; // det lilla lyftet när du flyger rakt fram
 const SWERVE_DISTANCE = 6; // så långt ur skottlinjen planet går
 const ARRIVE_FROM = 40; // så långt bakifrån (enheter) planet kommer: utanför bildens vänstra kant, så det flyger in i full fart
@@ -667,13 +667,17 @@ export class Game {
     this.aiCloaked = on;
   }
   private static hash(n: number, k: number): number { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }
+  /** Individens egen reaktionstid, 0,4–1,2 s efter att du syns igen. */
+  private static aiReact(seed: number): number { return 0.4 + 0.8 * Game.hash(seed, 1); }
+  /** Har individen ännu inte återupptäckt dig? Sant under Stealth och under dess egen reaktionstid efteråt (samma gräns som perceive()); beror inte på din fart. */
+  private aiUnseen(seed: number): boolean { return this.aiCloaked || (this.aiHad && this.aiReveal < Game.aiReact(seed)); }
   /** Målet så som AI:n med seed 'seed' uppfattar det. Synlig: exakt det verkliga skeppet. */
   perceive(seed: number): Perceived {
     const s = this.ship, o = this.aiOut;
     o.alive = s.alive;
     if (!this.aiHad || (!this.aiCloaked && this.aiReveal > 90)) { o.theta = s.theta; o.y = s.y; o.velTheta = s.velTheta; o.velY = s.velY; o.facing = s.facing; return o; }
     const h = Game.hash;
-    const react = 0.4 + 0.8 * h(seed, 1); // egen reaktionstid, 0,4–1,2 s efter att du syns igen
+    const react = Game.aiReact(seed); // egen reaktionstid, 0,4–1,2 s efter att du syns igen
     const aw = this.aiCloaked ? 0 : Math.min(1, Math.max(0, (this.aiReveal - react) / 0.6));
     if (aw >= 1) { o.theta = s.theta; o.y = s.y; o.velTheta = s.velTheta; o.velY = s.velY; o.facing = s.facing; return o; }
     const q = this.aiSeen, t = this.aiCloakT + (this.aiCloaked ? 0 : Math.min(this.aiReveal, 99));
@@ -2284,16 +2288,17 @@ export class Game {
   private guardCryo(e: Enemy, dt: number, hooks: Hooks): void {
     const b = e.gb ?? (e.gb = new GemBrain()), ship = this.perceive(e.phase); // bara det den här individen uppfattar: senast sedda läge under Stealth och under den egna återupptäcktstiden efteråt (som den vanliga hjärnan)
     if (b.seed !== e.phase) gemRoll(b, e.phase);
+    const unseen = this.aiUnseen(e.phase); // dold, eller synlig men ännu inte återupptäckt av just den här vakten: ingen observation och ingen ny laddning
     // observationen fortsätter under vaktpasset (samma takt, ca 5 Hz, och samma källa som den vanliga hjärnan), så siktet bygger på aktuell rörelse; osynlig: ingen sampling, och observationen börjar om när du syns igen
     b.think -= dt;
-    if (b.think <= 0) { b.think = GEM_THINK * (0.9 + 0.2 * b.patience); if (this.aiCloaked) { b.n = 0; b.head = 0; b.mx = 0; b.my = 0; b.vol = 0; } else gemObserve(b, ship.velTheta * RADIUS, ship.velY); }
+    if (b.think <= 0) { b.think = GEM_THINK * (0.9 + 0.2 * b.patience); if (unseen) { b.n = 0; b.head = 0; b.mx = 0; b.my = 0; b.vol = 0; } else gemObserve(b, ship.velTheta * RADIUS, ship.velY); }
     const dist = Math.hypot(angleDiff(ship.theta, e.theta) * RADIUS, ship.y - e.y), wasChg = b.cState === 1;
     if (wasChg) {
       this.coord.hold();
       b.cT -= dt;
       if (this.aiCloaked || dist < 10) b.cState = 0;
       else if (b.cT <= 0) { b.cState = 0; b.cFire = true; b.state = GEM_COUNTER; b.stateT = b.counterT; }
-    } else if (b.n > 0 && dist > 14 && dist < 40 && this.time >= b.cReady && this.cryoLive + this.cryoChg < 2 && this.time + b.cWarn - this.cryoLastFire >= 2.5 && !this.aiCloaked && this.coord.canStart(e.cid, this.time, W_GEM, e.entryT > 0, true)) {
+    } else if (b.n > 0 && dist > 14 && dist < 40 && this.time >= b.cReady && this.cryoLive + this.cryoChg < 2 && this.time + b.cWarn - this.cryoLastFire >= 2.5 && !unseen && this.coord.canStart(e.cid, this.time, W_GEM, e.entryT > 0, true)) {
       b.cState = 1; b.cT = b.cWarn; b.state = GEM_HOLD; b.stateT = 0;
     }
     if (b.cState === 1) { this.cryoChgNext++; if (!wasChg) { this.coord.reserve(); this.cryoChg++; this.cryoLastFire = this.time + b.cWarn; hooks.geminiCharge?.(); } }
