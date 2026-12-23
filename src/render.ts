@@ -331,6 +331,10 @@ export class Renderer {
   private shipMesh: THREE.Group | null = null;
   private hyperSurface = { value: new THREE.Vector3(0, 0, 0) }; // amp, reveal, local animation time
   private hyperSurfaceOn = false;
+  private warpMode = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('hyperwarp') : null; // '1' = med tunn rubinkontur, '2' = enbart förvrängning (ingen kontur, ingen färg)
+  private warpOn = this.warpMode === '1' || this.warpMode === '2' || this.warpMode === '3'; // '3' = som '2' med 25 % starkare förvrängning // Hypershift: Reality Warp (bara dev)
+  private warpU = { value: new THREE.Vector4(0.5, 0.5, 0, 0) }; private warpA = { value: new THREE.Vector2(1, 0) }; // mitt (uv), radie, styrka; bildförhållande, tid
+  private warpPrev = -1; private warpTheta = 0; private warpY = 0;
   private hyperSurfaceShort = false; // Surface Light (&hyperfx=4): effekten är en kort puls på 1,2 s vid aktiveringen
   private hyperFx: HypershiftFx | null = null; // HYPERSHIFT steg 2 (bara dev-provet &hypershift=1): energifältet kring skeppet
   /** Phantoms osynlighet: böjningspasset i bildkedjan, de små blå gnistorna (phantom_gnistor.png) och flimret när ett skott passerar nära. */
@@ -547,6 +551,32 @@ export class Renderer {
     this.composer.addPass(this.bloom);
     const outPass = new OutputPass();
     this.cloakPass.patchOutput(outPass as unknown as Parameters<CloakPass['patchOutput']>[0]); // Cloak-böjningen körs i OutputPass (inget eget helskärmspass)
+    if (import.meta.env.DEV && this.warpOn) { // Hypershift: Reality Warp (bara dev, &hyperwarp=1). En isolerad variant av utdatastegets shader: läskoordinaten förskjuts FÖRE den enda färgläsningen som redan görs
+      // (ingen extra texturläsning, inget nytt pass). Utan parametern är shadern exakt den vanliga. Varianten kompileras vid utdatastegets första bildruta, alltså före gameplay.
+      const om = (outPass as unknown as { material: THREE.ShaderMaterial; uniforms: Record<string, { value: unknown }> });
+      const OLD = 'gl_FragColor = texture2D( tDiffuse, cuv );';
+      if (!om.material.fragmentShader.includes(OLD)) throw new Error('Utdatastegets shader har ändrats: Reality Warp kan inte kopplas');
+      om.uniforms.uHW = this.warpU; om.uniforms.uHWa = this.warpA;
+      om.material.fragmentShader = om.material.fragmentShader.replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; uniform vec4 uHW; uniform vec2 uHWa;').replace(OLD, `float hwRim = 0.0, hwShade = 0.0;
+			if ( uHW.w > 0.001 ) {
+				vec2 hr = ( vUv - uHW.xy ) * vec2( uHWa.x, 1.0 ); float hd = length( hr ); vec2 hn = hr / max( hd, 0.0001 );
+				float hc = hn.x, hs = hn.y, ht = uHWa.y;
+				float hwob = 0.5 * ( 4.0 * hc * hc * hc - 3.0 * hc ) * cos( ht * 5.0 ) + 0.35 * ( 2.0 * hc * hs ) + 0.25 * ( 1.0 - 8.0 * hc * hc * hs * hs ) * sin( ht * 7.0 + 1.0 );
+				float he = hd - uHW.z * ( 1.0 + 0.06 * hwob );
+				float hw = 0.014 + 0.035 * uHW.z;
+				float x1 = he / hw, g1 = exp( - x1 * x1 );
+				float x2 = ( he + hw * 3.4 ) / ( hw * 0.8 ), g2 = exp( - x2 * x2 );
+				float x3 = ( he + hw * 6.4 ) / ( hw * 0.7 ), g3 = exp( - x3 * x3 );
+				cuv -= hn * ( ( x1 * g1 + 0.45 * x2 * g2 + 0.25 * x3 * g3 ) * uHW.w * 0.05 ) / vec2( uHWa.x, 1.0 );
+				float xr = he / ( hw * 0.2 ); hwRim = exp( - xr * xr ) * uHW.w;
+				hwShade = ( g1 * smoothstep( 0.2, - 1.0, x1 ) * 0.3 + g2 * 0.1 ) * uHW.w;
+			}
+			gl_FragColor = texture2D( tDiffuse, cuv );
+			gl_FragColor.rgb = gl_FragColor.rgb * ( 1.0 - hwShade ) + vec3( 0.55, 0.02, 0.06 ) * hwRim * 0.45;`);
+      if (this.warpMode === '3') { if (!om.material.fragmentShader.includes('* uHW.w * 0.05 )')) throw new Error('Reality Warp: amplituden hittades inte'); om.material.fragmentShader = om.material.fragmentShader.replace('* uHW.w * 0.05 )', '* uHW.w * 0.0625 )'); } // variant 3: bara amplituden, 0,05 × 1,25
+      if (this.warpMode === '2' || this.warpMode === '3') om.material.fragmentShader = om.material.fragmentShader.replace('float xr = he / ( hw * 0.2 ); hwRim = exp( - xr * xr ) * uHW.w;', '').replace(' + vec3( 0.55, 0.02, 0.06 ) * hwRim * 0.45', ''); // variant 2: konturen och dess beräkning stryks ur shadern, allt annat är identiskt
+      om.material.needsUpdate = true;
+    }
     this.composer.addPass(outPass);
     this.finish = new ShaderPass({
       uniforms: { tDiffuse: { value: null }, uVig: { value: 0.45 }, uCA: { value: 0 } },
@@ -2093,6 +2123,16 @@ export class Renderer {
     const ca = this.trauma * this.trauma * TUNING.chroma * 0.03 + this.slow * 0.006;
     this.finish.enabled = !this.test.bloom && !IS_MOBILE && quality >= 0.5 && ca > 0.0004;
     this.finish.uniforms.uCA.value = ca;
+    if (import.meta.env.DEV && this.warpOn) { // världsförankrad vid aktiveringspunkten: punkten projiceras till bilden varje bildruta
+      const t = hyperActiveT(), u = this.warpU.value;
+      if (t >= 0 && (this.warpPrev < 0 || t < this.warpPrev)) { this.warpTheta = game.ship.theta; this.warpY = game.ship.y; }
+      this.warpPrev = t;
+      if (t >= 0 && t < 0.8 && !this.test.bloom) {
+        const inv = 1 - t / 0.8, p = this.tmpV.set(Math.sin(this.warpTheta) * RADIUS, this.warpY, Math.cos(this.warpTheta) * RADIUS).project(this.camera);
+        u.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, 0.02 + 0.55 * (1 - inv * inv * inv), Math.min(1, t / 0.04) * inv * Math.sqrt(inv));
+        this.warpA.value.set(this.camera.aspect, t);
+      } else if (u.w !== 0) u.w = 0;
+    }
     this.vignetteEl.style.opacity = String(Math.min(1, TUNING.vignette + this.slow * 0.6));
     this.composer.render();
   }
