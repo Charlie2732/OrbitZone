@@ -920,3 +920,13 @@ Ersätter uppgifterna i avsnitten "Hypershift (dev-provläge …)" och "Reality 
 - Reality Warp-koden ligger nu alltid i utdatastegets shader för Phantom (styrka noll utanför pulsen). Mätningen ovan visar ingen kostnad, men underlaget är två par i ett fönster mindre än full HD.
 - Skeppet väljs vid start (`startShip`); byts skepp under sessionen följer Hypershift inte med (i dag finns bara Phantom som spelbart skepp).
 - Utseendet under samtidig Overdrive, Stealth och Hypershift är inte granskat på bild av mig.
+
+# Stealth: aktiveringshacket åtgärdat med shaderförvärmning (mark2-dev, ej committad vid skrivandet)
+
+Löser åtgärdsärendet "hack vid första Stealth-aktiveringen" ovan. Koden: `src/render.ts` (`cloakWarm`); `src/cloak.ts` är orörd.
+- **Orsak (fastställd):** shadern som länkades vid första aktiveringen är Stealth-passets maskmaterial (`CloakPass.maskMat`, ett `ShaderMaterial` med uniformen `uTime`, fragmentshader 3 333 tecken, varianten `OPAQUE` utan tonmappning). Det ritas som `overrideMaterial` till passets lilla målbild och användes aldrig före första Stealth, eftersom passet är avstängt tills dess. Fastställt genom att läsa shaderkällan vid `linkProgram`.
+- **Lösning:** skeppets tre första ritade bildrutor (bakom laddningen) kör passets egen maskritning (`cloakPass.render`) mot samma målbild, och styrkan nollställs direkt (`setStrength(false)`), så utdatasteget läser inte masken och ingenting visas. Det är exakt samma ritväg som under Stealth, så rätt shadervariant kompileras. Inga nya material, texturer eller pass; tre extra maskritningar totalt per laddning. Samma princip som Overdrives förvärmning (rita på riktigt bakom laddningen i stället för `renderer.compile`).
+- **Uppmätt (Intel HD 520, synlig Chrome, riktiga bana 1, tre nya sidladdningar):** första Stealth-aktiveringen 31–117, 33–67 och 33–66 ms (förut en bildruta på 250–300 ms), noll shaderlänkningar inom 1 s efter knapptrycket i alla tre; andra aktiveringen 33–83 ms. Stealth, Overdrive och Hypershift samtidigt direkt efter en ny laddning: 45–100 ms, noll länkningar.
+- **Bild:** skeppet är osynligt under Stealth och silver efteråt (en körning, utan fiender).
+- Kontroller: tsc ren, 90 filer / 868 tester, produktionsbygge.
+- **Ej verifierat:** FPS i vila efter ändringen (förvärmningen kör bara tre bildrutor per laddning och lägger inget till därefter), laddningstid, förvärmningen granskad på bild under banintrot, bana 2–4, full HD.

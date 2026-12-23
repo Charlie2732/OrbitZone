@@ -344,6 +344,7 @@ export class Renderer {
   private hyperFx: HypershiftFx | null = null; // HYPERSHIFT steg 2 (bara dev-provet &hypershift=1): energifältet kring skeppet
   /** Phantoms osynlighet: böjningspasset i bildkedjan, de små blå gnistorna (phantom_gnistor.png) och flimret när ett skott passerar nära. */
   private cloakPass!: CloakPass;
+  private cloakWarm = 0; // Stealth: antal förvärmningsbildrutor kvar efter att skeppet laddats
   /** De blå elektriska slingorna: färdiga slingbilder (ritas en gång i makeBoltAtlas) som små ytor i klungor över skeppet. */
   private bolts: THREE.Sprite[] = [];
   private boltT = 0;
@@ -955,6 +956,7 @@ export class Renderer {
       this.jets = new JetFlames(this.shipDef.length * this.shipMeshUnit, def.engineSide, { y: def.engineY, blue: def.blue, size: def.flameSize, energy: wraith ? false : def.energy, purple: wraith && !markii, teal: markii, tilt: THREE.MathUtils.degToRad(def.tilt ?? 0) });
       g.add(this.jets.group);
       if (import.meta.env.DEV && hyperHud.enabled && markii && !surfaceHyper) { this.hyperFx = makeHypershiftFx(this.shipDef.length * this.shipMeshUnit, ((v) => (v === '0' ? 0 : v === '1' ? 1 : 2))(new URLSearchParams(window.location.search).get('hyperfx'))); /* A/B: &hyperfx=0 = filamentvarianten, &hyperfx=1 = första Liquid Plasma, annars den förädlade */ g.add(this.hyperFx.field); }
+      if (def.magenta || wraith) this.cloakWarm = 3; // Stealths maskshader kompilerades annars först vid första aktiveringen (en bildruta på 250–300 ms)
       if (this.odSwap.length) { this.odWarm = 3; this.odSwapOn = true; for (const p of this.odSwap) p.mesh.material = p.od; } // förvärmning: skeppets tre första ritade bildrutor (bakom laddningen/entrén) ritas med Overdrive-materialet med nollställd puls (ser exakt ut som viloläget), så att just den shadervariant som används i spel kompileras och texturerna laddas upp före första aktiveringen
       this.scene.add(g);
     }).catch((e) => console.warn('Skeppsmodellen gick inte att ladda, använder voxelskeppet', e));
@@ -2145,6 +2147,9 @@ export class Renderer {
       } else if (u.w !== 0) u.w = 0;
     }
     this.vignetteEl.style.opacity = String(Math.min(1, TUNING.vignette + this.slow * 0.6));
+    if (this.cloakWarm > 0 && this.shipMesh && this.shipMesh.visible && !this.cloakPass.enabled) { // förvärmning bakom laddningen: Stealth-passets egen maskritning körs tre gånger mot sin lilla målbild (ingenting visas: styrkan nollställs direkt, så utdatasteget läser inte masken)
+      this.cloakWarm--; this.cloakPass.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, null as unknown as THREE.WebGLRenderTarget); this.cloakPass.setStrength(false);
+    }
     this.composer.render();
   }
 
