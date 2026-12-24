@@ -263,6 +263,7 @@ export interface Tuning {
   fleetEvery: number; // sekunder från att en formation lämnat till nästa
   windowBlink: number; // bana 1: andel av husens fönster som tänds och släcks långsamt (resten ändras aldrig)
   windowBlinkSpeed: number; // bana 1: takten på de blinkande fönstren (1 = normal)
+  cityRate: number; // bara dev (saknas i produktionsbygget). Bana 1: stadsringens fart som andel av kamerans (1 = staden står stilla i världen, 0,8 = godkänt värde); bara bild
   musicVolume: number; // 0 = ingen musik
   voiceVolume: number; // Phantoms AI-röst: 0 = av (och då dämpas inte musiken), 1 = normaliserad nivå
   camMobile: number; // telefon liggande: kamerans avstånd gånger det här (lägre = närmare, cylindern och allt i den blir större, men du ser mindre åt sidorna)
@@ -573,6 +574,7 @@ export const TUNING_DEFS: TuningDef[] = [
 export function baseRollDeg(shipId: string): number { return shipId === 'klinga' ? 5 : TUNING.shipBaseRoll; }
 
 if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.push(
+  { key: 'cityRate', group: 'Stad (bana 1)', label: 'Stadens rotationshastighet', min: 0.3, max: 1, step: 0.05, value: 0.8 }, // bara dev: reglaget finns inte i produktionsbygget, där gäller CITY_RATE i render.ts
   { key: 'mkTilt', group: 'Phantom', label: 'Mark II: lutning (°)', min: -90, max: 90, step: 1, value: 15 },
   { key: 'mkMetal', group: 'Phantom', label: 'Mark II: metalness', min: 0, max: 1, step: 0.01, value: 1 },
   { key: 'mkRough', group: 'Phantom', label: 'Mark II: roughness', min: 0, max: 1, step: 0.01, value: 1 },

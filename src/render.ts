@@ -155,7 +155,7 @@ function hunterFace(geo: THREE.BufferGeometry): void {
   geo.setAttribute('aFace', new THREE.BufferAttribute(f, 1));
 }
 const GEMINI_ROT: [number, number, number] = [Math.PI / 2, 0, 0]; // nosen (öppningen mellan armarna) redan mot +x i filen; ryggen (kupolen) mot kameran (+z)
-const CITY_RATE = 0.8; // bana 1: stadsringen rör sig med 80 % av kamerans fart (lugnare, mer filmisk stad); flyghastighet och fysik är orörda
+const CITY_RATE = 0.8; // bana 1: stadsringen rör sig med 80 % av kamerans fart (lugnare, mer filmisk stad); flyghastighet och fysik är orörda. Dev-reglaget TUNING.cityRate går före när det finns
 const SKY_PERIOD = (2 * Math.PI) / 3; // panoramat upprepas tre gånger runt horisonten (citysky.ts)
 const SKY_DRIFT = 0.9; // &skylinerorlig: texturen vrids 90 % av kamerans bana tillbaka, så den rör sig bara ca 10 % av vad en oändligt avlägsen bakgrund skulle göra
 const DOME_RING = 0.2; // kupolens fotradie i modellens normaliserade mått (för glöden)
@@ -1863,8 +1863,8 @@ export class Renderer {
   game1Alert = 0;
   private updateWindows(): void {
     let mcam: THREE.Camera = this.camera;
-    { // stadsringen (hus, skyltar, trafik, markens vägnät och arenagolv) följer kameran delvis, så den rör sig med CITY_RATE av kamerans fart. Räknas upp löpande (inget hopp vid kameraomslaget)
-      if (this.cityPrev !== null) this.cityYaw = (this.cityYaw + (1 - CITY_RATE) * angleDiff(this.camTheta, this.cityPrev)) % (2 * Math.PI); this.cityPrev = this.camTheta;
+    { // stadsringen (hus, skyltar, trafik, markens vägnät och arenagolv) följer kameran delvis, så den rör sig med TUNING.cityRate av kamerans fart (0,8 = godkänt värde; reglaget "Stadens rotationshastighet" i dev-panelen). Räknas upp löpande, så varken kameraomslaget eller en ändring av reglaget ger något hopp; flyghastighet och fysik är orörda
+      if (this.cityPrev !== null) this.cityYaw = (this.cityYaw + (1 - (TUNING.cityRate ?? CITY_RATE)) * angleDiff(this.camTheta, this.cityPrev)) % (2 * Math.PI); this.cityPrev = this.camTheta;
       const a = this.cityYaw, c = Math.cos(a), s = Math.sin(a), p = this.camera.position;
       if (this.metro) this.metro.group.rotation.y = a; if (this.blocks) { this.blocks.rotation.y = a; this.blocksUpd?.(p.x * c - p.z * s, p.x * s + p.z * c); } if (this.signs) { this.signs.mesh.rotation.y = a; this.signs.mesh.updateMatrix(); } if (this.traffic) { this.traffic.mesh.rotation.y = a; this.traffic.mesh.updateMatrix(); } this.ground.material.uniforms.uCityRot.value = a; if (this.havOn) this.ground.material.uniforms.uTime.value = this.time;
       if (this.hq) { this.hq.rotation.y = a + HQ_YAW; this.hq.visible = this.ground.visible; }

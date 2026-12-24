@@ -197,7 +197,7 @@ export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, 
     fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra, uCityRot; uniform sampler2D uRoadMap;${import.meta.env.DEV ? ' uniform float uTime; uniform sampler2D uHavN; uniform sampler2D uHavRefl; uniform mat4 uHavTM;' : ''}
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
-        vec2 p = vWorld.xz; { float cr = cos(uCityRot), sr = sin(uCityRot); p = vec2(p.x * cr - p.y * sr, p.y * cr + p.x * sr); } // markens mönster (vägnät och arenagolv) vrids med stadsringen (render.ts, CITY_RATE); 0 = oförändrat
+        vec2 p = vWorld.xz; { float cr = cos(uCityRot), sr = sin(uCityRot); p = vec2(p.x * cr - p.y * sr, p.y * cr + p.x * sr); } // markens mönster (vägnät och arenagolv) vrids med stadsringen (render.ts, TUNING.cityRate); 0 = oförändrat
         float dCam = length(vWorld - cameraPosition);
         float r = length(p);
         vec3 col = vec3(0.009, 0.005, 0.02); // mörk, svagt lila mark
