@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>kvartershus: granskning</title><style>body{margin:0;background:#667}</style>
+<!-- Granskning av spelmodellerna (bara dev-servern): /scripts/cityblocks/view.html?lod=0&res=1024 visar alla fyra med ren färgtextur, utan ljus. -->
+<script type="module">
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search), lod = q.get('lod') ?? '0', res = q.get('res') ?? '1024', az = Number(q.get('az') ?? 0.7);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(1280, 720); document.body.appendChild(r.domElement);
+const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 100); c.position.set(9 * Math.sin(az), 4.2, 9 * Math.cos(az)); c.lookAt(0, 0.2, 0);
+const names = ['office', 'residential', 'shopping', 'corporate']; let n = 0;
+names.forEach((nm, i) => new GLTFLoader().load('/models/city_blocks/' + nm + '_' + res + '.glb', (g) => { const m = g.scene.getObjectByName('lod' + lod); m.material = new THREE.MeshBasicMaterial({ map: m.material.map }); m.position.set((i % 2) * 2.4 - 1.2, 0, i < 2 ? -1.1 : 1.1); s.add(m); if (++n === 4) { r.render(s, c); document.title = 'klar'; } }));
+</script>

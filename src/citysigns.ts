@@ -26,8 +26,11 @@ export function pickSignBuildings(plan: Building[], count = SIGN_COUNT): number[
   return out;
 }
 /** Skyltens halva bredd och höjd på ett hus: 80 % av fasadens bredd, atlasens proportioner, aldrig högre än 72 % av huset. */
+let signCap = Infinity;
+/** Dev (kvartersprovläget): tak för skyltens halva bredd. Utan anrop är storleken exakt som förut. */
+export function setSignCap(hw: number): void { signCap = hw; }
 export function signSize(b: Building): { hw: number; hh: number } {
-  const hw = Math.min(b.foot * SIGN_WIDTH * 0.5, (b.height * 0.72 * 0.5) / SIGN_ASPECT);
+  const hw = Math.min(b.foot * SIGN_WIDTH * 0.5, (b.height * 0.72 * 0.5) / SIGN_ASPECT, signCap);
   return { hw, hh: hw * SIGN_ASPECT };
 }
 

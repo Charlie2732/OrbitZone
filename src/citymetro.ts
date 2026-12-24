@@ -41,6 +41,36 @@ function seeded(seed: number): () => number {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 }
 
+/** Tillåtna vridningar (utöver fasadriktningen) per modell: alla fyra har kvadratisk fot, så ett kvartsvarv ändrar aldrig fotavtrycket. */
+export const TURNS: number[][] = [[0, Math.PI / 2, Math.PI, -Math.PI / 2], [0, Math.PI / 2, Math.PI, -Math.PI / 2], [0, Math.PI / 2, Math.PI, -Math.PI / 2], [0, Math.PI / 2, Math.PI, -Math.PI / 2]];
+
+/** Variation utan kopior. Platserna, fotavtrycken och antalet ändras inte; bara vilken modell som står på platsen och hur den är vriden.
+ *  Regler: aldrig samma modell som grannen i raden (hela varvet runt), och helst inte samma modell som närmaste byggnad i raden framför. Egen slumpföljd (fast frö), så planen är densamma varje gång. */
+function diversify(plan: Building[]): void {
+  const rnd = seeded(29), rows = ROWS.map((_, ri) => plan.filter((b) => b.row === ri)); // varje rad ligger redan i vinkelordning
+  rows.forEach((row, ri) => {
+    const w = ROWS[ri].weights, n = row.length, front = ri > 0 ? rows[ri - 1] : null; let fi = 0;
+    for (let i = 0; i < n; i++) {
+      const b = row[i]; let near = -1;
+      if (front) { while (fi + 1 < front.length && Math.abs(front[fi + 1].theta - b.theta) <= Math.abs(front[fi].theta - b.theta)) fi++; near = front[fi].model; }
+      const prev = i > 0 ? row[i - 1].model : -1, next = i === n - 1 ? row[0].model : -1;
+      const ok = (m: number, cross: boolean): boolean => m !== prev && m !== next && (!cross || m !== near);
+      if (!ok(b.model, true)) for (const cross of [true, false]) {
+        if (!cross && ok(b.model, false)) break; // bara raden framför krockar och inget annat val finns: behåll
+        let tot = 0; for (let m = 0; m < w.length; m++) if (w[m] > 0 && ok(m, cross)) tot += w[m];
+        if (tot <= 0) continue;
+        let pick = rnd() * tot, chosen = b.model; for (let m = 0; m < w.length; m++) if (w[m] > 0 && ok(m, cross)) { chosen = m; pick -= w[m]; if (pick <= 0) break; }
+        b.model = chosen; b.scale = b.foot / MODELS[chosen].foot; b.height = b.scale * MODELS[chosen].height; break;
+      }
+      const turns = TURNS[b.model]; b.yaw = b.theta + MODELS[b.model].frontYaw + turns[Math.floor(rnd() * turns.length)];
+    }
+  });
+}
+
+/** Dev-provläget ?kvarter: en efterbearbetning av planen (höghus flyttas in bland kvarteren). null = ordinarie stad. Sätts en gång före första planen, så alla delar (byggnader, skyltar, skuggor) får samma plan. */
+let planHook: ((p: Building[]) => Building[]) | null = null;
+export function setPlanHook(h: ((p: Building[]) => Building[]) | null): void { planHook = h; }
+
 /** Placerar byggnaderna längs tre rader. Samma resultat varje gång. */
 export function planMetropolis(radius: number): Building[] {
   const out: Building[] = [];
@@ -64,7 +94,8 @@ export function planMetropolis(radius: number): Building[] {
       at += foot + row.gap[0] + rnd() * (row.gap[1] - row.gap[0]);
     }
   });
-  return out;
+  diversify(out);
+  return planHook ? planHook(out) : out;
 }
 
 /** Vilken nivå spelet startar på: ?stad=lag|medel|hog (testlänkar); annars mobil = låg, kraftigt grafikkort = hög, annars medel. */

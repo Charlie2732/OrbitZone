@@ -42,10 +42,11 @@ import { makeIce, type IceWorld } from './ice';
 import { makeVolcano, type VolcanoWorld } from './volcano';
 import { makeRailBeam, makePulseRing } from './skepp2fx';
 import { makeStorm, stormAmount } from './storm';
-import { makeCityMesh, makeRing, makeCylinder, makeCityGround } from './citymaterial';
+import { makeCityMesh, makeRing, makeCylinder, makeCityGround, makeWaterNormals } from './citymaterial';
 import { pickCityTier } from './citytowers';
 import type { CityTowers } from './citytowerrender';
-import { cityMode, pickMetroTier, planMetropolis } from './citymetro';
+import { cityMode, pickMetroTier, planMetropolis, setPlanHook } from './citymetro';
+import { planBlocks, spreadTowers } from './cityblocks';
 import { GFX, gfxAniso } from './graphics'; // grafikprofilen (Auto/Low/Medium/High/Ultra): se graphics.ts. Auto = normalläget, oförändrat
 import { CityLife, newMood } from './citylife';
 import type { CityMetro } from './citymetrorender';
@@ -55,7 +56,7 @@ import { hyperActiveT, hyperOffT } from './hypershiftdemo';
 import { hyperHud } from './hud';
 import { makeCityTraffic, type CityTraffic } from './citytraffic';
 import { HQ_GATE } from './cityroads';
-import { makeCitySigns, type CitySigns } from './citysigns';
+import { setSignCap, makeCitySigns, type CitySigns } from './citysigns';
 import type { ShipDef } from './ships';
 import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP, GEM_L1_SIZE } from './enemies';
 import { ENF_CHARGE } from './enforcerai';
@@ -1828,6 +1829,7 @@ export class Renderer {
     this.city.visible = !desert && !ice && !lava;
     if (this.towers) this.towers.group.visible = this.city.visible;
     if (this.metro) this.metro.group.visible = this.city.visible;
+    if (this.blocks) this.blocks.visible = this.city.visible;
     // cylindern följer banans ljus: lila i staden, guld och koppar i öknen
     (this.cylinder.material.uniforms.uColor.value as THREE.Color).setRGB(desert ? 1.0 : ice ? 0.4 : lava ? 0.3 : 0.5, desert ? 0.52 : ice ? 0.85 : lava ? 0.055 : 0.2, desert ? 0.16 : ice ? 1.0 : lava ? 0.012 : 1.0); // bana 4: mörk röd (mörkt, inte ljust orange)
     for (const r of this.rings) {
@@ -1862,7 +1864,7 @@ export class Renderer {
     { // stadsringen (hus, skyltar, trafik, markens vägnät och arenagolv) följer kameran delvis, så den rör sig med CITY_RATE av kamerans fart. Räknas upp löpande (inget hopp vid kameraomslaget)
       if (this.cityPrev !== null) this.cityYaw = (this.cityYaw + (1 - CITY_RATE) * angleDiff(this.camTheta, this.cityPrev)) % (2 * Math.PI); this.cityPrev = this.camTheta;
       const a = this.cityYaw, c = Math.cos(a), s = Math.sin(a), p = this.camera.position;
-      if (this.metro) this.metro.group.rotation.y = a; if (this.signs) { this.signs.mesh.rotation.y = a; this.signs.mesh.updateMatrix(); } if (this.traffic) { this.traffic.mesh.rotation.y = a; this.traffic.mesh.updateMatrix(); } this.ground.material.uniforms.uCityRot.value = a;
+      if (this.metro) this.metro.group.rotation.y = a; if (this.blocks) { this.blocks.rotation.y = a; this.blocksUpd?.(p.x * c - p.z * s, p.x * s + p.z * c); } if (this.signs) { this.signs.mesh.rotation.y = a; this.signs.mesh.updateMatrix(); } if (this.traffic) { this.traffic.mesh.rotation.y = a; this.traffic.mesh.updateMatrix(); } this.ground.material.uniforms.uCityRot.value = a; if (this.havOn) this.ground.material.uniforms.uTime.value = this.time;
       if (this.hq) { this.hq.rotation.y = a + HQ_YAW; this.hq.visible = this.ground.visible; }
       if (this.cityShadows) { const sp = this.sun.position, dx = -sp.x, dz = -sp.z, m = this.cityShadows.mesh; m.rotation.y = a; m.visible = this.ground.visible; this.cityShadows.setDir(dx * c - dz * s, dx * s + dz * c); } // skuggorna pekar bort från solen i världen, omräknat till stadens vridna rum
       this.cityCam.position.set(p.x * c - p.z * s, p.y, p.z * c + p.x * s); mcam = this.cityCam as unknown as THREE.Camera; // gallringen räknar i stadens eget rum
@@ -1894,9 +1896,19 @@ export class Renderer {
   /** Staden (en instanserad mesh med fönster i shadern) och två tunna ljusringar uppe och nere. Byggs en gång. */
   private writeTrack(): void {
     const mode = cityMode(location.search); // ?stad=: (standard) metropolen, gammal = blockhus + torn (reserv), ingen = bara blockhusen. Aldrig två system samtidigt.
-    if (mode === 'metro') { this.city = new THREE.Group(); this.scene.add(this.city); this.loadMetro(); // blockhusen byggs inte alls
+    if (mode === 'metro') { this.city = new THREE.Group(); this.scene.add(this.city);
+      if (import.meta.env.DEV && new URLSearchParams(location.search).get('hav') === '1') { // dev-provläge: hav och kajkant runt staden. Nivån följer grafikprofilen (Auto: efter stadens texturnivå); &havniva=1–4 tvingar en nivå
+        const qh = new URLSearchParams(location.search), t = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName()), n = Number(qh.get('havniva')) || (GFX.preset === 'ultra' ? 4 : GFX.preset === 'high' ? 3 : GFX.preset === 'medium' ? 2 : GFX.preset === 'low' ? 1 : t === 'hog' ? 3 : 1); // Auto: nivå 3 på starka grafikkort, annars den lätta nivån 1 (nivå 2 kostade ca 0,9 fps på Intel HD 520)
+        this.ground.material.defines.HAV = Math.min(4, Math.max(1, Math.round(n))); this.ground.material.uniforms.uHavN.value = makeWaterNormals(Math.min(this.renderer.capabilities.getMaxAnisotropy(), [4, 8, 16, 16][Math.min(4, Math.max(1, Math.round(n))) - 1])); this.ground.material.needsUpdate = true; this.havOn = true;
+        { // kajmur med verklig höjd (ett ritanrop, ca 770 trianglar): en låg mur längs kajens ytterkant med en turkos ljuslist under krönet
+          const H = 0.32, R0 = 52.42, R1 = 52.7, seg = 128, wm = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: false, vertexShader: 'varying float vH; varying float vTop; void main() { vH = position.y; vTop = normal.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying float vH; varying float vTop; void main() { float l = vH - ' + (H * 0.72).toFixed(3) + '; vec3 c = vec3(0.03, 0.034, 0.06) * (0.7 + 0.5 * vTop) + vec3(0.04, 0.7, 0.75) * exp(-l * l * 900.0) * (1.0 - vTop) * 0.9; gl_FragColor = vec4(c, 1.0); }' });
+          for (const g of [new THREE.CylinderGeometry(R1, R1, H, seg, 1, true).translate(0, H / 2, 0), new THREE.CylinderGeometry(R0, R0, H, seg, 1, true).translate(0, H / 2, 0), new THREE.RingGeometry(R0, R1, seg).rotateX(-Math.PI / 2).translate(0, H, 0)]) this.ground.add(new THREE.Mesh(g, wm)); }
+        const hl = Number(this.ground.material.defines.HAV); if (hl >= 3 && qh.get('havrefl') !== '0') { const sz = this.renderer.getDrawingBufferSize(new THREE.Vector2()), k = hl >= 4 ? 1 : 0.5; // High: halv upplösning, Ultra: full
+          this.havRT = new THREE.WebGLRenderTarget(Math.max(64, Math.round(sz.x * k)), Math.max(64, Math.round(sz.y * k)), { type: THREE.HalfFloatType }); this.ground.material.uniforms.uHavRefl.value = this.havRT.texture; this.ground.material.defines.HAVREFL = 1; } console.info('[stad] hav, nivå ' + this.ground.material.defines.HAV); }
+      if (import.meta.env.DEV && new URLSearchParams(location.search).has('kvarter')) this.loadBlocks(); // dev-provläge: Neon City – Metropolitan Core (kvarter mellan rondellen och ytterringen); måste ligga före första stadsplanen
+      this.loadMetro(); // blockhusen byggs inte alls
       this.loadHq(); // Project Phantom i stadens mitt
-      if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(location.search).get('holo') === '0')) { this.signs = makeCitySigns(planMetropolis(RADIUS), this.renderer.capabilities.getMaxAnisotropy()); this.scene.add(this.signs.mesh); } // Living City: företagsskyltar, PC, bana 1; dev: &holo=0 stänger av
+      if (!IS_MOBILE && !(import.meta.env.DEV && this.blocksOn) && !(import.meta.env.DEV && new URLSearchParams(location.search).get('holo') === '0')) { this.signs = makeCitySigns(planMetropolis(RADIUS), this.renderer.capabilities.getMaxAnisotropy()); this.scene.add(this.signs.mesh); } // Living City: företagsskyltar, PC, bana 1; dev: &holo=0 stänger av
     }
     else {
       const buildings = cityBuildings(RADIUS);
@@ -1937,7 +1949,7 @@ export class Renderer {
           { vec3 hc = texture2D(map, vMapUv).rgb; float hi = max(hc.r, max(hc.g, hc.b));
             float tq = smoothstep(0.08, 0.30, min(hc.g, hc.b) - hc.r); // turkosa ljuskanaler: grönt och blått tydligt över rött
             float lamp = smoothstep(0.82, 1.0, sin(vHqP.x * 120.0)) * smoothstep(-0.2, -0.12, vHqP.y) + step(vHqP.z, -0.06) * (0.35 * smoothstep(0.8, 1.0, sin(vHqP.z * 150.0)) - 0.25 * step(fract(vHqP.z * 22.0), 0.08)); // tunneln: ljusband och panelskarvar tvärs körriktningen // armaturrader i hangartaket
-            totalEmissiveRadiance += hc * vec3(0.85, 0.95, 1.1) * 0.13 * (1.0 - hqHang) * (0.55 + 0.9 * smoothstep(-0.05, 0.25, vHqP.y)) + vec3(0.04, 0.9, 0.86) * tq * (0.5 + hi) * 1.35 + vec3(0.76, 0.87, 1.0) * hqHang * (1.0 - hqTun) * (0.1 + 0.42 * hi + 0.7 * lamp) * mix(0.16, 1.0, smoothstep(-0.04, 0.2, vHqP.z)) + vec3(0.76, 0.87, 1.0) * hqTun * (0.012 + 0.55 * step(-0.1915, vHqP.y) * smoothstep(0.55, 1.0, sin(vHqP.z * 110.0)) * smoothstep(0.0, 0.05, 0.16 - abs(abs(vHqP.x) - 0.6))) + vec3(0.04, 0.9, 0.86) * hqEdge * 0.85; }
+            totalEmissiveRadiance += hc * vec3(0.85, 0.95, 1.1) * 0.13 * ${import.meta.env.DEV && this.blocksOn ? '(1.0 + 2.2 * (1.0 - smoothstep(-0.3, -0.02, vHqP.z)))' : '1.0'} * (1.0 - hqHang) * (0.55 + 0.9 * smoothstep(-0.05, 0.25, vHqP.y)) + vec3(0.04, 0.9, 0.86) * tq * (0.5 + hi) * 1.35 + vec3(0.76, 0.87, 1.0) * hqHang * (1.0 - hqTun) * (0.1 + 0.42 * hi + 0.7 * lamp) * mix(0.16, 1.0, smoothstep(-0.04, 0.2, vHqP.z)) + vec3(0.76, 0.87, 1.0) * hqTun * (0.012 + 0.55 * step(-0.1915, vHqP.y) * smoothstep(0.55, 1.0, sin(vHqP.z * 110.0)) * smoothstep(0.0, 0.05, 0.16 - abs(abs(vHqP.x) - 0.6))) + vec3(0.04, 0.9, 0.86) * hqEdge * 0.85; }
           #endif`); };
         if (lite) { const lm = new THREE.MeshLambertMaterial({ map: mat.map, normalMap: mat.normalMap, specularMap: mat.metalnessMap, envMap: env, side: mat.side, fog: false }); lm.color.copy(mat.color); lm.envMapIntensity = mat.envMapIntensity; lm.normalScale.copy(mat.normalScale); lm.onBeforeCompile = hook; lm.customProgramCacheKey = () => 'projectphantomlite' + (scene ? 's' : ''); m.material = lm; }
         else { mat.onBeforeCompile = hook; mat.customProgramCacheKey = () => 'projectphantom8' + (scene ? 's' : ''); mat.needsUpdate = true; } });
@@ -1959,7 +1971,8 @@ export class Renderer {
         cx.globalCompositeOperation = 'lighter'; for (const hx of [0.5 - 0.3 / 1.1, 0.5 + 0.3 / 1.1]) { const gr = cx.createRadialGradient(hx * 512, 128, 4, hx * 512, 128, 125); gr.addColorStop(0, 'rgba(200,222,255,0.95)'); gr.addColorStop(0.45, 'rgba(120,150,200,0.32)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 512, 128); }
         const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; const d = 6;
         const spill = new THREE.Mesh(new THREE.PlaneGeometry(HQ_W * 1.1, d), new THREE.MeshBasicMaterial({ map: tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, color: new THREE.Color(1.2, 1.2, 1.2) }));
-        spill.rotation.x = -Math.PI / 2; spill.position.set(0, groundY + 0.05, (box.max.z - c.z) * kz + d / 2 - 0.4); spill.renderOrder = 2; wrap.add(spill); } // bildens nederkant (ljusast) hamnar närmast fronten
+        spill.rotation.x = -Math.PI / 2; spill.position.set(0, groundY + 0.05, (box.max.z - c.z) * kz + d / 2 - 0.4); spill.renderOrder = 2; wrap.add(spill);
+        if (import.meta.env.DEV && this.blocksOn) { const back = spill.clone(); back.rotation.z = Math.PI; back.position.z = (box.min.z - c.z) * kz - d / 2 + 0.4; wrap.add(back); } } // kvartersprovläget: samma ljusspill bakom byggnaden (vid de bakre portarna), så den syns bakifrån; byggnaden själv är orörd // bildens nederkant (ljusast) hamnar närmast fronten
       wrap.visible = this.ground.visible; this.hq = wrap; this.scene.add(wrap);
       console.info(`[stad] Project Phantom, nivå ${tier}: ${(size.x * kx).toFixed(1)} × ${(size.z * kz).toFixed(1)} enheter, höjd ${(size.y * ky).toFixed(2)}`);
     }).catch((e) => console.warn('[stad] Project Phantom kunde inte laddas', e));
@@ -1971,6 +1984,38 @@ export class Renderer {
   }
 
   /** Bana 1: metropolen laddas i bakgrunden. Nivå: ?stad=lag|medel|hog, annars mobil = låg, kraftigt grafikkort = hög, annars medel. Misslyckas laddningen ritas blockhusen i stället. */
+  /** Dev-provläget ?kvarter: kvartershusen planeras, en del av höghusen flyttas in bland dem (samma plan för byggnader, skyltar och skuggor), och husen laddas i bakgrunden. &kvarterbudget=1 visar den föreslagna högre triangelbudgeten för High/Ultra, &kvartertorn=0 låter alla höghus stå kvar. */
+  private blocksOn = false;
+  private havOn = false;
+  private havRT: THREE.WebGLRenderTarget | null = null;
+  private havCam: THREE.PerspectiveCamera | null = null;
+  /** Provläget &hav=1, High och Ultra: scenen ritas en gång till ur kamerans spegelbild under vattenytan; vattnet läser bilden som spegling. */
+  private renderHavReflection(): void {
+    if (!import.meta.env.DEV) return; // bara dev: koden rensas ur produktionsbygget
+    const rt = this.havRT; if (!rt || !this.ground.visible) return;
+    const cam = this.camera, v = (this.havCam ??= new THREE.PerspectiveCamera()), gy = this.ground.position.y, pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
+    cam.updateMatrixWorld(); cam.matrixWorld.decompose(pos, quat, scl);
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(quat), upv = new THREE.Vector3(0, 1, 0).applyQuaternion(quat), tgt = pos.clone().add(dir);
+    v.position.set(pos.x, 2 * gy - pos.y, pos.z); v.up.set(upv.x, -upv.y, upv.z); v.lookAt(tgt.x, 2 * gy - tgt.y, tgt.z);
+    v.projectionMatrix.copy(cam.projectionMatrix); v.projectionMatrixInverse.copy(cam.projectionMatrixInverse); v.updateMatrixWorld();
+    (this.ground.material.uniforms.uHavTM.value as THREE.Matrix4).set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(v.projectionMatrix).multiply(v.matrixWorldInverse);
+    const prev = this.renderer.getRenderTarget(); this.ground.visible = false;
+    this.renderer.setRenderTarget(rt); this.renderer.clear(); this.renderer.render(this.scene, v); this.renderer.setRenderTarget(prev); this.ground.visible = true;
+  }
+  private blocks: THREE.Group | null = null; private blocksUpd: ((x: number, z: number) => void) | null = null;
+  private loadBlocks(): void {
+    if (!import.meta.env.DEV) return; // bara dev: koden rensas ur produktionsbygget
+    const qp = new URLSearchParams(location.search), plan = planBlocks();
+    if (qp.get('kvartertorn') !== '0') setPlanHook((p) => spreadTowers(p, plan));
+    this.blocksOn = true; setSignCap(0.62); // höghusens skyltar växer inte med de förstorade husen
+    const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName());
+    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS) })).then((b) => {
+      this.blocks = b.group; this.blocksUpd = b.update; b.group.visible = this.city.visible; this.scene.add(b.group);
+      if (qp.has('debug')) (window as unknown as { __blockStats?: () => unknown }).__blockStats = () => ({ hus: b.instances, trianglar: b.triangles(), ritanrop: b.drawCalls() });
+      console.info(`[stad] kvarter: ${b.instances} hus, ${b.triangles()} trianglar (+ ${b.propTriangles} gatumiljö), ${b.drawCalls()} ritanrop, nivå ${tier}`);
+    }).catch((e) => console.warn('[stad] kvarteren kunde inte laddas', e));
+  }
+
   private loadMetro(): void {
     const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName());
     import('./citymetrorender').then((m) => m.loadCityMetro(this.renderer, RADIUS, tier, location.search, GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined)).then((t) => {
@@ -1978,6 +2023,7 @@ export class Renderer {
       this.ground.material.uniforms.uDetail.value = t.tier === 'lag' ? 0 : t.tier === 'hog' ? 2 : 1; // vägnätets detaljnivå följer stadens
       if (new URLSearchParams(location.search).has('debug')) (window as unknown as { __cityStats?: () => unknown }).__cityStats = () => t.stats(this.camera);
       console.info(`[stad] metropol, nivå ${t.tier}, ${t.count} byggnader`);
+      if (import.meta.env.DEV && this.blocksOn) t.group.traverse((o) => { const u = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData?.uniforms as Record<string, { value: number }> | undefined; if (u?.uRim) { u.uRim.value = 0.28; u.uAlbedo.value = 1.9; u.uNeon.value *= 0.72; for (const k of ['uP0', 'uP1']) { const v = u[k].value as unknown as THREE.Vector3; if (v.y > v.x) v.set(0.16, 0.62, 1.0); else v.set(0.6, 0.16, 0.72); } /* neonbalans: svagare neon och kantglöd, grönt mot isblå turkos, mjukare magenta; fasaderna ljusare så glas och metall syns */ } }); // kvartersprovläget: höghusens siluetter och fasader ljusare, så de bortre inte blir svarta
       if (GFX.shadows !== 'off') import('./cityshadows').then((m) => { const sp = this.sun.position, sh = m.makeCityShadows(planMetropolis(RADIUS), METRO_Y - 0.22, Math.min(1.4, Math.hypot(sp.x, sp.z) / Math.max(0.5, sp.y)), GFX.shadows === 'high' ? 0.62 : 0.5); sh.mesh.visible = this.ground.visible; this.cityShadows = sh; this.scene.add(sh.mesh); console.info('[stad] skuggor: ' + GFX.shadows); });
     }).catch((e) => {
       console.warn('[stad] metropolen kunde inte laddas, blockhusen ritas i stället', e);
@@ -2247,17 +2293,19 @@ export class Renderer {
     if (this.cloakWarm > 0 && this.shipMesh && this.shipMesh.visible && !this.cloakPass.enabled) { // förvärmning bakom laddningen: Stealth-passets egen maskritning körs tre gånger mot sin lilla målbild (ingenting visas: styrkan nollställs direkt, så utdatasteget läser inte masken)
       this.cloakWarm--; this.cloakPass.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, null as unknown as THREE.WebGLRenderTarget); this.cloakPass.setStrength(false);
     }
+    if (import.meta.env.DEV && this.havRT) this.renderHavReflection();
     this.composer.render();
   }
 
   private zoomed = false;
   /** Testläge (bara dev, &ram=kant): projektionen skjuts nedåt (bara en bildförskjutning via setViewOffset, kameraavstånd och FOV orörda) så att ringvägens främsta yttre kant hamnar ca 7,5 px över nederkanten. */
-  private readonly ramKant = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('ram') === 'kant';
+  private readonly havKant = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('havkant') === '1'; // dev-provläge: samma bildförskjutning, men så att kajens ytterkant hamnar 4 % över nederkanten (vattenremsa i förgrunden)
+  private readonly ramKant = import.meta.env.DEV && typeof location !== 'undefined' && (this.havKant || new URLSearchParams(location.search).get('ram') === 'kant');
   private kantDy = 0;
   private applyKant(): void {
     const fr = this.frameRect(), tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const cur = -(this.camY - (CITY_BASE_Y - 0.22)) / ((this.camDist - 3.6) * tanV); // ringvägens närkant (radie 51,6) i bildens y-koordinat (−1 = nederkant)
-    const dy = Math.max(0, ((cur - (-(1 - (2 * 7.5) / fr.h))) / 2) * fr.h); // pixlar nedåt
+    const cur = -(this.camY - (CITY_BASE_Y - 0.22)) / ((this.camDist - (this.havKant ? 4.7 : 3.6)) * tanV); // ringvägens närkant (radie 51,6) i bildens y-koordinat (−1 = nederkant)
+    const dy = Math.max(this.havKant ? -0.2 * fr.h : 0, ((cur - (-(1 - (2 * (this.havKant ? 0.04 * fr.h : 7.5)) / fr.h))) / 2) * fr.h); // havkant: bilden får även skjutas uppåt (högst 20 % av höjden) // pixlar nedåt
     if (!this.camera.view?.enabled || Math.abs(dy - this.kantDy) > 0.01) { this.camera.setViewOffset(fr.w, fr.h, 0, -dy, fr.w, fr.h); this.kantDy = dy; }
   }
 

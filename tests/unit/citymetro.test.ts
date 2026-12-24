@@ -8,6 +8,17 @@ const plan = planMetropolis(R);
 
 describe('metropol: plan', () => {
   it('är deterministisk', () => { expect(planMetropolis(R)).toEqual(plan); });
+  it('variation utan kopior: samma antal byggnader per rad som förut, och ingen har samma modell som sin granne i raden (hela varvet)', () => {
+    expect([0, 1, 2].map((r) => plan.filter((b) => b.row === r).length)).toEqual([207, 182, 163]);
+    for (let r = 0; r < 3; r++) { const row = plan.filter((b) => b.row === r); for (let i = 0; i < row.length; i++) expect(row[i].model, 'rad ' + r + ' plats ' + i).not.toBe(row[(i + 1) % row.length].model); }
+  });
+  it('få kopior mellan raderna: högst var åttonde byggnad har samma modell som närmaste byggnad i raden framför', () => {
+    let same = 0, n = 0; for (let r = 1; r < 3; r++) { const front = plan.filter((b) => b.row === r - 1); for (const b of plan.filter((x) => x.row === r)) { let best = front[0]; for (const f of front) if (Math.abs(f.theta - b.theta) < Math.abs(best.theta - b.theta)) best = f; n++; if (best.model === b.model) same++; } }
+    expect(same / n).toBeLessThan(0.125);
+  });
+  it('orienteringen varierar i hela kvartsvarv från fasadriktningen, och varje rad använder minst tre olika vridningar', () => {
+    for (let r = 0; r < 3; r++) { const seen = new Set<number>(); for (const b of plan.filter((x) => x.row === r)) { const q = (b.yaw - b.theta - MODELS[b.model].frontYaw) / (Math.PI / 2); expect(Math.abs(q - Math.round(q))).toBeLessThan(1e-9); seen.add(((Math.round(q) % 4) + 4) % 4); } expect(seen.size).toBeGreaterThanOrEqual(3); }
+  });
   it('har rimligt antal byggnader (inte uppblåst)', () => { expect(plan.length).toBeGreaterThan(300); expect(plan.length).toBeLessThan(700); });
   it('använder alla fyra modeller och alla tre rader', () => {
     expect(new Set(plan.map((b) => b.model)).size).toBe(4); expect(new Set(plan.map((b) => b.row)).size).toBe(3);

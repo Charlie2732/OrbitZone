@@ -113,11 +113,82 @@ export function makeCityMaterial(): THREE.MeshStandardMaterial {
  * Bana 1: mörk mark under och utanför cylindern, ut mot horisonten. Ett enda plan med shader (ingen modell, inga ljuskällor):
  * slät, mörk mark med svag lila glöd, utspridda ljuspunkter som gatljus och lite lila dimma närmast husen (inga linjer). Allt bleknar med avståndet.
  */
+/** Vattnets normalkarta (dev-provläget &hav=1): 256 × 256, sömlös, byggd en gång av 48 vågor i slumpade riktningar och storlekar (fast frö). R och G är ytans lutning, B en mjuk variation. Mipmap och anisotropisk filtrering. */
+export function makeWaterNormals(aniso: number): THREE.DataTexture {
+  const S = 256, d = new Uint8Array(S * S * 4), hx = new Float32Array(S * S), hy = new Float32Array(S * S), hb = new Float32Array(S * S);
+  let seed = 977; const rnd = (): number => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  for (let w = 0; w < 48; w++) {
+    const len = 2 + 22 * rnd() * rnd(), an = rnd() * Math.PI * 2, kx = Math.round(len * Math.cos(an)), ky = Math.round(len * Math.sin(an)), k = Math.hypot(kx, ky); if (k < 1) continue;
+    const a = 1 / (k ** 1.1), ph = rnd() * Math.PI * 2, low = k < 4;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const t = 2 * Math.PI * (kx * x + ky * y) / S + ph, sn = Math.sin(t) * a; hx[y * S + x] -= sn * kx; hy[y * S + x] -= sn * ky; if (low) hb[y * S + x] += Math.cos(t) * a; }
+  }
+  let m = 0, mb = 0; for (let i = 0; i < S * S; i++) { m = Math.max(m, Math.abs(hx[i]), Math.abs(hy[i])); mb = Math.max(mb, Math.abs(hb[i])); }
+  for (let i = 0; i < S * S; i++) { d[i * 4] = 127.5 + 127.5 * hx[i] / m; d[i * 4 + 1] = 127.5 + 127.5 * hy[i] / m; d[i * 4 + 2] = 127.5 + 127.5 * hb[i] / (mb || 1); d[i * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; return t;
+}
+/** Dev-provläget &hav=1: hav och kajkant i markens egen shader (ingen ny geometri, inget nytt ritanrop). Nivå 1 Low, 2 Medium, 3 High, 4 Ultra. Tom i produktionsbygget. */
+const HAV_GLSL = import.meta.env.DEV ? `
+        float havK = 1.0;
+        #if HAV > 0
+        { // hav och kajkant utanför den yttre ringvägen (provläget &hav=1): allt räknas i stadens vridna ram, så vattnet följer staden
+          float aq = 0.03 + dCam * 0.0016, inQ = smoothstep(51.6 - aq, 51.6 + aq, r), inW = smoothstep(52.7 - aq, 52.7 + aq, r);
+          if (inQ > 0.0) {
+            float q1 = r - 52.38, q2 = r - 51.78;
+            if (inW < 1.0) { float qa = atan(p.y, p.x);
+            vec3 qc = vec3(0.024, 0.026, 0.05) * (0.8 + 0.2 * step(0.05, fract(qa * 57.2958))) * (0.75 + 0.25 * smoothstep(51.9, 52.2, r)); // mörkt kajdäck i plattor
+            qc += vec3(0.05, 0.85, 0.8) * (exp(-q1 * q1 * 260.0) * 0.6 * step(0.08, fract(qa * 28.6479)) + exp(-q2 * q2 * 400.0) * 0.1) * vis; // infälld turkos ljuslist
+            col = mix(col, qc, inQ); }
+            float cr2 = cos(uCityRot), sr2 = sin(uCityRot); vec3 Vw = normalize(cameraPosition - vWorld), V = vec3(Vw.x * cr2 - Vw.z * sr2, Vw.y, Vw.z * cr2 + Vw.x * sr2);
+            float tw = uTime;
+            // krusningar: samma normalkarta läst i flera skalor och riktningar som driver åt olika håll (mipmap och anisotropisk filtrering ger korta, brutna streck i stället för ränder)
+            vec2 g = (texture2D(uHavN, p * 0.043 + tw * vec2(0.011, 0.006)).rg - 0.5) * 1.5 + (texture2D(uHavN, vec2(p.y, -p.x) * 0.019 + tw * vec2(-0.004, 0.007)).gr - 0.5) * vec2(-1.7, 1.7);
+            #if HAV > 1
+            g += (texture2D(uHavN, (p * 0.8 + vec2(p.y, -p.x) * 0.6) * 0.09 + tw * vec2(0.017, -0.013)).rg - 0.5) * 0.9;
+            #endif
+            #if HAV > 3
+            g += (texture2D(uHavN, (p * 0.6 - vec2(p.y, -p.x) * 0.8) * 0.21 + tw * vec2(-0.025, 0.02)).rg - 0.5) * 0.5;
+            g *= 0.8 + 0.5 * texture2D(uHavN, p * 0.004 + tw * 0.0015).b; // lugnare och krabbare stråk omväxlande
+            #endif
+            vec3 N = normalize(vec3(-g.x, 1.0, -g.y)), R = reflect(-V, N); R.y = abs(R.y) + 0.004;
+            float nv = max(dot(N, V), 0.0), fr = 1.0 - nv, F = 0.04 + 0.96 * fr * fr * fr * fr * fr;
+            vec3 deep = mix(vec3(0.003, 0.016, 0.07), vec3(0.008, 0.012, 0.065), 0.5 + 0.5 * sin(p.x * 0.031 + p.y * 0.023)); // mörkblått hav, svagt violett i stråk
+            float gl = exp(-R.y * 16.0);
+            vec3 sky = vec3(0.012, 0.035, 0.13) + vec3(0.2, 0.05, 0.46) * gl * 0.3; // natthimlen och horisontens lila ljusband
+            // horisontens ljus speglas som lodräta, brutna stråk: glesa ljuspelare efter speglingens riktning i världen
+            float az = atan(R.z, R.x) - uCityRot, cs = sin(az * 97.0) + sin(az * 61.0 + 1.3) + sin(az * 173.0 + 2.1);
+            vec3 streak = mix(vec3(1.0, 0.12, 0.85), vec3(0.1, 0.8, 1.0), step(0.2, sin(az * 29.0 + 0.7))) * smoothstep(1.0, 2.1, cs) * exp(-R.y * 7.0) * 0.55;
+            vec3 refl = vec3(0.0);
+            #if HAV > 2
+            { vec2 D = R.xz; float dl = length(D); D /= max(dl, 0.0001); float b = dot(p, D), disc = b * b - (r * r - 2550.25); // speglad stråle mot stadens ljusband (cirkel med radie 50,5)
+              if (disc > 0.0 && b < 0.0) { float t = -b - sqrt(disc), h = t * R.y / max(dl, 0.0001); vec2 hp = p + D * t; float ha = atan(hp.y, hp.x);
+                refl = (vec3(1.0, 0.52, 0.14) * (0.55 + 0.45 * sin(ha * 31.0 + 1.0)) + vec3(0.05, 0.85, 0.9) * (0.35 + 0.35 * sin(ha * 17.0 + 2.0)) + vec3(0.9, 0.1, 0.75) * (0.3 + 0.3 * sin(ha * 11.0 + 4.0))) * exp(-h * 0.3) * smoothstep(-0.1, 0.35, h) * 0.3 * exp(-t * 0.018); } }
+            #endif
+            #if HAV > 1
+            { float va = atan(V.z, V.x), k = exp(-(r - 52.7) * 0.05) * (0.25 + 1.6 * gl); // stadens ljus i vattnet närmast kajen: turkosa, lila och gyllene stråk i blickens riktning, brutna av krusningarna
+              refl += (vec3(1.0, 0.5, 0.13) * smoothstep(0.2, 0.9, sin(va * 53.0 + 1.0)) + vec3(0.05, 0.8, 0.85) * smoothstep(0.3, 0.9, sin(va * 37.0 + 2.6)) + vec3(0.85, 0.1, 0.75) * smoothstep(0.3, 0.9, sin(va * 23.0 + 4.4))) * k * 0.22; }
+            #else
+            refl += vec3(0.35, 0.4, 0.4) * exp(-(r - 52.7) * 0.05) * (0.25 + 1.6 * gl) * 0.12; // lätt nivå: stadens sken utan färgstråk
+            #endif
+            #ifdef HAVREFL
+            { vec4 rc = uHavTM * vec4(vWorld, 1.0); vec2 ruv = rc.xy / rc.w + vec2(g.x * 0.004, -(R.y - V.y) * 0.11); // riktig scenreflektion (High och Ultra): staden och horisonten speglade i en egen bild, bruten av krusningarna
+              vec3 scn = (texture2D(uHavRefl, clamp(ruv, 0.002, 0.998)).rgb + texture2D(uHavRefl, clamp(ruv + vec2(0.0, 0.035 * gl), 0.002, 0.998)).rgb) * 0.5; // två prov i höjdled drar ut ljusen till stråk
+              sky = mix(sky, scn * vec3(0.7, 0.8, 1.0) + vec3(0.008, 0.024, 0.09), 0.6); streak *= 0.7; refl *= 0.5; }
+            #endif
+            vec3 wc = mix(deep, sky + streak, F) + refl * (0.2 + 0.8 * F);
+            wc += vec3(0.03, 0.5, 0.48) * exp(-(r - 52.7) * 1.1) * 0.2 * (0.5 + 2.0 * gl) * vis; // kajens turkosa list speglas närmast kanten
+            #if HAV > 3
+            wc += vec3(0.0, 0.03, 0.05) * max(g.x + g.y, 0.0) * (1.0 - F) * 2.5; // ljus som sprids i vågkammarna
+            wc += vec3(0.1, 0.14, 0.18) * exp(-(r - 52.7) * 6.0) * (0.5 + 2.0 * abs(g.x)) * 0.3; // svag skumrand mot kajen
+            #endif
+            col = mix(col, wc, inW); havK = 1.0 - 0.75 * inW; // vattnet behåller sin struktur ut mot horisonten
+          }
+        }
+        #endif` : '';
 export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
     uniforms: { uCityRot: { value: 0 }, uSky: { value: 0 }, uRadius: { value: radius }, uRoads: { value: (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q && q.has('vagar') ? Number(q.get('vagar')) : 1; })() }, uDetail: { value: 1 }, uInfra: { value: import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('infra') === '0' ? 0 : 1 }, uRoadMap: { value: makeRoadMask() } }, // uRoads: ?vagar= styrka (0 = av), uDetail: 0 låg, 1 medel, 2 hög
     vertexShader: 'varying vec3 vWorld; void main() { vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
-    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra, uCityRot; uniform sampler2D uRoadMap;
+    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra, uCityRot; uniform sampler2D uRoadMap;${import.meta.env.DEV ? ' uniform float uTime; uniform sampler2D uHavN; uniform sampler2D uHavRefl; uniform mat4 uHavTM;' : ''}
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
         vec2 p = vWorld.xz; { float cr = cos(uCityRot), sr = sin(uCityRot); p = vec2(p.x * cr - p.y * sr, p.y * cr + p.x * sr); } // markens mönster (vägnät och arenagolv) vrids med stadsringen (render.ts, CITY_RATE); 0 = oförändrat
@@ -157,11 +228,13 @@ export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, 
         col += lc * dotL * 0.9 * exp(-dCam * 0.007);
         // lila dimma närmast husen
         col += vec3(0.1, 0.035, 0.22) * exp(-abs(r - uRadius) * 0.07) * (r > uRadius ? 0.4 : 0.2) * (1.0 - 0.8 * infraDark);
-        col = mix(col, mix(vec3(0.004, 0.004, 0.012), vec3(0.085, 0.036, 0.13), uSky), smoothstep(mix(250.0, 80.0, uSky), 480.0, dCam)); // ut mot horisonten: mörkt (med panoramabakgrunden: samma violetta ton som texturens nedre del, ingen svart linje)
+${HAV_GLSL}
+        col = mix(col, mix(vec3(0.004, 0.004, 0.012), vec3(0.085, 0.036, 0.13), uSky), smoothstep(mix(250.0, 80.0, uSky), 480.0, dCam)${import.meta.env.DEV ? ' * havK' : ''}); // ut mot horisonten: mörkt (med panoramabakgrunden: samma violetta ton som texturens nedre del, ingen svart linje)
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
   });
+  if (import.meta.env.DEV) { mat.defines = { ...mat.defines, HAV: 0 }; mat.uniforms.uTime = { value: 0 }; mat.uniforms.uHavN = { value: null }; mat.uniforms.uHavRefl = { value: null }; mat.uniforms.uHavTM = { value: new THREE.Matrix4() }; } // provläget &hav=1 (render.ts sätter nivån 1–4); 0 = marken exakt som förut
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), mat);
   mesh.position.y = CITY_BASE_Y - 0.22; // strax under husens fot och under golvglöden
   mesh.frustumCulled = false;
