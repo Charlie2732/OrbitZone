@@ -12,7 +12,8 @@ describe('stadens vägnät', () => {
   it('rondellen, armarna och ringen hänger ihop (överlappar) så att kanterna kan döljas vid korsningarna', () => {
     expect(ROAD.armIn).toBeLessThan(ROAD.hub + ROAD.hubHalf); // armen börjar inne i rondellens väg
     expect(ROAD.armOut).toBeGreaterThan(ROAD.ring - ROAD.ringHalf); // och slutar inne i ringen
-    expect(ROAD.swirlFrom).toBeGreaterThan(ROAD.hub); expect(ROAD.swirlTo).toBeLessThanOrEqual(ROAD.armOut);
+    expect(ROAD.swirlFrom).toBeLessThan(ROAD.swirlTo); expect(ROAD.swirlFrom).toBeLessThan(ROAD.armOut); expect(ROAD.swirlTo).toBeGreaterThan(ROAD.armIn); // vridningen pågår längs armens synliga sträcka (rondellen ligger nu utanför vridningens början)
+    expect(ROAD.swirlTo).toBeLessThanOrEqual(ROAD.armOut);
   });
   it('vägarna är smalare än avståndet mellan rondell och ring, och lagom svängda', () => {
     expect(ROAD.armHalf * 2).toBeLessThan(ROAD.ring - ROAD.hub);

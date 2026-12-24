@@ -54,6 +54,7 @@ import { makeHypershiftFx, type HypershiftFx } from './hypershiftfx';
 import { hyperActiveT, hyperOffT } from './hypershiftdemo';
 import { hyperHud } from './hud';
 import { makeCityTraffic, type CityTraffic } from './citytraffic';
+import { HQ_GATE } from './cityroads';
 import { makeCitySigns, type CitySigns } from './citysigns';
 import type { ShipDef } from './ships';
 import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP, GEM_L1_SIZE } from './enemies';
@@ -192,6 +193,7 @@ export const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(point
 /** Fienderna ritas lite större på telefon, så de syns när kameran backat ut på en smal skärm. */
 const MOBILE_ENEMY_SCALE = IS_MOBILE ? 1.35 : 1;
 const METRO_Y = -0.4; // stadens bashöjd (skyskrapornas fot); marken ligger 0,22 under
+const HQ_W = 30, HQ_D = 11.5, HQ_H = 7, HQ_SIGN_W = 17.2, HQ_SIGN_H = 1.3, HQ_YAW = 0; // Project Phantom (bana 1): mått 30 × 11,5 × 7 (bredd och djup i samma skala, höjden 69 % av likformig), skyltens storlek och vridning
 
 const cube = () => modelUnit() * 0.92;
 
@@ -490,7 +492,7 @@ export class Renderer {
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.ground = makeCityGround(RADIUS);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, this.ground, this.citySky.mesh];
-    if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('trafik') === '0')) { this.traffic = makeCityTraffic(); this.scene.add(this.traffic.mesh); } // Living City: trafik på inre ringen, PC, bana 1; dev: &trafik=0 stänger av
+    if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('trafik') === '0')) { this.traffic = makeCityTraffic(undefined, { ...HQ_GATE, cars: 5, speed: 4.2, lift: 0.2 }); this.scene.add(this.traffic.mesh); } // Living City: trafik på inre ringen, PC, bana 1; dev: &trafik=0 stänger av
     this.shock.setTurquoise(this.shipModel === 'klinga'); // Phantom: turkos gravitationsvåg i stället för eldvågen
     this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.carry, this.shock.mesh, this.plasmaStorm.mesh, this.rift.mesh, this.sand.group);
 
@@ -1770,6 +1772,7 @@ export class Renderer {
   private city!: THREE.Object3D;
   private towers: CityTowers | null = null; // ?stad=gammal: reserv, Meshy-tornen ovanpå husens sockel
   private life = new CityLife(); private mood = newMood(); // Living City: stadens stämning (se citylife.ts)
+  private hq: THREE.Object3D | null = null; // bana 1: Project Phantom i stadens mitt, innanför rondellen
   private cityShadows: { mesh: THREE.Mesh; setDir(x: number, z: number): void } | null = null; // skyskrapornas markskuggor (High och Ultra): skapas aldrig i Auto, Low eller Medium
   private metro: CityMetro | null = null; // bana 1: metropolen av fyra Meshy-byggnader (standard); laddas i bakgrunden
   private cylinder!: ReturnType<typeof makeCylinder>;
@@ -1860,6 +1863,7 @@ export class Renderer {
       if (this.cityPrev !== null) this.cityYaw = (this.cityYaw + (1 - CITY_RATE) * angleDiff(this.camTheta, this.cityPrev)) % (2 * Math.PI); this.cityPrev = this.camTheta;
       const a = this.cityYaw, c = Math.cos(a), s = Math.sin(a), p = this.camera.position;
       if (this.metro) this.metro.group.rotation.y = a; if (this.signs) { this.signs.mesh.rotation.y = a; this.signs.mesh.updateMatrix(); } if (this.traffic) { this.traffic.mesh.rotation.y = a; this.traffic.mesh.updateMatrix(); } this.ground.material.uniforms.uCityRot.value = a;
+      if (this.hq) { this.hq.rotation.y = a + HQ_YAW; this.hq.visible = this.ground.visible; }
       if (this.cityShadows) { const sp = this.sun.position, dx = -sp.x, dz = -sp.z, m = this.cityShadows.mesh; m.rotation.y = a; m.visible = this.ground.visible; this.cityShadows.setDir(dx * c - dz * s, dx * s + dz * c); } // skuggorna pekar bort från solen i världen, omräknat till stadens vridna rum
       this.cityCam.position.set(p.x * c - p.z * s, p.y, p.z * c + p.x * s); mcam = this.cityCam as unknown as THREE.Camera; // gallringen räknar i stadens eget rum
     }
@@ -1891,6 +1895,7 @@ export class Renderer {
   private writeTrack(): void {
     const mode = cityMode(location.search); // ?stad=: (standard) metropolen, gammal = blockhus + torn (reserv), ingen = bara blockhusen. Aldrig två system samtidigt.
     if (mode === 'metro') { this.city = new THREE.Group(); this.scene.add(this.city); this.loadMetro(); // blockhusen byggs inte alls
+      this.loadHq(); // Project Phantom i stadens mitt
       if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(location.search).get('holo') === '0')) { this.signs = makeCitySigns(planMetropolis(RADIUS), this.renderer.capabilities.getMaxAnisotropy()); this.scene.add(this.signs.mesh); } // Living City: företagsskyltar, PC, bana 1; dev: &holo=0 stänger av
     }
     else {
@@ -1904,6 +1909,60 @@ export class Renderer {
     this.scene.add(...this.rings);
     this.cylinder = makeCylinder(RADIUS, HEIGHT);
     this.scene.add(this.cylinder);
+  }
+
+  /** Dev-kandidat (&hq): Phantom HQ i stadens mitt. EN mesh (10 000 trianglar, ett ritanrop), modellens egna PBR-texturer; ljuset (turkosa kanaler, skylten, hangarerna) tas ur färgtexturen i materialets shaderkrok (modellen har ingen emissive-textur). Texturnivå: låg 512, medel 1024, hög originalet (4096). */
+  private loadHq(): void {
+    const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName()); // texturnivå som staden: 512, 1024 eller original (4096)
+    new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/project_phantom_pass' + (tier === 'hog' ? '' : tier === 'medel' ? '_1024' : '_512') + '.glb').then((gltf) => {
+      const g = gltf.scene, box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+      const kx = HQ_W / size.x, ky = HQ_H / size.y, kz = HQ_D / size.z; // modellen är 1,90 lång, 0,73 djup och 0,65 hög; fronten med skylten vetter mot +z
+      const aniso = gfxAniso(16, this.renderer.capabilities.getMaxAnisotropy()), scene = GFX.reflections === 'scene', env = scene ? this.sceneEnv('stad') : this.studioEnv ?? (this.studioEnv = this.makeStudioEnv());
+      g.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mat = m.material as THREE.MeshStandardMaterial;
+        for (const t of [mat.map, mat.normalMap, mat.metalnessMap]) if (t) t.anisotropy = aniso;
+        mat.fog = false; // stadens dimma gjorde byggnaden platt och suddig; den är stadens blickfång och ritas utan dimma
+        mat.color.setScalar(0.9); mat.envMap = env; mat.envMapIntensity = scene ? 2.6 : 2.3; mat.normalScale.setScalar(1.2);
+        const lite = tier !== 'hog'; // Auto, Low och Medium (512- och 1024-texturerna): enklare ljusmodell med samma texturer, miljöreflex och ljuskod. Den fysikbaserade ljusmodellen kostade ca 1 fps på Intel HD 520; High och Ultra behåller den.
+        const hook = (sh: { vertexShader: string; fragmentShader: string }): void => {
+          const aR = lite ? '/*HQR*/' : '#include <roughnessmap_fragment>', aM = lite ? '/*HQM*/' : '#include <metalnessmap_fragment>';
+          if (lite) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n float roughnessFactor = 1.0; float metalnessFactor = 1.0; vec3 hqAlb = vec3(0.0);')
+            .replace('#include <specularmap_fragment>', '#include <specularmap_fragment>\n { vec4 hqMR = texture2D(specularMap, vSpecularMapUv); roughnessFactor = hqMR.g; metalnessFactor = hqMR.b; }\n/*HQR*/\n/*HQM*/\n hqAlb = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - metalnessFactor;')
+            .replace('#include <envmap_fragment>', '#ifdef ENVMAP_TYPE_PMREM\n outgoingLight += mix(vec3(0.04), hqAlb, metalnessFactor) * getIBLRadiance(normalize(vViewPosition), normal, roughnessFactor);\n#endif');
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n varying vec3 vHqP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vHqP = position;');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n varying vec3 vHqP; float hqHang = 0.0; float hqTun = 0.0; float hqEdge = 0.0;')
+            .replace(aR, aR + '\n { float ax = abs(vHqP.x); hqHang = smoothstep(0.27, 0.31, ax) * (1.0 - smoothstep(0.84, 0.88, ax)) * (1.0 - smoothstep(-0.115, -0.09, vHqP.y)) * (1.0 - smoothstep(0.24, 0.275, vHqP.z)) * smoothstep(-0.075, -0.058, vHqP.z); hqTun = step(0.417, ax) * step(ax, 0.783) * step(vHqP.y, -0.187) * step(-0.316, vHqP.y) * step(-0.335, vHqP.z) * step(vHqP.z, -0.05); hqHang = max(hqHang, hqTun); { float fx = max(ax - 0.78, 0.42 - ax), fy = (vHqP.y + 0.19) * 0.69, fd = max(max(fx, fy), (fx + fy) * 0.74), rear = step(vHqP.z, -0.293) * step(-0.318, vHqP.y); float fr = rear * step(0.0, fd) * (1.0 - smoothstep(0.03, 0.034, fd)); diffuseColor.rgb *= 1.0 - 0.6 * fr * (0.7 + 0.3 * smoothstep(0.0, 0.03, fd)); roughnessFactor = mix(roughnessFactor, 0.45, fr); hqEdge = rear * smoothstep(-0.0015, 0.0, fd) * (1.0 - smoothstep(0.0035, 0.0055, fd)); } diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.056, 0.066) * (0.75 + 0.25 * step(0.1, fract(vHqP.z * 22.0))), hqTun); roughnessFactor = mix(roughnessFactor, 1.0, hqHang); }') // hangarernas inre: bakom portöppningarna i fronten, under taket
+            .replace(aM, aM + '\n metalnessFactor *= 1.0 - hqHang; // hangarernas inre speglar inte miljön: belysta matta ytor i kallvitt')
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          #ifdef USE_MAP
+          { vec3 hc = texture2D(map, vMapUv).rgb; float hi = max(hc.r, max(hc.g, hc.b));
+            float tq = smoothstep(0.08, 0.30, min(hc.g, hc.b) - hc.r); // turkosa ljuskanaler: grönt och blått tydligt över rött
+            float lamp = smoothstep(0.82, 1.0, sin(vHqP.x * 120.0)) * smoothstep(-0.2, -0.12, vHqP.y) + step(vHqP.z, -0.06) * (0.35 * smoothstep(0.8, 1.0, sin(vHqP.z * 150.0)) - 0.25 * step(fract(vHqP.z * 22.0), 0.08)); // tunneln: ljusband och panelskarvar tvärs körriktningen // armaturrader i hangartaket
+            totalEmissiveRadiance += hc * vec3(0.85, 0.95, 1.1) * 0.13 * (1.0 - hqHang) * (0.55 + 0.9 * smoothstep(-0.05, 0.25, vHqP.y)) + vec3(0.04, 0.9, 0.86) * tq * (0.5 + hi) * 1.35 + vec3(0.76, 0.87, 1.0) * hqHang * (1.0 - hqTun) * (0.1 + 0.42 * hi + 0.7 * lamp) * mix(0.16, 1.0, smoothstep(-0.04, 0.2, vHqP.z)) + vec3(0.76, 0.87, 1.0) * hqTun * (0.012 + 0.55 * step(-0.1915, vHqP.y) * smoothstep(0.55, 1.0, sin(vHqP.z * 110.0)) * smoothstep(0.0, 0.05, 0.16 - abs(abs(vHqP.x) - 0.6))) + vec3(0.04, 0.9, 0.86) * hqEdge * 0.85; }
+          #endif`); };
+        if (lite) { const lm = new THREE.MeshLambertMaterial({ map: mat.map, normalMap: mat.normalMap, specularMap: mat.metalnessMap, envMap: env, side: mat.side, fog: false }); lm.color.copy(mat.color); lm.envMapIntensity = mat.envMapIntensity; lm.normalScale.copy(mat.normalScale); lm.onBeforeCompile = hook; lm.customProgramCacheKey = () => 'projectphantomlite' + (scene ? 's' : ''); m.material = lm; }
+        else { mat.onBeforeCompile = hook; mat.customProgramCacheKey = () => 'projectphantom8' + (scene ? 's' : ''); mat.needsUpdate = true; } });
+      // PROJECT PHANTOM-skyltar: en stor ljusskylt över frontens skyltband och en motsvarande på bakväggen. Lägen uppmätta ur modellens geometri (frontbandet vid z 0,19–0,26 och y −0,06…0,03, bakväggen vid z −0,34).
+      { const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 232; const cx = cv.getContext('2d')!; cx.fillStyle = '#04070b'; cx.fillRect(0, 0, 2048, 232); cx.strokeStyle = 'rgba(40,235,225,0.9)'; cx.lineWidth = 8; cx.strokeRect(6, 6, 2036, 220);
+        cx.fillStyle = '#ffffff'; cx.font = '800 168px "Segoe UI", "Trebuchet MS", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText('PROJECT PHANTOM', 1024, 124, 1940);
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso;
+        const sm = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(0.8, 0.84, 0.84), fog: false, toneMapped: false }), sg = new THREE.PlaneGeometry(HQ_SIGN_W / kx, HQ_SIGN_H / ky);
+        const front = new THREE.Mesh(sg, sm); front.position.set(0, -0.04, 0.305); g.add(front); }
+      const groundY = METRO_Y - 0.22, depth = HQ_D; // markplanet (makeCityGround): byggnaden står på marken
+      g.position.set(-c.x * kx, groundY - box.min.y * ky, -c.z * kz); g.scale.set(kx, ky, kz);
+      const wrap = new THREE.Group(); wrap.add(g);
+      { // markkontakt: en mjuk mörk skugga på marken under och runt byggnaden (en plan yta, ingen ljuskälla eller skuggkarta)
+        const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const cx = cv.getContext('2d')!, gr = cx.createRadialGradient(128, 64, 8, 128, 64, 128); gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(0.62, 'rgba(0,0,0,0.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.setTransform(1, 0, 0, 0.5, 0, 32); cx.fillStyle = gr; cx.fillRect(0, -64, 256, 256);
+        const sh = new THREE.Mesh(new THREE.PlaneGeometry(HQ_W * 1.22, depth * 1.9), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, fog: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = groundY + 0.03; sh.renderOrder = -1; wrap.add(sh); }
+      { // kallvitt ljus som spiller ut på marken framför de två hangarerna och ett turkost sken längs fronten (en plan yta, additiv; ingen ljuskälla)
+        const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const cx = cv.getContext('2d')!; cx.fillStyle = '#000'; cx.fillRect(0, 0, 512, 128);
+        const band = cx.createLinearGradient(0, 128, 0, 0); band.addColorStop(0, 'rgba(20,150,140,0.5)'); band.addColorStop(0.35, 'rgba(10,70,66,0.16)'); band.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = band; cx.fillRect(0, 0, 512, 128);
+        cx.globalCompositeOperation = 'lighter'; for (const hx of [0.5 - 0.3 / 1.1, 0.5 + 0.3 / 1.1]) { const gr = cx.createRadialGradient(hx * 512, 128, 4, hx * 512, 128, 125); gr.addColorStop(0, 'rgba(200,222,255,0.95)'); gr.addColorStop(0.45, 'rgba(120,150,200,0.32)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 512, 128); }
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; const d = 6;
+        const spill = new THREE.Mesh(new THREE.PlaneGeometry(HQ_W * 1.1, d), new THREE.MeshBasicMaterial({ map: tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, color: new THREE.Color(1.2, 1.2, 1.2) }));
+        spill.rotation.x = -Math.PI / 2; spill.position.set(0, groundY + 0.05, (box.max.z - c.z) * kz + d / 2 - 0.4); spill.renderOrder = 2; wrap.add(spill); } // bildens nederkant (ljusast) hamnar närmast fronten
+      wrap.visible = this.ground.visible; this.hq = wrap; this.scene.add(wrap);
+      console.info(`[stad] Project Phantom, nivå ${tier}: ${(size.x * kx).toFixed(1)} × ${(size.z * kz).toFixed(1)} enheter, höjd ${(size.y * ky).toFixed(2)}`);
+    }).catch((e) => console.warn('[stad] Project Phantom kunde inte laddas', e));
   }
 
   private gpuName(): string {

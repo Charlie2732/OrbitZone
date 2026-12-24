@@ -3,7 +3,7 @@
 //   R vägytan (täckning × ytans ljushet: kantsten lite ljusare, mitten mörkare, svag variation)   G cyan kant   B magenta kant   A markeringar (streckad mittlinje, övergångsställen, rondellens streck)
 // Texturen täcker marken −MASK_EXT … +MASK_EXT (enheter) i x och z; allt utanför ligger på kanttexlarna som är 0 (clamp).
 import * as THREE from 'three';
-import { ROAD } from './cityroads';
+import { ROAD, HQ_GATE, gateDist } from './cityroads';
 
 export const MASK_EXT = 43.5;
 export const MASK_SIZE = 1024;
@@ -38,7 +38,7 @@ export function roadSample(x: number, z: number, aa: number, out: Float32Array |
   const mR = 1 - sstep(ROAD.ringHalf - aa, ROAD.ringHalf + aa, Math.abs(dR));
   const mC = 1 - sstep(ROAD.hubHalf - aa, ROAD.hubHalf + aa, Math.abs(dC));
   const plazaR = ROAD.hub - ROAD.hubHalf, plaza = 1 - sstep(plazaR - aa, plazaR + aa, r); // rondellens platta mitt
-  const road = Math.max(mA, mR, mC);
+  let road = Math.max(mA, mR, mC);
   const line = (d: number): number => Math.exp(-(d / W) * (d / W));
   const eA = line(Math.abs(dA) - ROAD.armHalf) * inArm * (1 - Math.max(mR, mC));
   const eR = line(Math.abs(dR) - ROAD.ringHalf) * (1 - mA);
@@ -52,7 +52,10 @@ export function roadSample(x: number, z: number, aa: number, out: Float32Array |
   const zebraZone = (r > ROAD.hub + ROAD.hubHalf + 0.4 && r < ROAD.hub + ROAD.hubHalf + 1.3) || (r < ROAD.ring - ROAD.ringHalf - 0.4 && r > ROAD.ring - ROAD.ringHalf - 1.3) ? 1 : 0;
   const zebra = mA * zebraZone * (Math.abs(dA) < ROAD.armHalf - 0.12 ? 1 : 0) * (fract(dA * 2.4) >= 0.5 ? 1 : 0) * 0.9;
   const ticks = plaza * (r > plazaR - 0.55 && r < plazaR - 0.12 ? 1 : 0) * (fract((phi / TAU) * 24) >= 0.72 ? 1 : 0) * 0.8;
-  const mark = dashA + dashR + zebra + ticks;
+  let mark = dashA + dashR + zebra + ticks;
+  { // vägarna mellan rondellen och Project Phantoms portar
+    const dK = gateDist(x, z), mK = 1 - sstep(HQ_GATE.half - aa, HQ_GATE.half + aa, dK); road = Math.max(road, mK);
+    cyan += line(dK - HQ_GATE.half) * (1 - mC) * 0.9; mark += mK * Math.exp(-((dK / 0.1) ** 2)) * (fract(Math.abs(z) * 0.9) >= 0.5 ? 1 : 0) * (1 - mC); }
   // ytan: inifrån räknat avstånd till närmaste kant (kantsten ljusare), mitten något mörkare, svag variation (slitage) i fläckar
   const inside = Math.max(mA ? ROAD.armHalf - Math.abs(dA) : -1, mR ? ROAD.ringHalf - Math.abs(dR) : -1, mC ? ROAD.hubHalf - Math.abs(dC) : -1);
   const kerb = 1 - sstep(0, 0.32, Math.max(0, inside)), v = hash(Math.floor(x * 3), Math.floor(z * 3)) - 0.5;

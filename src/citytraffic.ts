@@ -11,6 +11,8 @@ export const TRAFFIC_LANES = [
   { r: 41.55, speed: -5.4, cars: 16 },
 ] as const;
 export interface TrafficLane { r: number; speed: number; cars: number }
+/** Valfria slingor genom en byggnad (Project Phantom): rak väg x = ±gx genom byggnaden, cirkelbågar (rho) ut till rondellen (R) och rondellen tillbaka. Höger slinga kör fram → bak, vänster bak → fram. */
+export interface TrafficLoop { gx: number; rho: number; R: number; cx: number; cz: number; a0: number; cars: number; speed: number; lift: number }
 export const TRAFFIC_CAR_LEN = 0.55; // avstånd mellan fram- och bakljus (enheter)
 const PEAK_FRONT = 0.74, PEAK_REAR = 0.52; // under bloomtröskeln (0,8): ingen blomning
 
@@ -25,8 +27,9 @@ export function laneAngles(cars: number, seed: number): number[] {
   return out;
 }
 
-export function makeCityTraffic(lanes: readonly TrafficLane[] = TRAFFIC_LANES): CityTraffic {
-  const count = lanes.reduce((n, l) => n + l.cars, 0) * 2; // två ljus per fordon
+export function makeCityTraffic(lanes: readonly TrafficLane[] = TRAFFIC_LANES, loop?: TrafficLoop): CityTraffic {
+  const count = (lanes.reduce((n, l) => n + l.cars, 0) + (loop ? loop.cars * 2 : 0)) * 2; // två ljus per fordon
+  const L1 = loop ? 2 * loop.cz : 0, L2 = loop ? loop.rho * (Math.PI - loop.a0) : 0, L3 = loop ? loop.R * 2 * loop.a0 : 0, LL = L1 + 2 * L2 + L3; // slingans delar: rakt genom byggnaden, båge, rondell, båge
   const data = new Float32Array(count * 4); // radie, startvinkel, körfält, sort (0 fram, 1 bak)
   let k = 0;
   lanes.forEach((l, li) => {
@@ -34,14 +37,24 @@ export function makeCityTraffic(lanes: readonly TrafficLane[] = TRAFFIC_LANES): 
       data[k++] = l.r; data[k++] = a - (kind * Math.sign(l.speed) * TRAFFIC_CAR_LEN) / l.r; data[k++] = li; data[k++] = kind;
     }
   });
+  if (loop) for (let side = 0; side < 2; side++) for (const a of laneAngles(loop.cars, 131 + side * 17)) for (let kind = 0; kind < 2; kind++) {
+    data[k++] = 0; data[k++] = (a / TAU) * LL + kind * (side === 0 ? -1 : 1) * TRAFFIC_CAR_LEN; data[k++] = 2 + side; data[k++] = kind; }
+  const f = (v: number): string => v.toFixed(4);
+  const loopGl = loop ? `
+      vec3 loopPos(float d, float sx) { // läge (x, z) längs slingan och lyft över hangargolvet
+        if (d < ${f(L1)}) { float z = ${f(loop.cz)} - d; return vec3(${f(loop.gx)} * sx, z, 1.0 - smoothstep(6.3, 8.3, abs(z))); }
+        d -= ${f(L1)}; if (d < ${f(L2)}) { float a = 3.14159265 + d / ${f(loop.rho)}; return vec3((${f(loop.cx)} + ${f(loop.rho)} * cos(a)) * sx, -${f(loop.cz)} + ${f(loop.rho)} * sin(a), 0.0); }
+        d -= ${f(L2)}; if (d < ${f(L3)}) { float a = -${f(loop.a0)} + d / ${f(loop.R)}; return vec3(${f(loop.R)} * cos(a) * sx, ${f(loop.R)} * sin(a), 0.0); }
+        d -= ${f(L3)}; float a = ${f(loop.a0)} + d / ${f(loop.rho)}; return vec3((${f(loop.cx)} + ${f(loop.rho)} * cos(a)) * sx, ${f(loop.cz)} + ${f(loop.rho)} * sin(a), 0.0); }` : '';
   const geo = new THREE.PlaneGeometry(1, 1);
   geo.setAttribute('aCar', new THREE.InstancedBufferAttribute(data, 4));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uPhase: { value: new THREE.Vector2() }, uY: { value: CITY_BASE_Y - 0.22 + 0.07 } },
-    vertexShader: `attribute vec4 aCar; uniform vec2 uPhase; uniform float uY; varying vec2 vUv; varying float vKind;
+    uniforms: { uPhase: { value: new THREE.Vector2() }, uLoop: { value: 0 }, uY: { value: CITY_BASE_Y - 0.22 + 0.07 } },
+    vertexShader: `attribute vec4 aCar; uniform vec2 uPhase; uniform float uY; uniform float uLoop; varying vec2 vUv; varying float vKind;${loopGl}
       void main() {
         float a = aCar.y + (aCar.z < 0.5 ? uPhase.x : uPhase.y);
-        vec4 mv = viewMatrix * modelMatrix * vec4(cos(a) * aCar.x, uY, sin(a) * aCar.x, 1.0); // modelMatrix: trafiken vrids med stadsringen
+        vec3 wp = vec3(cos(a) * aCar.x, uY, sin(a) * aCar.x);${loop ? ` if (aCar.z > 1.5) { float sx = aCar.z < 2.5 ? 1.0 : -1.0; vec3 lp = loopPos(mod(aCar.y + uLoop * sx, ${f(LL)}), sx); wp = vec3(lp.x, uY + lp.z * ${f(loop.lift)}, lp.y); }` : ''}
+        vec4 mv = viewMatrix * modelMatrix * vec4(wp, 1.0); // modelMatrix: trafiken vrids med stadsringen
         float size = (aCar.w < 0.5 ? 0.36 : 0.3) + -mv.z * 0.004; // växer lite med avståndet: inget flimmer
         mv.xy += position.xy * size;
         vUv = position.xy * 2.0; vKind = aCar.w;
@@ -63,7 +76,7 @@ export function makeCityTraffic(lanes: readonly TrafficLane[] = TRAFFIC_LANES): 
   const w0 = lanes[0].speed / lanes[0].r, w1 = lanes[1].speed / lanes[1].r;
   return {
     mesh,
-    update(time: number): void { const p = mat.uniforms.uPhase.value as THREE.Vector2; p.x = (time * w0) % TAU; p.y = (time * w1) % TAU; }, // fasen hålls inom ett varv: samma precision hur länge spelet än körs
+    update(time: number): void { const p = mat.uniforms.uPhase.value as THREE.Vector2; p.x = (time * w0) % TAU; p.y = (time * w1) % TAU; if (loop) mat.uniforms.uLoop.value = (time * loop.speed) % LL; }, // fasen hålls inom ett varv: samma precision hur länge spelet än körs
     dispose(): void { geo.dispose(); mat.dispose(); },
   };
 }
