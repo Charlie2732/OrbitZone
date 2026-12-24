@@ -22,6 +22,7 @@ export const OUTER_IN = ROAD_OUTER + 1, OUTER_OUT = 48.6; // ytterkanten utanfö
 const RINGS: { r: number; outer: boolean }[] = [{ r: 22.9, outer: false }, { r: 27.6, outer: false }, { r: 32.4, outer: false }, { r: 36.8, outer: false }, { r: 45.75, outer: true }];
 export const BLOCK_RINGS = RINGS.length;
 /** Minsta avstånd (enheter) mellan två hus ur samma familj; köpcentrum (2) längst isär. */
+export const FRONT_SHIFT = 0.6;
 export const SAME_GAP = [8, 8, 15, 7];
 /** Höghusens största fot (enheter) och höjdtak: de förstoras likformigt mot en målhöjd, aldrig bredare än så. */
 export const TOWER_FOOT = 2.3, TOWER_MAX_H = 7.8;
@@ -85,6 +86,8 @@ export function planBlocks(): Block[] {
     }
     if (row.length > 2 && row[row.length - 1].model === row[0].model) { out.pop(); quads.pop(); } // varvet sluts: sista huset får inte likna det första (hellre en lucka)
   });
+  // Horizon Bay 1C: köpcentrum och kontor i ytterraden flyttas upp till 0,6 enheter inåt (mot ringvägen), så att en parkering får plats framför entrén mot yttervägen. Höjd, skala och vridning är orörda.
+  out.forEach((b) => { if (b.ring !== 4 || (b.model !== 2 && b.model !== 0)) return; const r = Math.hypot(b.x, b.z), sh = Math.min(FRONT_SHIFT, r - b.d / 2 - OUTER_IN - 0.03); if (sh > 0.05) { b.x -= (sh * b.x) / r; b.z -= (sh * b.z) / r; } });
   return out;
 }
 

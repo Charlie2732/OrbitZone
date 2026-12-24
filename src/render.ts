@@ -2008,9 +2008,9 @@ export class Renderer {
     if (!import.meta.env.DEV) return; // bara dev: koden rensas ur produktionsbygget
     const qp = new URLSearchParams(location.search), plan = planBlocks();
     if (qp.get('kvartertorn') !== '0') setPlanHook((p) => spreadTowers(p, plan));
-    this.blocksOn = true; setSignCap(0.62); // höghusens skyltar växer inte med de förstorade husen
+    this.blocksOn = true; setSignCap(0.62); { const gm = this.ground?.material as THREE.ShaderMaterial | undefined; if (gm?.defines) { if (!['0', 'prop'].includes(new URLSearchParams(location.search).get('stadsmiljo') ?? '')) { gm.defines.URBAN = 1; gm.needsUpdate = true; } } } // höghusens skyltar växer inte med de förstorade husen
     const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName());
-    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS) })).then((b) => {
+    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS), urban: qp.get('stadsmiljo') !== '0', urbanOnly: qp.get('stadsmiljo') ?? '' })).then((b) => {
       this.blocks = b.group; this.blocksUpd = b.update; b.group.visible = this.city.visible; this.scene.add(b.group);
       if (qp.has('debug')) (window as unknown as { __blockStats?: () => unknown }).__blockStats = () => ({ hus: b.instances, trianglar: b.triangles(), ritanrop: b.drawCalls() });
       console.info(`[stad] kvarter: ${b.instances} hus, ${b.triangles()} trianglar (+ ${b.propTriangles} gatumiljö), ${b.drawCalls()} ritanrop, nivå ${tier}`);
@@ -2024,6 +2024,7 @@ export class Renderer {
       this.ground.material.uniforms.uDetail.value = t.tier === 'lag' ? 0 : t.tier === 'hog' ? 2 : 1; // vägnätets detaljnivå följer stadens
       if (new URLSearchParams(location.search).has('debug')) (window as unknown as { __cityStats?: () => unknown }).__cityStats = () => t.stats(this.camera);
       console.info(`[stad] metropol, nivå ${t.tier}, ${t.count} byggnader`);
+      if (import.meta.env.DEV) setTimeout(() => console.info('[stad] höghus: ' + (t.stats(this.camera) as { triangles: number }).triangles + ' trianglar'), 6000);
       if (import.meta.env.DEV && this.blocksOn) t.group.traverse((o) => { const u = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData?.uniforms as Record<string, { value: number }> | undefined; if (u?.uRim) { u.uRim.value = 0.28; u.uAlbedo.value = 1.9; u.uNeon.value *= 0.72; for (const k of ['uP0', 'uP1']) { const v = u[k].value as unknown as THREE.Vector3; if (v.y > v.x) v.set(0.16, 0.62, 1.0); else v.set(0.6, 0.16, 0.72); } /* neonbalans: svagare neon och kantglöd, grönt mot isblå turkos, mjukare magenta; fasaderna ljusare så glas och metall syns */ } }); // kvartersprovläget: höghusens siluetter och fasader ljusare, så de bortre inte blir svarta
       if (GFX.shadows !== 'off') import('./cityshadows').then((m) => { const sp = this.sun.position, sh = m.makeCityShadows(planMetropolis(RADIUS), METRO_Y - 0.22, Math.min(1.4, Math.hypot(sp.x, sp.z) / Math.max(0.5, sp.y)), GFX.shadows === 'high' ? 0.62 : 0.5); sh.mesh.visible = this.ground.visible; this.cityShadows = sh; this.scene.add(sh.mesh); console.info('[stad] skuggor: ' + GFX.shadows); });
     }).catch((e) => {

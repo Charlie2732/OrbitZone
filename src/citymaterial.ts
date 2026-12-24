@@ -129,6 +129,12 @@ export function makeWaterNormals(aniso: number): THREE.DataTexture {
 /** Dev-provläget &hav=1: hav och kajkant i markens egen shader (ingen ny geometri, inget nytt ritanrop). Nivå 1 Low, 2 Medium, 3 High, 4 Ultra. Tom i produktionsbygget. */
 const HAV_GLSL = import.meta.env.DEV ? `
         float havK = 1.0;
+        #ifdef URBAN
+        { /* stadsmiljö (provläget ?kvarter): marken mellan vägarna är mörk stenläggning i stället för lila yta */
+          float inC = smoothstep(19.6, 20.2, r) * (1.0 - smoothstep(49.45, 49.75, r)) * (1.0 - clamp(rm.r * 1.6, 0.0, 1.0));
+          vec2 ut = abs(fract(p / 0.8) - 0.5); float uj = smoothstep(0.47, 0.495, max(ut.x, ut.y)) * (1.0 - smoothstep(40.0, 90.0, dCam));
+          col = mix(col, vec3(0.05, 0.052, 0.068) * (1.0 - 0.28 * uj), inC * 0.9); float kerbU = smoothstep(0.12, 0.3, rm.r) * (1.0 - smoothstep(0.45, 0.7, rm.r)) * smoothstep(19.6, 20.2, r) * (1.0 - smoothstep(49.45, 49.75, r)); col = mix(col, vec3(0.16, 0.165, 0.19), kerbU * 0.7); }
+        #endif
         #if HAV > 0
         { // hav och kajkant utanför den yttre ringvägen (provläget &hav=1): allt räknas i stadens vridna ram, så vattnet följer staden
           float aq = 0.03 + dCam * 0.0016, inQ = smoothstep(51.6 - aq, 51.6 + aq, r), inW = smoothstep(52.7 - aq, 52.7 + aq, r);

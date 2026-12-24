@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { METRO_BASE_Y, type MetroTier } from './citymetro';
 import { BLOCK_MODELS, planProps, LAMP_OUT, type Block } from './cityblocks';
+import { buildUrban } from './cityurban';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Building } from './citymetro';
 
@@ -22,7 +23,7 @@ export const BLOCK_SIGNS: { name: string; model: number; roof: boolean }[] = [
   { name: 'APARTMENTS', model: 1, roof: true }, { name: 'BANK', model: 0, roof: false }, { name: 'SKY BAR', model: 3, roof: true }, { name: 'BUSINESS CENTER', model: 0, roof: true }, { name: 'CAFÉ', model: 1, roof: false }];
 export interface CityBlocks { propTriangles: number; group: THREE.Group; triangles(): number; instances: number; drawCalls(): number; update(camX: number, camZ: number): void }
 
-export async function loadCityBlocks(plan: Block[], tier: MetroTier, opts: { env?: THREE.Texture; aniso?: number; quota?: [number, number]; towers?: Building[] } = {}): Promise<CityBlocks> {
+export async function loadCityBlocks(plan: Block[], tier: MetroTier, opts: { env?: THREE.Texture; aniso?: number; quota?: [number, number]; towers?: Building[]; urban?: boolean; urbanOnly?: string } = {}): Promise<CityBlocks> {
   const res = BLOCK_RES[tier], quota = opts.quota ?? BLOCK_QUOTA[tier], loader = new GLTFLoader(), group = new THREE.Group(); group.name = 'cityBlocks';
   const glbs = await Promise.all(BLOCK_MODELS.map((m) => loader.loadAsync(import.meta.env.BASE_URL + 'models/city_blocks/' + m.name + '_' + res + '.glb')));
   const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), mt = new THREE.Matrix4();
@@ -69,13 +70,14 @@ export async function loadCityBlocks(plan: Block[], tier: MetroTier, opts: { env
   const props = planProps(plan, opts.towers ?? []), groundY = METRO_BASE_Y - 0.22;
   { // gatlyktor och träd: två instansierade nät (ett ritanrop var), färgen ligger i hörnen, inga ljuskällor
     const paint = (g: THREE.BufferGeometry, f: (y: number) => [number, number, number]): THREE.BufferGeometry => { const n = g.toNonIndexed(), pa = n.getAttribute('position'), col = new Float32Array(pa.count * 3); for (let i = 0; i < pa.count; i++) col.set(f(pa.getY(i)), i * 3); n.setAttribute('color', new THREE.BufferAttribute(col, 3)); n.deleteAttribute('uv'); n.deleteAttribute('normal'); return n; };
-    const lampG = mergeGeometries([paint(new THREE.BoxGeometry(0.028, 0.34, 0.028).translate(0, 0.17, 0), () => [0.03, 0.04, 0.07]), paint(new THREE.BoxGeometry(0.15, 0.022, 0.05).translate(0, 0.35, 0), () => [2.4, 1.55, 0.7])])!;
+    const lampG = mergeGeometries([paint(new THREE.CylinderGeometry(0.009, 0.014, 0.44, 5).translate(0, 0.22, 0), () => [0.05, 0.055, 0.075]), paint(new THREE.BoxGeometry(0.03, 0.02, 0.03).translate(0, 0.01, 0), () => [0.05, 0.055, 0.075]), paint(new THREE.BoxGeometry(0.014, 0.012, 0.13).translate(0, 0.445, -0.055), () => [0.05, 0.055, 0.075]), paint(new THREE.BoxGeometry(0.036, 0.014, 0.075).translate(0, 0.434, -0.1), () => [2.3, 1.6, 0.8])])!; // smal konisk stolpe med fot, arm in över trottoaren och en liten varm armatur
     const treeG = mergeGeometries([paint(new THREE.BoxGeometry(0.03, 0.14, 0.03).translate(0, 0.07, 0), () => [0.035, 0.03, 0.04]), paint(new THREE.IcosahedronGeometry(0.13, 1).scale(1, 1.3, 1).translate(0, 0.26, 0), (y) => { const k = Math.min(1, Math.max(0, (y - 0.1) / 0.4)); return [0.008 + 0.03 * k, 0.035 + 0.13 * k, 0.03 + 0.05 * k]; })])!;
     const pm = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
-    for (const [kind, geo, name] of [[0, lampG, 'cityLamps'], [1, treeG, 'cityTrees']] as const) { const list = props.filter((pr) => pr.kind === kind), im = new THREE.InstancedMesh(geo, pm, Math.max(1, list.length));
+    for (const [kind, geo, name] of [[0, lampG, 'cityLamps'], [1, treeG, 'cityTreesOld']].slice(0, opts.urban === false ? 2 : 1) as [number, THREE.BufferGeometry, string][] /* träden ritas av stadsmiljön (cityurban.ts) */) { const list = props.filter((pr) => pr.kind === kind), im = new THREE.InstancedMesh(geo, pm, Math.max(1, list.length));
       list.forEach((pr, k) => { q.setFromAxisAngle(up, pr.yaw); p.set(pr.x, groundY, pr.z); s.set(pr.s, pr.s, pr.s); im.setMatrixAt(k, mt.compose(p, q, s)); }); im.count = list.length; im.frustumCulled = false; im.name = name; group.add(im); }
     console.info('[stad] gatumiljö: ' + props.filter((pr) => pr.kind === 0).length + ' lyktor, ' + props.filter((pr) => pr.kind === 1).length + ' träd');
   }
+  const urban = opts.urban === false ? { group: new THREE.Group(), triangles: () => 0, drawCalls: 1, info: 'av', update: () => {} } : buildUrban(plan, opts.towers ?? [], groundY, opts.urbanOnly, tier === 'hog'); group.add(urban.group); console.info('[stad] stadsmiljö: ' + urban.info + '; ' + urban.triangles() + ' trianglar, ' + urban.drawCalls + ' ritanrop');
   if (tier === 'hog') { // High och Ultra: mjuk kontaktskugga runt varje kvartershus (ett ritanrop, ingen skuggkarta)
     const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), SP = 0.9, sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false,
       vertexShader: 'attribute vec2 aSize; varying vec2 vP; varying vec2 vS; void main() { vP = position.xz * aSize; vS = aSize * 0.5; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
@@ -109,7 +111,7 @@ export async function loadCityBlocks(plan: Block[], tier: MetroTier, opts: { env
     g.setAttribute('aRow', new THREE.InstancedBufferAttribute(rowA, 1)); sign.count = n; sign.frustumCulled = false; sign.name = 'cityBlockSigns'; group.add(sign); }
   const order = plan.map((_, i) => i), dist = new Float32Array(plan.length), cnt = [0, 0, 0, 0].map(() => [0, 0, 0]); let lx = 1e9, lz = 1e9;
   const update = (cx: number, cz: number): void => {
-    if (Math.hypot(cx - lx, cz - lz) < 1.5) return; lx = cx; lz = cz; // bara när kameran flyttat sig märkbart i stadens ram
+    if (Math.hypot(cx - lx, cz - lz) < 1.5) return; lx = cx; lz = cz; urban.update(cx, cz); // bara när kameran flyttat sig märkbart i stadens ram
     for (let i = 0; i < plan.length; i++) dist[i] = Math.hypot(plan[i].x - cx, plan[i].z - cz);
     order.sort((a, b) => dist[a] - dist[b]);
     for (const c of cnt) c[0] = c[1] = c[2] = 0;
@@ -118,5 +120,5 @@ export async function loadCityBlocks(plan: Block[], tier: MetroTier, opts: { env
     meshes.forEach((ms, m) => ms.forEach((im, l) => { im.count = cnt[m][l]; im.visible = im.count > 0; im.instanceMatrix.needsUpdate = true; }));
   };
   update(0, 60);
-  return { group, instances: plan.length, update, triangles: () => { let t = 0; meshes.forEach((ms, m) => ms.forEach((im, l) => { t += im.count * tris[m][l]; })); return t; }, drawCalls: () => meshes.flat().filter((im) => im.count > 0).length + (tier === 'hog' ? 5 : 4), propTriangles: props.reduce((a, pr) => a + (pr.kind === 0 ? 24 : 92), 0) };
+  return { group, instances: plan.length, update, triangles: () => { let t = 0; meshes.forEach((ms, m) => ms.forEach((im, l) => { t += im.count * tris[m][l]; })); return t; }, drawCalls: () => meshes.flat().filter((im) => im.count > 0).length + (tier === 'hog' ? 4 : 3) + urban.drawCalls, propTriangles: props.reduce((a, pr) => a + (pr.kind === 0 ? 24 : 0), 0) + urban.triangles() };
 }
