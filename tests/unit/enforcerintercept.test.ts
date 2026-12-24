@@ -37,7 +37,7 @@ describe('Enforcer Tactical Interception (på som standard)', () => {
     let a = 0, b = 0;
     for (const seed of [1, 2, 3]) { const off = run(seed, false, straight), on = run(seed, true, straight); a += off.starts; b += on.starts; expect(on.plans).toBeGreaterThan(0); expect(on.maxLocked).toBe(1); expect(on.maxV).toBeLessThanOrEqual(off.maxV + 0.5); }
     expect(b).toBeGreaterThan(a);
-  });
+  }, 20000); // egen tidsgräns: testet tar ca 3 s ensamt men har fallit på standardgränsen 5 s när hela sviten körs med två arbetare på den här datorn (belastning, inget krav bryts)
   it('stillastående spelare (normal strid): exakt samma utfall med och utan', () => {
     const still = (): Input => ({ moveX: 0, moveY: 0, fire: false });
     const off = run(2, false, still), on = run(2, true, still); expect(on.plans).toBe(0); expect(on.starts).toBe(off.starts);
