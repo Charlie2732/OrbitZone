@@ -1785,6 +1785,7 @@ export class Renderer {
   private chargeGlow = { value: 0 }; // skepp 2: hela planet lyser upp grönt medan railgunen laddar
   private railFx: ReturnType<typeof makeRailBeam> | null = null;
   private pulseFx: ReturnType<typeof makePulseRing> | null = null;
+  private readonly noArc = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('energibage') === '0';
   private readonly arcBlue = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('energibage') === 'bla'; // provläge: Horizon Energy Arc, tunn blå båge i kajkantens färg
   private thinRing: THREE.TorusGeometry | null = null; // ringens ursprungliga rör medan den tunna energikonturen på bana 1 används
   private ringFull: THREE.TorusGeometry[] = []; // ringarnas vanliga rör, sparas när bana 3 byter till tunnare
@@ -2270,6 +2271,7 @@ export class Renderer {
     { const add = slimBarrier; rm.blending = add ? THREE.AdditiveBlending : THREE.NormalBlending; rm.depthWrite = !add; }
     this.cylinder.material.uniforms.uFade.value = game.level === 1 ? 1 : 0; // och ut mot botten (bara bana 1)
     if (this.test.ring) for (const r of this.rings) r.visible = false;
+    if (import.meta.env.DEV && this.noArc && game.level === 1) this.rings[0].visible = false; // provläge &energibage=0: energibågen ritas inte alls (inget ritanrop, ingen shader, ingen glöd). Spelets övre gräns ligger i spellogiken och är orörd
     if (this.test.cylinder) this.cylinder.visible = false;
     this.bloom.enabled = !this.test.bloom && this.bloomAllowed && TUNING.bloomStrength > 0;
     this.bloom.strength = TUNING.bloomStrength * this.bloomFade * (IS_MOBILE ? 0.6 : 1); // på telefon blir glöden större i förhållande till bilden, så den dras ner
@@ -2306,12 +2308,13 @@ export class Renderer {
   private zoomed = false;
   /** Testläge (bara dev, &ram=kant): projektionen skjuts nedåt (bara en bildförskjutning via setViewOffset, kameraavstånd och FOV orörda) så att ringvägens främsta yttre kant hamnar ca 7,5 px över nederkanten. */
   private readonly havKant = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('havkant') === '1'; // dev-provläge: samma bildförskjutning, men så att kajens ytterkant hamnar 4 % över nederkanten (vattenremsa i förgrunden)
-  private readonly ramKant = import.meta.env.DEV && typeof location !== 'undefined' && (this.havKant || new URLSearchParams(location.search).get('ram') === 'kant');
+  private readonly kantPct = import.meta.env.DEV && typeof location !== 'undefined' ? ({ '3': 0.03, '4': 0.04, '5': 0.05, '6': 0.06, '7': 0.07 } as Record<string, number>)[new URLSearchParams(location.search).get('havkant') ?? ''] ?? 0 : 0; // dev-provlägen &havkant=3|4|5|6|7: bilden skjuts uppåt en fast andel av höjden
+  private readonly ramKant = import.meta.env.DEV && typeof location !== 'undefined' && (this.havKant || this.kantPct > 0 || new URLSearchParams(location.search).get('ram') === 'kant');
   private kantDy = 0;
   private applyKant(): void {
     const fr = this.frameRect(), tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const cur = -(this.camY - (CITY_BASE_Y - 0.22)) / ((this.camDist - (this.havKant ? 4.7 : 3.6)) * tanV); // ringvägens närkant (radie 51,6) i bildens y-koordinat (−1 = nederkant)
-    const dy = Math.max(this.havKant ? -0.2 * fr.h : 0, ((cur - (-(1 - (2 * (this.havKant ? 0.04 * fr.h : 7.5)) / fr.h))) / 2) * fr.h); // havkant: bilden får även skjutas uppåt (högst 20 % av höjden) // pixlar nedåt
+    const dy = this.kantPct > 0 ? -this.kantPct * fr.h : Math.max(this.havKant ? -0.2 * fr.h : 0, ((cur - (-(1 - (2 * (this.havKant ? 0.04 * fr.h : 7.5)) / fr.h))) / 2) * fr.h); // havkant: bilden får även skjutas uppåt (högst 20 % av höjden) // pixlar nedåt
     if (!this.camera.view?.enabled || Math.abs(dy - this.kantDy) > 0.01) { this.camera.setViewOffset(fr.w, fr.h, 0, -dy, fr.w, fr.h); this.kantDy = dy; }
   }
 
