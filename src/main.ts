@@ -14,7 +14,7 @@ import { updateHud, announce, padMenu, setRestartHandler } from './hud';
 import { COMBO_MAX } from './score';
 import { makePops } from './scorepop';
 import { bossShape } from './boss';
-import { preloadVoice, playVoice, stopVoice } from './voice';
+import { preloadVoice, playVoice, stopVoice, enableAbilitySfx, playAbilitySfx } from './voice';
 import { enableHypershiftDemo, installHypershiftDemo, syncHypershift } from './hypershiftdemo';
 import { preloadMusic, startMusic, toggleMusic, setMusicLevel, restartMusic } from './music';
 import { preloadMenuMusic, startMenuMusic, stopMenuMusic, unlockMenuMusic } from './menumusic';
@@ -161,11 +161,13 @@ const EXPLOSION_LIGHT: Record<string, [number, number, number]> = { skold: [10, 
 const odFree = import.meta.env.DEV && new URLSearchParams(window.location.search).has('odfri'); // bara dev: ingen väntan mellan Overdrive-aktiveringar, för visuell provning
 { const p = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('odpulse') : null; if (p === null || p === '4') game.odSpeed = 1.5; } // ordinarie Overdrive (Reactor Surge): 1,5 × normal fart i sidled. Bara dev: &odpulse=0–3 ger den äldre farten 1,2 för jämförelse. // // Reactor Surge (bara dev): 1,5 × normal fart i sidled under Overdrive (ordinarie värde 1,2), samma mjuka in- och utgång
 if (import.meta.env.DEV) { const v = Number(new URLSearchParams(window.location.search).get('odfart')); if (v > 0) game.odSpeed = v; } // bara dev (&odfart=1.2|1.5): Overdrives fart i sidled för sig, för att mäta fart och utseende var för sig
+const sfxSolo = import.meta.env.DEV && new URLSearchParams(window.location.search).get('abilitysfx') === '2'; // bara dev: aktiveringsljuden utan aktiveringsrösterna (felsökning av mixen)
+if (import.meta.env.DEV && (sfxSolo || new URLSearchParams(window.location.search).get('abilitysfx') === '1')) enableAbilitySfx(); // bara dev: aktiveringsljud för Hypershift, Stealth och Overdrive
 const hyperFree = import.meta.env.DEV && new URLSearchParams(window.location.search).has('hyperfri');
 const hyperPlay = startShip === 'klinga' && ((p) => p === null || p === '2')(import.meta.env.DEV ? new URLSearchParams(window.location.search).get('hypershift') : null); // ordinarie för Phantom. Bara dev: &hypershift=0 stänger av (A/B), =1 är det äldre presentationsprovet
 if (hyperPlay) { enableHypershiftDemo(); game.hyperOn = true; window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) game.hyperAsk = true; }); }
 const hooks: Hooks = {
-  hypershift(what) { if (hyperPlay) playVoice(what === 'on' ? 'hypershift' : what === 'off' ? 'hypershiftOff' : 'hypershiftReady'); },
+  hypershift(what) { if (hyperPlay && what === 'on') playAbilitySfx('hypershift'); if (hyperPlay && !(sfxSolo && what === 'on')) playVoice(what === 'on' ? 'hypershift' : what === 'off' ? 'hypershiftOff' : 'hypershiftReady'); },
   shot() {
     playShot();
     rumble(0, 0.25, 40, TUNING.rumble); // lätt puls i kontrollen
@@ -186,13 +188,13 @@ const hooks: Hooks = {
   hunterCharge() { playHunterCharge(); },
   cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind, mode) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1, mode); },
-  cloakOn(perfect) { playVoice(perfect ? 'perfect' : 'stealth'); }, // Phantom: lyckad Cloak; Perfect Cloak ersätter Stealth engaged
+  cloakOn(perfect) { playAbilitySfx('stealth'); if (!sfxSolo) playVoice(perfect ? 'perfect' : 'stealth'); }, // Phantom: lyckad Cloak; Perfect Cloak ersätter Stealth engaged
   cloakOff() { playVoice('stealthOff'); },
   cloakReady() { playVoice('stealthReady'); },
   burstReady() { playVoice('overdriveReady'); },
   entrance() { if (mission === 'off') playVoice('online'); }, // skeppet blir synligt i entrén efter banintrot (inte vid respawn)
   burst() {
-    if (game.burst) playVoice('overdrive'); // bara Phantom
+    if (game.burst) { playAbilitySfx('overdrive'); if (!sfxSolo) playVoice('overdrive'); } // bara Phantom
     rumble(0.4, 0.8, 300, TUNING.rumble);
     renderer.addTrauma(0.12); // (den gamla orange aktiveringsblixten är borttagen: Overdrive har nu bara Energy Sweep)
   },
@@ -306,7 +308,7 @@ let musicOn = false; // musiken är av i menyn och startar när banan visar sitt
 let mission: 'off' | 'pre' | 'squelch' | 'command' | 'entry' | 'ack' = !restarting && !IS_MOBILE && params.level === 1 && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('intro') === '0') ? 'pre' : 'off';
 let missionVeil: HTMLDivElement | null = null;
 let cmdId: VoiceId = 'command', ackId: VoiceId = 'ack';
-if (mission === 'pre') { const dlg = PAIRS[chooseDialog(import.meta.env.DEV ? Number(new URLSearchParams(window.location.search).get('dialog')) || 0 : 0)]; setDialogFiles(dlg.command, dlg.ack); } // vilket dialogpar (förladdas); dev: &dialog=1..9
+if (mission === 'pre') { const dlg = PAIRS[chooseDialog(import.meta.env.DEV ? Number(new URLSearchParams(window.location.search).get('dialog')) || 0 : 0)]; setDialogFiles(dlg.command, dlg.ack); } // vilket dialogpar (förladdas); dev: &dialog=1..12
 if (mission === 'pre') { missionVeil = document.createElement('div'); Object.assign(missionVeil.style, { position: 'fixed', inset: '0', zIndex: '7', background: '#000', pointerEvents: 'none', opacity: '1' }); document.body.append(missionVeil); }
 const ENGINE_FADE_LEAD = 0.6; // s före stopp: utklingningen börjar
 let engineSfx: ArrivalSound | null = null, engineFading = false;

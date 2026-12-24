@@ -91,12 +91,62 @@ let skipReserve = false;
 export const hasVoice = (id: VoiceId): boolean => !!buffers[id];
 export const voiceDuration = (id: VoiceId): number => buffers[id]?.duration ?? 0;
 
+// Aktiveringsljud för Phantoms tre förmågor (bara dev, &abilitysfx=1). Egna källor och egna gain-noder bredvid rösterna: de avbryter inte rösten och avbryts inte av den.
+// Filerna avkodas tillsammans med rösterna (när ljudet låses upp i menyn), aldrig vid aktiveringen. Gain per fil är satt efter uppmätt upplevd nivå (starkaste 0,4 s):
+// råfilerna ligger på RMS 0,36 (Hypershift), 0,26 (Stealth) och 0,44 (Overdrive) mot rösternas ca 0,17 efter normalisering. Originalfilerna är orörda.
+export type AbilitySfx = 'hypershift' | 'stealth' | 'overdrive';
+let sfxOn = false;
+const sfxBuf: Partial<Record<AbilitySfx, AudioBuffer>> = {}, sfxGain: Partial<Record<AbilitySfx, GainNode>> = {}, sfxSrc: Partial<Record<AbilitySfx, AudioBufferSourceNode>> = {};
+const sfxDef = (id: AbilitySfx): { file: string; gain: number } => id === 'hypershift' ? { file: 'hypershift_activation_sfx.mp3', gain: 1 } : id === 'stealth' ? { file: 'stealth_activation_sfx.mp3', gain: 0.48 } : { file: 'overdrive_activation_sfx.mp3', gain: 1 };
+// Hypershift och Overdrive är bastunga (48 % resp. 36 % av nivån över 300 Hz) och hördes inte på små högtalare. De bearbetas EN gång vid förladdningen (aldrig under spel):
+// basen sänks något, mellanregistret lyfts, en mjuk begränsare håller toppen under taket, och sist sänks ljudet lokalt där den egna aktiveringsrösten har sina toppar,
+// så att röst + ljud inte klipper. Originalfilerna och rösterna är orörda; vid uppspelning är det en vanlig buffert genom en gain-nod.
+const SFX_EQ: Record<'hypershift' | 'overdrive', { low: number; f: number; mid: number; pre: number; cap: number }> = { hypershift: { low: -4, f: 1200, mid: 10, pre: 1.2, cap: 0.35 }, overdrive: { low: -8, f: 900, mid: 15, pre: 1.5, cap: 0.3 } };
+const SFX_HEADROOM = 0.95, SFX_BLOCK = 256;
+/** Bearbetar ett aktiveringsljud (förladdning). voice/voiceGain = den röst som startar samtidigt och dess uppspelningsnivå. */
+export async function processAbilitySfx(id: 'hypershift' | 'overdrive', raw: AudioBuffer, voice?: AudioBuffer, voiceGain = 1): Promise<AudioBuffer> {
+  const p = SFX_EQ[id], ctx = new OfflineAudioContext(raw.numberOfChannels, raw.length, raw.sampleRate);
+  const src = ctx.createBufferSource(); src.buffer = raw;
+  const lo = ctx.createBiquadFilter(); lo.type = 'lowshelf'; lo.frequency.value = 120; lo.gain.value = p.low;
+  const mid = ctx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = p.f; mid.Q.value = 0.8; mid.gain.value = p.mid;
+  const g = ctx.createGain(); g.gain.value = p.pre * 0.25; // kurvan nedan täcker ±4
+  const w = ctx.createWaveShaper(), c = new Float32Array(2049); for (let i = 0; i < 2049; i++) c[i] = p.cap * Math.tanh(((i - 1024) / 1024 * 4) / p.cap); w.curve = c; w.oversample = '2x';
+  src.connect(lo); lo.connect(mid); mid.connect(g); g.connect(w); w.connect(ctx.destination); src.start(0);
+  const out = await ctx.startRendering();
+  if (!voice) return out;
+  const n = out.length, nb = Math.ceil(n / SFX_BLOCK), vMax = new Float32Array(nb), sMax = new Float32Array(nb), gain = new Float32Array(nb);
+  for (let ch = 0; ch < voice.numberOfChannels; ch++) { const d = voice.getChannelData(ch), m = Math.min(n, d.length); for (let i = 0; i < m; i++) { const v = Math.abs(d[i]) * voiceGain, b = (i / SFX_BLOCK) | 0; if (v > vMax[b]) vMax[b] = v; } }
+  for (let ch = 0; ch < out.numberOfChannels; ch++) { const d = out.getChannelData(ch); for (let i = 0; i < n; i++) { const v = Math.abs(d[i]), b = (i / SFX_BLOCK) | 0; if (v > sMax[b]) sMax[b] = v; } }
+  for (let b = 0; b < nb; b++) { let v = 0, x = 1e-6; for (let k = Math.max(0, b - 1); k <= Math.min(nb - 1, b + 1); k++) { if (vMax[k] > v) v = vMax[k]; if (sMax[k] > x) x = sMax[k]; } gain[b] = Math.min(1, Math.max(0, SFX_HEADROOM - v) / x); }
+  for (let ch = 0; ch < out.numberOfChannels; ch++) { const d = out.getChannelData(ch); for (let i = 0; i < n; i++) { const t = i / SFX_BLOCK - 0.5, b0 = Math.max(0, Math.min(nb - 1, Math.floor(t))), b1 = Math.min(nb - 1, b0 + 1), f = Math.max(0, Math.min(1, t - b0)); d[i] *= Math.min(gain[b0], gain[b1], gain[b0] + (gain[b1] - gain[b0]) * f); } }
+  return out;
+}
+/** Slår på aktiveringsljuden (anropas före förladdningen). */
+export function enableAbilitySfx(): void { if (import.meta.env.DEV) sfxOn = true; }
+/** Spelar en förmågas aktiveringsljud direkt (ljudklockans nu). Ett ljud per förmåga åt gången: en ny aktivering ersätter det som ev. klingar ut. */
+export function playAbilitySfx(id: AbilitySfx): void {
+  if (!import.meta.env.DEV || !sfxOn) return;
+  const a = audioOut(), buf = sfxBuf[id];
+  if (!a || !buf) return;
+  let g = sfxGain[id];
+  if (!g) { g = a.ctx.createGain(); g.gain.value = sfxDef(id).gain; g.connect(a.out); sfxGain[id] = g; }
+  const old = sfxSrc[id];
+  if (old) { old.onended = null; try { old.stop(); } catch { /* redan slut */ } old.disconnect(); }
+  const src = a.ctx.createBufferSource();
+  src.buffer = buf; src.connect(g);
+  src.onended = () => { src.disconnect(); if (sfxSrc[id] === src) sfxSrc[id] = undefined; };
+  sfxSrc[id] = src;
+  src.start();
+}
+function stopAbilitySfx(): void { for (const id of ['hypershift', 'stealth', 'overdrive'] as const) { const s = sfxSrc[id]; if (s) { s.onended = null; try { s.stop(); } catch { /* redan slut */ } s.disconnect(); sfxSrc[id] = undefined; } } }
+
 /** Hämtar och avkodar rösterna (en gång). Anropas efter att ljudet låsts upp; blockerar aldrig spelet. */
 export function preloadVoice(): void {
   const a = audioOut();
   if (started || !a) return;
   started = true;
   fetch(`${import.meta.env.BASE_URL}voice/${ENGINE_FILE}`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => a.ctx.decodeAudioData(b)).then((buf) => { engineBuf = buf; }).catch(() => { /* saknas ljudet: spelet fortsätter utan det */ });
+  if (import.meta.env.DEV && sfxOn) for (const id of ['hypershift', 'stealth', 'overdrive'] as const) fetch(`${import.meta.env.BASE_URL}voice/${sfxDef(id).file}`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => a.ctx.decodeAudioData(b)).then(async (buf) => { if (id === 'stealth') { sfxBuf[id] = buf; return; } const vb = await fetch(`${import.meta.env.BASE_URL}voice/${DEF[id].file}`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => a.ctx.decodeAudioData(b)).catch(() => undefined); sfxBuf[id] = await processAbilitySfx(id, buf, vb, vb ? loudness(vb) * Math.max(1, TUNING.voiceVolume) : 1); }).catch(() => { /* saknas ljudet: spelet fortsätter utan det */ });
   for (const id of IDS) {
     if (skipReserve && (id === 'command0' || id === 'ack0')) continue;
     fetch(`${import.meta.env.BASE_URL}voice/${DEF[id].file}`)
@@ -158,6 +208,7 @@ export function playClip(id: VoiceId, done: () => void): void {
 
 /** Avbryter pågående och väntande meddelande (död, Game Over, banbyte, PLAY AGAIN). */
 export function stopVoice(): void {
+  if (import.meta.env.DEV && sfxOn) stopAbilitySfx();
   pending = null;
   if (!current) return;
   cut();
