@@ -59,11 +59,9 @@ import { makeCityTraffic, type CityTraffic } from './citytraffic';
 import { HQ_GATE } from './cityroads';
 import { setSignCap, makeCitySigns, type CitySigns } from './citysigns';
 import type { ShipDef } from './ships';
-import { ENF_MUZZLE_FWD, ENF_MUZZLE_UP, GEM_L1_SIZE } from './enemies';
-import { ENF_CHARGE } from './enforcerai';
-import { CRYO_TIME, HIT_FLASH, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
+import { HIT_FLASH, MAX_ENEMIES, HUNTER_CHARGE, FLEET_SIZE, L4_WARN, ARRIVE_TIME, arriveOffset, SWERVE_TIME, CLOAK_TIME, shipThrust, enforcerScale, type Game } from './entities';
 import { JetFlames } from './jetflame';
-import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose, hunterUnit, HUN_MUZZLE_FWD, HUN_MUZZLE_UP, ENF_L1_SIZE, INT_L1_SIZE, HUN_L1_SIZE } from './enemies';
+import { getEnemyModel, ENEMY_SIZE, TRIANGLE_KINDS, TRIANGLE_ROT, hunterNose, INT_L1_SIZE } from './enemies';
 import { MAX_PARTICLES, type Particles } from './particles';
 import { GUN_SEPARATION } from './guns';
 /** Osynlighetens förlopp (S = fläckarnas spridning, C = andel glas). Tider i sekunder. */
@@ -142,34 +140,9 @@ export const FIENDE4_MAX = 6;
 export const DRONARE_MAX = 3;
 const FIENDE4_ROT: [number, number, number] = [0, 0, 0];
 const INTERCEPTOR_ROT: [number, number, number] = [Math.PI / 2, 0, Math.PI]; // nosen mot +x, ryggen mot kameran (+z); filen ligger platt i xz-planet (nosriktningen kontrollerad i skärmbild)
-/** Hunter: fronten (klorna, vapenpiporna, det orangea ansiktet) ligger mot +z i filen och ryggen uppåt (+y); rotationen lägger fronten längs +x (färdriktningen) och ryggen mot kameran (+z). Ryggspetsen pekar bakåt. */
-const ALIEN_HUNTER_ROT: [number, number, number] = [Math.PI / 2, Math.PI / 2, 0];
-/** Hunter: loadInstancedModel tillämpar rotateX, rotateY, rotateZ i tur och ordning, så [π/2, π/2, 0] avbildar filens (x, y, z) på (y, −z, −x): den långa axeln (filens z) blev lodrät och fronten (+z i filen) pekade nedåt. Den här matrisen tar den geometrin vidare: (X, Y, Z) → (−Y, −Z, X), alltså filens (x, y, z) → (z, x, y): fronten (+z i filen) längs +x (färdriktningen), ryggen (+y i filen) mot kameran (+z), modellen platt i planet. Verifierat mot hörnens fördelning (smal spets vid z −0,48, bred front vid z +0,4). */
-const HUNTER_FRAME = new THREE.Matrix4().set(0, -1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, 1);
-/** Hunter: texturen innehåller ingen orange alls (bara silvergrå plåt och gröna kanaler), så den bärnstensorange kärnan (ansiktet) styrs av geometrin: hörn som vetter framåt (+x efter rotationen), ligger i främre halvan, nära mittlinjen och på undersidan får aFace > 0. Körs en gång per modell. */
-function hunterFace(geo: THREE.BufferGeometry): void {
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute, nor = geo.getAttribute('normal') as THREE.BufferAttribute, n = pos.count, f = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const front = Math.max(0, Math.min(1, (nor.getX(i) - 0.15) / 0.5)), fwd = Math.max(0, Math.min(1, (pos.getX(i) - 0.02) / 0.15)), mid = Math.max(0, Math.min(1, (0.17 - Math.abs(pos.getY(i))) / 0.08)), low = Math.max(0, Math.min(1, (0.04 - pos.getZ(i)) / 0.08));
-    f[i] = front * fwd * mid * low;
-  }
-  geo.setAttribute('aFace', new THREE.BufferAttribute(f, 1));
-}
-const GEMINI_ROT: [number, number, number] = [Math.PI / 2, 0, 0]; // nosen (öppningen mellan armarna) redan mot +x i filen; ryggen (kupolen) mot kameran (+z)
 const CITY_RATE = 0.8; // bana 1: stadsringen rör sig med 80 % av kamerans fart (lugnare, mer filmisk stad); flyghastighet och fysik är orörda. Dev-reglaget TUNING.cityRate går före när det finns
 const SKY_PERIOD = (2 * Math.PI) / 3; // panoramat upprepas tre gånger runt horisonten (citysky.ts)
 const SKY_DRIFT = 0.9; // &skylinerorlig: texturen vrids 90 % av kamerans bana tillbaka, så den rör sig bara ca 10 % av vad en oändligt avlägsen bakgrund skulle göra
-const DOME_RING = 0.2; // kupolens fotradie i modellens normaliserade mått (för glöden)
-/** Lägger ett hörnattribut aDomeD: avstånd i bildplanet från kupolens mitt (kupolen = hörnen närmast kameran, +z). Hörn på undersidan får stort värde (ingen glöd). Körs en gång per modell. */
-function domeDistance(geo: THREE.BufferGeometry): void {
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute, n = pos.count;
-  let top = -1e9; for (let i = 0; i < n; i++) top = Math.max(top, pos.getZ(i));
-  let cx = 0, cy = 0, c = 0; for (let i = 0; i < n; i++) if (pos.getZ(i) > top - 0.04) { cx += pos.getX(i); cy += pos.getY(i); c++; }
-  cx /= c; cy /= c;
-  const d = new Float32Array(n); for (let i = 0; i < n; i++) d[i] = pos.getZ(i) < top - 0.16 ? 9 : Math.hypot(pos.getX(i) - cx, pos.getY(i) - cy);
-  geo.setAttribute('aDomeD', new THREE.BufferAttribute(d, 1));
-}
-const ENFORCER_ROT: [number, number, number] = [Math.PI / 2, 0, Math.PI]; // nosen (klorna, −x i filen) mot +x, ryggen mot kameran (+z); filen ligger platt i xz-planet
 const UFO_TINTS: Record<string, [number, number, number]> = { skold: [1.0, 0.1, 0.06], tvilling: [0.6, 0.16, 1.0], fat: [0.12, 1.0, 0.22] };
 
 /** Byter färg på tefatets färgade delar (kupol och lampor) och ger plåten en svag ton av samma färg. */
@@ -369,15 +342,8 @@ export class Renderer {
   private ufos: Map<string, THREE.InstancedMesh> | null = null;
   /** Triangelmodellen: flyger med nosen i färdriktningen och lutar sig i svängar. Samma storlek som UFO:t. */
   private tris: THREE.InstancedMesh | null = null;
-  /** Bana 1:s sköld: Alien Enforcer (enemy_enforcer_1024.glb). Ritas i stället för det röda tefatet; saknas den ritas tefatet som förut. */
-  private enf: THREE.InstancedMesh | null = null;
   /** Bana 1:s spets: Alien Interceptor (enemy_interceptor_1024.glb). Ritas i stället för triangeln; saknas den ritas triangeln som förut. */
   private icp: THREE.InstancedMesh | null = null;
-  /** Bana 1:s tvilling: Alien Gemini (enemy_gemini_1024.glb). Ritas i stället för det lila tefatet; saknas den ritas tefatet som förut. */
-  private gem: THREE.InstancedMesh | null = null;
-  /** Bana 1:s fat: Alien Hunter (enemy_hunter_1024.glb). Ritas i stället för det gamla fatet (bara bana 1); saknas den ritas fatet som förut. */
-  private hunt: THREE.InstancedMesh | null = null;
-  private enfTmp = { theta: 0, y: 0, velTheta: 0, velY: 0, dir: 1 }; // återanvänds: inga allokeringar per bildruta
   /** Bana 4:s fiende (fiende4.glb): ersätter UFO:n och triangeln på bana 4. Högst FIENDE4_MAX samtidigt. */
   private f4: THREE.InstancedMesh | null = null;
   private drones: THREE.InstancedMesh | null = null;
@@ -549,10 +515,7 @@ export class Renderer {
     if (this.shipModel === 'skepp2') { this.railFx = makeRailBeam(); this.pulseFx = makePulseRing(); this.scene.add(this.railFx.mesh, this.pulseFx.mesh); } // skepp 2:s stråle och chockvåg
     this.loadUfo();
     this.loadTriangle();
-    this.loadAlien('enforcer', ENFORCER_ROT, 'r', (m) => { this.enf = m; });
-    this.loadAlien('gemini', GEMINI_ROT, 'b', (m) => { this.gem = m; }, 1.55, 2.0, { metal: 0.85, rough: 0.26, env: 2.2, contrast: 1.2 }); // Gemini: blankare metall, högre kontrast, starkare isblå kärna
-    this.loadAlien('hunter', ALIEN_HUNTER_ROT, 'h', (m) => { this.hunt = m; }, 1.2, 2.5, { metal: 0.7, rough: 0.34, env: 2.1, contrast: 1 });
-    this.loadAlien('interceptor', INTERCEPTOR_ROT, 'g', (m) => { this.icp = m; }, 1.0, 2.6);
+    this.loadAlien('interceptor', INTERCEPTOR_ROT, (m) => { this.icp = m; }, 1.0, 2.6);
     this.loadHunter();
     this.loadMoons();
     this.loadTefat();
@@ -1333,41 +1296,24 @@ export class Renderer {
    * Delad geometri och textur för alla instanser. Shadern kompileras och texturen laddas upp INNAN meshen tas i bruk (compileAsync + initTexture), så första fienden inte hackar;
    * tills dess ritas den gamla modellen. ?enforcer=2048 / ?interceptor=2048 laddar originaltexturen (för jämförelse).
    */
-  private loadAlien(name: 'enforcer' | 'interceptor' | 'gemini' | 'hunter', rot: [number, number, number], glow: 'r' | 'g' | 'b' | 'h', set: (m: THREE.InstancedMesh) => void, gain = 1.5, emis = 2.0, look = { metal: 0.55, rough: 0.35, env: 1.6, contrast: 1 }): void {
+  private loadAlien(name: 'interceptor', rot: [number, number, number], set: (m: THREE.InstancedMesh) => void, gain = 1.5, emis = 2.0, look = { metal: 0.55, rough: 0.35, env: 1.6, contrast: 1 }): void {
     const big = GFX.enemyHiTex || new URLSearchParams(location.search).get(name) === '2048';
     loadInstancedModel(import.meta.env.BASE_URL + 'models/enemy_' + name + (big ? '.glb' : '_1024.glb'), rot).then(({ geometry, material }) => {
-      if (glow === 'h') { hunterFace(geometry); geometry.applyMatrix4(HUNTER_FRAME); } // Hunter: ansiktet (aFace) beräknas på geometrin som förut; därefter läggs fronten längs +x och ryggen mot kameran (+z), se HUNTER_FRAME
-      if (glow === 'b') domeDistance(geometry); // Gemini: avstånd från kupolens mitt, per hörn (engångsberäkning)
       const m = (material as THREE.MeshStandardMaterial).clone();
       if (m.isMeshStandardMaterial) {
         m.metalness = look.metal; m.roughness = look.rough; m.envMapIntensity = look.env; m.side = THREE.FrontSide;
-        const lo = glow === 'r' ? 'min(diffuseColor.g, diffuseColor.b)' : 'min(diffuseColor.r, diffuseColor.b)', hi = glow === 'r' ? 'diffuseColor.r' : 'diffuseColor.g';
+        const lo = 'min(diffuseColor.r, diffuseColor.b)', hi = 'diffuseColor.g';
         m.onBeforeCompile = (shader) => {
-          if (glow === 'b') { // Gemini: isblå glöd kring kupolens fot och på små vita detaljer (lampor, nitar); ingen färgnyans i texturen att gå på, så glöden styrs av kupolens avstånd
-            shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aDomeD; varying float vDomeD;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDomeD = aDomeD;');
-            shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDomeD;')
-              .replace('#include <map_fragment>', ['#include <map_fragment>', 'float eGlow = smoothstep(0.82, 0.96, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) * 0.9 + exp(-pow((vDomeD - ' + DOME_RING.toFixed(3) + ') / 0.026, 2.0)) * 1.0 + (1.0 - smoothstep(0.0, ' + DOME_RING.toFixed(3) + ', vDomeD)) * 0.5;', 'diffuseColor.rgb = clamp((diffuseColor.rgb - 0.5) * ' + look.contrast.toFixed(2) + ' + 0.5, 0.0, 1.0) * ' + gain.toFixed(2) + ';'].join('\n'))
-              .replace('#include <emissivemap_fragment>', ['#include <emissivemap_fragment>', 'totalEmissiveRadiance = vec3(0.3, 0.7, 1.0) * eGlow * ' + emis.toFixed(2) + ';'].join('\n'));
-            return;
-          }
-          if (glow === 'h') { // Hunter: mörkt blågrönt metallpansar (silverplåten i texturen mörknas, silver kommer från reflexerna), gröna energikanaler som lyser och en bärnstensorange kärna (ansiktet, ur aFace)
-            shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFace; varying float vFace;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = aFace;');
-            shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFace;')
-              .replace('#include <map_fragment>', ['#include <map_fragment>', 'float hHi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));', 'float eG = smoothstep(0.3, 0.65, (diffuseColor.g - min(diffuseColor.r, diffuseColor.b)) / max(hHi, 0.001)) * smoothstep(0.3, 0.6, diffuseColor.g);', 'diffuseColor.rgb *= mix(vec3(0.78, 1.2, 1.1), vec3(' + gain.toFixed(2) + '), eG);', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.4, 0.03), clamp(vFace * 1.2, 0.0, 1.0));'].join('\n'))
-              .replace('#include <emissivemap_fragment>', ['#include <emissivemap_fragment>', 'float hRim = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 2.5);', 'totalEmissiveRadiance = diffuseColor.rgb * (eG * ' + emis.toFixed(2) + ') + vec3(0.08, 0.5, 0.42) * hRim * 0.4 + vec3(0.012, 0.035, 0.032) + vec3(1.0, 0.4, 0.02) * clamp(vFace * 1.2, 0.0, 1.0) * ' + (emis * 2.4).toFixed(2) + ';'].join('\n'));
-            return;
-          }
           shader.fragmentShader = shader.fragmentShader
             .replace('#include <map_fragment>', [
               '#include <map_fragment>',
               'float eHi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), eLo = ' + lo + ';',
               'float eGlow = smoothstep(0.3, 0.65, (' + hi + ' - eLo) / max(eHi, 0.001)) * smoothstep(0.3, 0.6, ' + hi + ');', // bara energidetaljerna
               'diffuseColor.rgb *= ' + gain.toFixed(2) + ';', // ljusare pansar (per modell: Interceptorns textur är redan ljus)
-              ...(glow === 'r' ? ['#ifdef USE_COLOR', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.52, 0.06) * eHi * ' + gain.toFixed(2) + ', eGlow * clamp((vColor.r - vColor.b) * 20.0, 0.0, 1.0));', '#endif'] : []), // Elite Enforcer: energikanalerna (och därmed deras glöd) i bärnsten i stället för rött; styrs per instans av instansfärgen
             ].join('\n'))
             .replace('#include <emissivemap_fragment>', ['#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * eGlow * ' + emis.toFixed(2) + ';'].join('\n'));
         };
-        m.customProgramCacheKey = () => 'alien-' + glow + gain + emis + look.metal + look.rough + look.contrast;
+        m.customProgramCacheKey = () => 'alien-g' + gain + emis + look.metal + look.rough + look.contrast;
       }
       const mesh = new THREE.InstancedMesh(geometry, m, MAX_ENEMIES);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1648,20 +1594,20 @@ export class Renderer {
    * höjdfarten och den rullar i svängarna. Inget snurrande.
    */
   /** Träffreaktion på skrovet: skrovets färg multipliceras med högst 2,0 under HIT_FLASH s (färg, textur och material oförändrade). Återanvänder instansfärgen, inget nytt pass eller material. */
-  private hullFlash(mesh: THREE.InstancedMesh, i: number, flash: number, elite = false): void {
+  private hullFlash(mesh: THREE.InstancedMesh, i: number, flash: number): void {
     const k = 1 + 1.0 * Math.min(1, flash / HIT_FLASH), c = mesh.instanceColor!.array as Float32Array;
-    c[i * 3] = k; c[i * 3 + 1] = k; c[i * 3 + 2] = elite ? k * 0.94 : k; // Elite Enforcer: 6 % mindre blått i instansfärgen är signalen till shadern (bärnstensfärgade kanaler); skrovet påverkas knappt
+    c[i * 3] = k; c[i * 3 + 1] = k; c[i * 3 + 2] = k;
   }
 
-  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false, heavy = false, agile = false, elite = false): void {
+  private writeTriangle(i: number, en: { theta: number; y: number; velTheta: number; velY: number; dir: number }, id: number, dt: number, mesh: THREE.InstancedMesh = this.tris!, smooth = false, agile = false): void {
     const m = mesh.instanceMatrix.array as Float32Array;
-    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale * (mesh === this.gem ? GEM_L1_SIZE : mesh === this.enf ? (elite ? 1 : ENF_L1_SIZE) : mesh === this.icp ? INT_L1_SIZE : mesh === this.hunt ? HUN_L1_SIZE : 1); // samma diameter som UFO:t; Gemini-modellen (ritas bara på bana 1) är 15 % mindre
-    const ease = 1 - Math.exp(-(heavy ? 3 : agile ? 9 : 5) * dt); // heavy (Enforcer): tyngre lutning och krängning
+    const k = 13 * modelUnit() * ENEMY_SIZE * 0.55 * MOBILE_ENEMY_SCALE * TUNING.enemyScale * (mesh === this.icp ? INT_L1_SIZE : 1); // samma diameter som UFO:t; Gemini-modellen (ritas bara på bana 1) är 15 % mindre
+    const ease = 1 - Math.exp(-(agile ? 9 : 5) * dt);
     // nosen pekar dit fienden verkar röra sig på skärmen: egen fart minus kamerans, annars ser den ut att flyga baklänges
     const relTheta = en.velTheta - this.camVelTheta, relY = en.velY - this.camVelY;
     // nosen sitter fast åt flygriktningen. Riktningen byts bara utom bild, så vi sätter den direkt (ingen synlig vändning).
     if (smooth) { // enforcern vänder sig mot dig åt det håll den ligger närmast (kan ske i bild): mjuk girning
-      const want = en.dir > 0 ? 0 : Math.PI; let d = want - this.triYaw[id]; d -= Math.PI * 2 * Math.round(d / (Math.PI * 2)); this.triYaw[id] += d * (1 - Math.exp(-(heavy ? 3 : agile ? 11 : 6) * dt));
+      const want = en.dir > 0 ? 0 : Math.PI; let d = want - this.triYaw[id]; d -= Math.PI * 2 * Math.round(d / (Math.PI * 2)); this.triYaw[id] += d * (1 - Math.exp(-(agile ? 11 : 6) * dt));
     } else this.triYaw[id] = en.dir > 0 ? 0 : Math.PI;
     const sideSpeed = Math.abs(relTheta) * RADIUS;
     const wantPitch = Math.max(-0.6, Math.min(0.6, Math.atan2(relY, sideSpeed + 1)));
@@ -2147,8 +2093,8 @@ export class Renderer {
       else n = this.writeShip(n, ship.theta, ship.y, ship.facing, ship.pitch, ship.roll + (baseRollDeg(this.shipModel) * Math.PI) / 180);
     }
     else this.setGlow(0);
-    this.enfFxN = 0; this.intFxN = 0; this.gemFxN = 0; this.hunFxN = 0;
-    let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ne = 0, ni = 0, ng = 0, nh = 0;
+    this.intFxN = 0;
+    let t = 0, h = 0, w = 0, mo = 0, tf = 0, f4 = 0, dr = 0, ni = 0;
     for (const mesh of this.ufos?.values() ?? []) mesh.count = 0;
     for (let e = 0; e < MAX_ENEMIES; e++) {
       const en = game.enemies[e];
@@ -2160,17 +2106,10 @@ export class Renderer {
       if (this.hunters && en.kind === 'jagare') { this.writeHunter(h++, en, e, dt); continue; }
       if (en.kind === 'halvmane') { if (this.moons) this.writeMoon(mo++, en); continue; }
       if (en.kind === 'tefat') { if (this.tefat) this.writeTefat(tf++, en); continue; }
-      if (this.icp && game.level === 1 && en.kind === 'spets') { this.writeTriangle(ni++, en, e, dt, this.icp, true, false, true); this.hullFlash(this.icp, ni - 1, en.hitFlash);
+      if (this.icp && game.level === 1 && en.kind === 'spets') { this.writeTriangle(ni++, en, e, dt, this.icp, true, true); this.hullFlash(this.icp, ni - 1, en.hitFlash);
         { const ib = en.ib; if (ib && (ib.bState === 1 || ib.flashT > 0) && this.intFxN < this.intFx.length) { const fx = this.intFx[this.intFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.dir; fx.warn = ib.bState === 1 ? Math.max(0, Math.min(1, 1 - ib.bT / 0.5)) : -1; fx.flash = ib.flashT > 0 ? ib.flashT / 0.1 : 0; } }
         continue; } // bana 1: Interceptor; laddas den inte ritas triangeln (aldrig osynlig men träffbar)
       if (this.tris && TRIANGLE_KINDS.includes(en.kind)) { this.writeTriangle(t++, en, e, dt); continue; }
-      if (this.hunt && game.level === 1 && en.kind === 'fat') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(nh, tmp, e, dt, this.hunt, true); this.hullFlash(this.hunt, nh, en.hitFlash); nh++;
-        { const hb = en.hb; if (hb && (hb.lState === 1 || hb.flashT > 0) && this.hunFxN < this.hunFx.length) { const fx = this.hunFx[this.hunFxN++]; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = hb.lState === 1 ? Math.max(0, Math.min(1, 1 - hb.lT / hb.lWarn)) : -1; fx.flash = hb.flashT > 0 ? hb.flashT / 0.1 : 0; fx.side = hb.lSide; } } // Predator Lance: uppladdning och mynningsflamma vid klornas spetsar (ritas som puffar i writeShots)
-        continue; } // bana 1: Hunter; annars det gamla fatet
-      if (this.gem && game.level === 1 && en.kind === 'tvilling') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ng, tmp, e, dt, this.gem, true); this.hullFlash(this.gem, ng, en.hitFlash); ng++; { const gb = en.gb; if (gb && gb.cState === 1 && this.gemFxN < this.gemFx.length) { const fx = this.gemFx[this.gemFxN++]; fx.theta = en.theta; fx.y = en.y; fx.prog = Math.max(0, Math.min(1, 1 - gb.cT / gb.cWarn)); } } continue; } // bana 1: Gemini; annars det lila tefatet
-      if (this.enf && game.level === 1 && en.kind === 'skold') { const tmp = this.enfTmp; tmp.theta = en.theta; tmp.y = en.y; tmp.velTheta = en.velTheta; tmp.velY = en.velY; tmp.dir = en.facing; this.writeTriangle(ne, tmp, e, dt, this.enf, true, true, false, en.elite); this.hullFlash(this.enf, ne, en.hitFlash, en.elite); ne++;
-        const eb = en.eb; if (eb && (eb.state === ENF_CHARGE || eb.flashT > 0) && this.enfFxN < this.enfFx.length) { const fx = this.enfFx[this.enfFxN++]; fx.k = en.elite ? 1 : ENF_L1_SIZE; fx.theta = en.theta; fx.y = en.y; fx.dir = en.facing; fx.charge = eb.state === ENF_CHARGE ? Math.max(0, Math.min(1, 1 - eb.chargeT / 0.8)) : -1; fx.flash = eb.flashT > 0 ? eb.flashT / 0.16 : 0; fx.side = eb.state === ENF_CHARGE ? 0 : eb.flashSide; } // laddning och mynningsblixt vid de två vapenpiporna (ritas som puffar i writeShots)
-        continue; }
       const saucer = this.ufos?.get(en.kind);
       if (saucer) { this.writeUfo(saucer, saucer.count++, en.theta, en.y, e); continue; }
       const model = getEnemyModel(en.kind);
@@ -2179,9 +2118,6 @@ export class Renderer {
     for (const mesh of this.ufos?.values() ?? []) mesh.instanceMatrix.needsUpdate = true;
     if (this.tris) { this.tris.count = t; this.tris.instanceMatrix.needsUpdate = true; }
     if (this.icp) { this.icp.count = ni; this.icp.instanceMatrix.needsUpdate = true; this.icp.instanceColor!.needsUpdate = true; }
-    if (this.hunt) { this.hunt.count = nh; this.hunt.instanceMatrix.needsUpdate = true; this.hunt.instanceColor!.needsUpdate = true; }
-    if (this.gem) { this.gem.count = ng; this.gem.instanceMatrix.needsUpdate = true; this.gem.instanceColor!.needsUpdate = true; }
-    if (this.enf) { this.enf.count = ne; this.enf.instanceMatrix.needsUpdate = true; this.enf.instanceColor!.needsUpdate = true; }
     if (this.drones) { this.drones.count = dr; this.drones.instanceMatrix.needsUpdate = true; this.droneGlow!.needsUpdate = true; }
     if (this.f4) { this.f4.count = f4; this.f4.instanceMatrix.needsUpdate = true; this.f4Glow!.needsUpdate = true; }
     if (this.warships) { this.warships.count = w; this.warships.instanceMatrix.needsUpdate = true; }
@@ -2191,7 +2127,6 @@ export class Renderer {
     this.lasers.length = 0;
     this.balls.length = 0;
     this.shots.length = 0;
-    { const s = game.ship, c = this.cryoShip; c.on = s.alive && s.cryoT > 0; c.theta = s.theta; c.y = s.y; c.age = CRYO_TIME - s.cryoT; c.left = s.cryoT; }
     for (const b of game.enemyBullets) {
       if (b.alive && b.kind === 'laser') { this.lasers.push(b); continue; }
       if (b.alive && b.kind === 'boll') { this.balls.push(b); continue; }
@@ -2527,54 +2462,11 @@ export class Renderer {
    * Fiendeskott som glödande ljus, var sort med egen form och färg:
    * minor = pulserande röda klot, långa skott = smala lila strålar, droppar = gröna droppar med kort svans.
    */
-  /** Enforcers laddning och mynningsblixt: några få puffar vid de faktiska vapenpiporna (framtill, uppe och nere på nosen). */
-  private enfFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, dir: 1, charge: 0, flash: 0, side: 0, k: 1 }));
-  private enfFxN = 0;
   private intFx = Array.from({ length: 6 }, () => ({ theta: 0, y: 0, dir: 1, warn: 0, flash: 0 }));
   private intFxN = 0;
-  private hunFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, dir: 1, charge: 0, flash: 0, side: 0 }));
-  private hunFxN = 0;
-  private gemFx = Array.from({ length: 4 }, () => ({ theta: 0, y: 0, prog: 0 }));
-  private gemFxN = 0;
-  private cryoShip = { on: false, theta: 0, y: 0, age: 0, left: 0 };
   private writeShots(n: number, m: Float32Array, col: Float32Array, e: ArrayLike<number>): number {
     const MS = TUNING.modelScale;
     const K0 = enforcerScale();
-    for (let q = 0; q < this.enfFxN; q++) {
-      const fx = this.enfFx[q], K = K0 * fx.k;
-      if (n + 12 > MAX_PARTICLES) break;
-      for (const sd of [1, -1]) {
-        const mth = fx.theta + (fx.dir * ENF_MUZZLE_FWD * K) / RADIUS, my = fx.y + sd * ENF_MUZZLE_UP * K;
-        const x = RADIUS * Math.sin(mth), z = RADIUS * Math.cos(mth);
-        if (fx.charge >= 0) { // laddning: en växande, flimrande röd glöd i pipan med het kärna mot slutet
-          const c = fx.charge, fl = 1 + 0.25 * Math.sin(this.time * 47 + sd * 2 + q);
-          n = this.puff(n, m, col, e, x, my, z, (0.18 + 0.7 * c) * fl * MS, 0.9 + 1.6 * c, 0.05 + 0.2 * c * c, 0.03 + 0.1 * c);
-          if (c > 0.35) n = this.puff(n, m, col, e, x, my, z, (0.1 + 0.3 * c) * MS, 2.6, 1.6 + c, 1.2 + c);
-        } else if (fx.side === sd) { // mynningsblixt från pipan som sköt: kort, kraftig, rödvit
-          const f = fx.flash;
-          n = this.puff(n, m, col, e, x, my, z, (0.4 + 1.9 * f) * MS, 1.2 * f + 0.4, 0.1, 0.05);
-          n = this.puff(n, m, col, e, x, my, z, (0.2 + 0.8 * f) * MS, 3, 2.2 * f, 1.6 * f);
-          const th2 = mth + (fx.dir * 0.9 * f) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th2), my, RADIUS * Math.cos(th2), 0.5 * f * MS, 2.4 * f, 0.35 * f, 0.15 * f);
-        }
-      }
-    }
-    for (let q = 0; q < this.hunFxN; q++) { // Hunters Predator Lance: bärnstensorange uppladdning vid de två pipspetsarna (växande glöd, het gulvit kärna, gnistor) och en kort, intensiv mynningsflamma
-      const fx = this.hunFx[q], HU = hunterUnit();
-      if (n + 8 > MAX_PARTICLES) break;
-      for (const sd of [1, -1]) {
-        const mth = fx.theta + (fx.dir * HUN_MUZZLE_FWD * HU) / RADIUS, my = fx.y + sd * HUN_MUZZLE_UP * HU, x = RADIUS * Math.sin(mth), z = RADIUS * Math.cos(mth);
-        if (fx.charge >= 0) {
-          const c = fx.charge, fl = 1 + 0.3 * Math.sin(this.time * 58 + sd * 2.3 + q);
-          n = this.puff(n, m, col, e, x, my, z, (0.14 + 0.5 * c * c) * fl * MS, 1.1 + 1.5 * c, 0.4 + 0.5 * c, 0.03);
-          if (c > 0.3) n = this.puff(n, m, col, e, x, my, z, (0.07 + 0.22 * c) * MS, 2.6, 1.9 + c, 0.6 + c);
-        } else if (fx.side === sd) {
-          const f = fx.flash;
-          n = this.puff(n, m, col, e, x, my, z, (0.3 + 1.2 * f) * MS, 1.8 * f + 0.4, 0.8 * f + 0.1, 0.03);
-          n = this.puff(n, m, col, e, x, my, z, (0.14 + 0.5 * f) * MS, 3, 2.6 * f, 1.0 * f);
-          const th2 = mth + (fx.dir * 0.8 * f) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th2), my, RADIUS * Math.cos(th2), 0.3 * f * MS, 2.6 * f, 1.3 * f, 0.1 * f);
-        }
-      }
-    }
     for (let q = 0; q < this.intFxN; q++) { // Interceptors förvarning (växande grön gnista med het kärna vid nosen) och mynningsblixt
       const fx = this.intFx[q];
       if (n + 4 > MAX_PARTICLES) break;
@@ -2587,21 +2479,6 @@ export class Renderer {
         n = this.puff(n, m, col, e, x, fx.y, z, (0.3 + 0.9 * fx.flash) * MS, 0.1, 2.2 * fx.flash + 0.3, 0.4 * fx.flash);
       }
     }
-    for (let q = 0; q < this.gemFxN; q++) { // Geminis förvarning: en kristallring som växer in mot en skarp, flimrande kärna
-      const fx = this.gemFx[q];
-      if (n + 8 > MAX_PARTICLES) break;
-      const c = fx.prog, x = RADIUS * Math.sin(fx.theta), z = RADIUS * Math.cos(fx.theta), fl = 1 + 0.25 * Math.sin(this.time * 55 + q);
-      n = this.puff(n, m, col, e, x, fx.y, z, (0.12 + 0.55 * c) * fl * MS * GEM_L1_SIZE, 0.1, 0.5 + 0.9 * c, 1.2 + 1.6 * c);
-      n = this.puff(n, m, col, e, x, fx.y, z, (0.08 + 0.28 * c) * MS, 1 + 1.6 * c, 2.4, 3);
-      const R = 1.7 * (1 - c) + 0.35;
-      for (let k = 0; k < 6; k++) { const a = k * (Math.PI / 3) + this.time * 3.2, th = fx.theta + (Math.cos(a) * R) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), fx.y + Math.sin(a) * R, RADIUS * Math.cos(th), 0.1 * MS, 0.8, 2, 3); }
-    }
-    { const c = this.cryoShip; // Cryo-effekten på skeppet: en diskret isblå puls vid träffen och några svaga gnistor som kretsar utanför skrovet (täcker inte sikten)
-      if (c.on && n + 10 < MAX_PARTICLES) {
-        const fade = Math.min(1, c.left / 0.4);
-        if (c.age < 0.28) { const f = c.age / 0.28, R = 0.8 + 2.6 * f; for (let k = 0; k < 8; k++) { const a = k * (Math.PI / 4), th = c.theta + (Math.cos(a) * R) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), c.y + Math.sin(a) * R, RADIUS * Math.cos(th), 0.14 * (1 - f * 0.6) * MS, 0.5 * (1 - f), 1.6 * (1 - f), 2.6 * (1 - f)); } }
-        for (let k = 0; k < 3; k++) { const a = this.time * 4 + k * 2.094, th = c.theta + (Math.cos(a) * 1.5) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), c.y + Math.sin(a) * 1.1, RADIUS * Math.cos(th), 0.09 * MS, 0.3 * fade, 1.0 * fade, 1.7 * fade); }
-      } }
     for (const b of this.shots) {
       if (n + 24 > MAX_PARTICLES) break;
       const vt = b.velTheta * RADIUS, speed = Math.hypot(vt, b.velY) || 1;
@@ -2639,41 +2516,6 @@ export class Renderer {
           const off = Math.sin(ph) * BURST_R * (0.7 + 0.3 * i), back = 0.1 + 0.6 * ((i * 0.37 + this.time * 3.1) % 1);
           const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
           n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.32 * MS, 2.4, 1.9, 3.2);
-        }
-      } else if (b.kind === 'tung') { // Enforcers Heavy Plasma Bolt: en smal, skarp rödvit kärna med en kort, spetsig elektrisk svans och några hoppande bågar (inte ett runt eldklot)
-        const length = Math.min(1.5, b.age * speed + 0.2), pulse = 1 + 0.1 * Math.sin(this.time * 26 + b.age * 13);
-        for (let i = 7; i >= 1; i--) { const f = i / 8, k = 1 - f; tail(f * length, 0.2 + 0.5 * k * k, 2.3 * k, 0.16 * k, 0.07 * k); } // tät, spetsig svans (puffarna överlappar)
-        tail(0, 1.05 * pulse, 0.9, 0.05, 0.03); // kontrollerad rödglöd
-        tail(0, 0.62, 2.6, 0.3, 0.12);
-        tail(0, 0.3, 3, 2.7, 2.4); // skarp vitvarm kärna
-        const nx = -b.velY / speed, ny = vt / speed;
-        for (let i = 0; i < 2; i++) {
-          const ph = this.time * 41 + i * 2.7 + b.age * 9;
-          if (Math.sin(ph * 1.9) > 0.4) continue; // bågarna blixtrar till och från
-          const off = Math.sin(ph) * 0.5, back = 0.12 + 0.55 * ((i * 0.43 + this.time * 3.3) % 1);
-          const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
-          n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.2 * MS, 3, 1.1, 0.8);
-        }
-      } else if (b.kind === 'cryo') { // Geminis Cryo Pulse: skarp vit/isblå kristallkärna med roterande skärvor, kall elektrisk glöd och en kort, avsmalnande svans
-        const length = Math.min(1.6, b.age * speed + 0.2);
-        for (let i = 5; i >= 1; i--) { const f = i / 6, k = 1 - f; tail(f * length, 0.1 + 0.34 * k, 0.08 * k + 0.02, 0.9 * k + 0.1, 2 * k + 0.3); }
-        tail(0, 0.72, 0.1, 0.75, 1.8);
-        tail(0, 0.32, 1.7, 2.8, 3.2);
-        const nx = -b.velY / speed, ny = vt / speed;
-        for (let k = 0; k < 4; k++) { const a = this.time * 5.5 + k * (Math.PI / 2), off = 0.42 + 0.1 * Math.sin(a * 2), th = b.theta + (nx * Math.cos(a) * off) / RADIUS; n = this.puff(n, m, col, e, RADIUS * Math.sin(th), b.y + (ny * Math.cos(a) + Math.sin(a)) * off * 0.7, RADIUS * Math.cos(th), 0.09 * MS, 1.3, 2.5, 3); }
-      } else if (b.kind === 'lans') { // Hunters Predator Lance: långsmal, spetsig lans: het vitgul kärna, bärnstensorange sken, kort avsmalnande svans och diskreta små elektriska gnistor
-        // sammanhängande spjut: täta, överlappande puffar (avståndet mindre än puffens storlek), smal och avsmalnande bakåt, ingen stor rund boll
-        const length = Math.min(1.7, b.age * speed + 0.3);
-        for (let i = 9; i >= 1; i--) { const f = i / 10, k = 1 - f; tail(f * length, 0.19 + 0.12 * k, 1.5 * k + 0.12, 0.62 * k + 0.05, 0.03 * k); } // bärnstensorange, avtar mot svansens spets
-        tail(-0.34, 0.13, 3, 2.2, 0.8); // vass spets framåt
-        tail(0, 0.24, 3, 2.7, 1.3); // het gulvit kärna
-        const nx = -b.velY / speed, ny = vt / speed;
-        for (let i = 0; i < 1; i++) {
-          const ph = this.time * 47 + i * 2.9 + b.age * 11;
-          if (Math.sin(ph * 1.6) > 0.2) continue; // blixtrar till och från
-          const off = Math.sin(ph) * 0.3, back = 0.15 + 0.5 * ((i * 0.41 + this.time * 3.7) % 1);
-          const th = b.theta - ((vt / speed) * back) / RADIUS + (nx * off) / RADIUS, y = b.y - (b.velY / speed) * back + ny * off;
-          n = this.puff(n, m, col, e, RADIUS * Math.sin(th), y, RADIUS * Math.cos(th), 0.1 * MS, 3, 2.1, 0.7);
         }
       } else if (b.kind === 'plasmasalva') { // Interceptors Rapid Plasma Burst: smal vitgrön kärna, elektriskt grönt sken och en kort, avsmalnande svans (inga bågar; skiljer sig från Enforcers röda bult)
         const length = Math.min(1.2, b.age * speed + 0.2);

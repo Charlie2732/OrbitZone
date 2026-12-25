@@ -7,49 +7,23 @@ import { TUNING } from './tuning';
 import { HIT_FLASH, HIT_FLASH_GAP, ARRIVE_TIME } from './entities';
 import { RADIUS } from './world';
 import type { Game } from './entities';
-import type { EnemyKind } from './enemies';
 import { makeEnemyDebug } from './enemydebug';
 
-const FIENDETYP: Record<string, EnemyKind> = { enforcer: 'skold', interceptor: 'spets', gemini: 'tvilling', hunter: 'fat' };
-
-/** Mixed Enemy Test Arena: högst så här många fiender totalt i det här utvecklingssteget. */
-export const MIX_MAX = 11;
-const MIX_ORDER: [string, EnemyKind][] = [['enforcer', 'skold'], ['interceptor', 'spets'], ['gemini', 'tvilling'], ['hunter', 'fat']];
-
 /**
- * ?enforcer=N&interceptor=N&gemini=N&hunter=N (N = 0–11, heltal; andra värden som ?hunter=2048 för texturstorlek ignoreras): listan av typer, i den ordningen, högst MIX_MAX totalt.
- * Null om ingen av de fyra parametrarna har ett giltigt antal, eller om summan är noll (då gäller ?fiendetyp= eller ordinarie spel).
- */
-export function parseMix(search: string): EnemyKind[] | null {
-  const q = new URLSearchParams(search);
-  const list: EnemyKind[] = []; let any = false;
-  for (const [name, kind] of MIX_ORDER) {
-    const raw = q.get(name);
-    if (raw === null || !/^\d+$/.test(raw) || Number(raw) > MIX_MAX) continue;
-    any = true;
-    for (let i = 0; i < Number(raw) && list.length < MIX_MAX; i++) list.push(kind);
-  }
-  return any && list.length > 0 ? list : null;
-}
-
-/**
- * ?fiendetyp=enforcer|interceptor|gemini|hunter&fiender=N: bara den typen spawnar på bana 1 (inga vågor, ingen boss, förstörda återkommer).
+ * ?fiendetyp=interceptor&fiender=N: bara Interceptor spawnar på bana 1 (inga vågor, ingen boss, förstörda återkommer).
  * ?enemydebug: typ och AI-tillstånd vid varje fiende. Returnerar uppdateringsfunktionen (eller null om inget är påslaget).
  */
 export function installDevTools(game: Game, level: number, search: string, project: (theta: number, y: number, out: { x: number; y: number; ok: boolean }) => void): ((g: Game) => void) | null {
   const q = new URLSearchParams(search);
-  const kind = FIENDETYP[q.get('fiendetyp') ?? ''];
   const sk = Number(q.get('skala')); if (q.has('skala') && sk >= 0.8 && sk <= 2) { TUNING.shipScale = sk; TUNING.enemyScale = sk; } // dev: ?skala=1.3 = föreslagen visuell storlek på ditt skepp och fienderna (träffytorna ändras inte)
   if (q.get('tactics') === '0') game.tac.anchors = false; // &tactics=0: stänger av gemensam taktik (A/B-jämförelse); standard är på
-  const mix = parseMix(search);
-  if (mix && level === 1) game.setMix(mix); // blandad arena går före ?fiendetyp=
-  else if (kind && level === 1) game.setIsolated(kind);
+  if (q.get('fiendetyp') === 'interceptor' && level === 1) game.setIsolated();
   // &wu håller WEAPON UP på, &odon håller Phantoms Overdrive på (bara dev)
   if (q.has('fxgammal')) game.visualFx = false; // &fxgammal: de gamla stridseffekterna (före/efter)
   const keepWu = q.has('wu'), keepPierce = q.has('odon'); // &odon (Phantom Overdrive): håller förmågan på
   const keep = keepWu || keepPierce ? (g: Game) => { if (keepWu) g.weaponT = TUNING.weaponUpTime; if (keepPierce && g.burst) g.burstT = TUNING.burstTime; } : null;
   if (q.has('fxtest') && level === 1) { // ?fxtest: en av varje typ står stilla framför skeppet inom skotträckvidd (9–24 enheter) (träffreaktion, explosioner, intensiv eld); i konsolen: __fxFlash() blinkar alla fyra
-    game.setMix(['skold', 'spets', 'tvilling', 'fat']);
+    game.targetEnemies = 4; game.setIsolated();
     (window as unknown as { __fxFlash: () => void }).__fxFlash = () => { for (const e of game.enemies) if (e.alive) { e.hitFlash = HIT_FLASH; e.flashGap = HIT_FLASH + HIT_FLASH_GAP; } };
     return (g: Game) => {
       let i = 0; const hold = (window as unknown as { __fxHold?: boolean }).__fxHold === true; // __fxHold = true håller träffreaktionen på (för skärmbild)

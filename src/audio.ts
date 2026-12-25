@@ -164,35 +164,6 @@ export function playEnemyShot(kind: 'klot' | 'mina' | 'lang' | 'drop' | 'laser' 
   o.start(t); o.stop(t + len + 0.01);
 }
 
-/** Enforcers Heavy Plasma Bolt, laddning (0,8 s): en stigande, ihållande ton med lågt sub och ett öppnande filter, tydlig som varning. */
-export function playEnforcerCharge(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime, len = 0.8;
-  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 6;
-  f.frequency.setValueAtTime(260, t); f.frequency.exponentialRampToValueAtTime(3400, t + len);
-  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + len * 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.04);
-  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(560, t + len);
-  const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.setValueAtTime(48, t); sub.frequency.exponentialRampToValueAtTime(130, t + len);
-  const sg = ctx.createGain(); sg.gain.value = 0.9;
-  o.connect(f); f.connect(g); sub.connect(sg); sg.connect(g); g.connect(master);
-  o.start(t); sub.start(t); o.stop(t + len + 0.06); sub.stop(t + len + 0.06);
-}
-
-/** Heavy Plasma Bolt, avfyring: en tung låg smäll, ett fallande vinande och ett kort ryck av brus-lik fyrkant. */
-export function playEnforcerFire(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const mk = (type: OscillatorType, f0: number, f1: number, len: number, vol: number): void => {
-    const o = ctx!.createOscillator(), g = ctx!.createGain();
-    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
-  };
-  mk('sine', 170, 38, 0.4, 0.22);
-  mk('sawtooth', 1300, 90, 0.32, 0.09);
-  mk('square', 640, 120, 0.12, 0.05);
-}
-
 /** Interceptors förvarning (0,5 s): en ljus, stigande elektrisk surrning med ett par tickande klick, tydligt skild från Enforcers låga uppladdning. */
 export function playInterceptorWarn(): void {
   if (!ctx) return;
@@ -219,57 +190,6 @@ export function playInterceptorShot(): void {
   };
   mk('square', 2600, 520, 0.05);
   mk('sine', 3900, 1300, 0.07);
-}
-
-/** Ett energiskott som slår i pansar (Enforcer, Hunter) utan att bryta igenom: kort metallisk smäll med ring. */
-export function playArmorHit(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const g = ctx.createGain(); g.gain.setValueAtTime(0.11, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.16); g.connect(master);
-  for (const [f0, f1, type, len] of [[2100, 650, 'square', 0.06], [940, 880, 'triangle', 0.16], [310, 120, 'sine', 0.1]] as const) {
-    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len); o.connect(g); o.start(t); o.stop(t + len + 0.02);
-  }
-}
-
-/** Geminis förvarning (0,9 s): ett glasartat, stigande skimmer med ljusa övertoner och kristallklick. */
-export function playGeminiCharge(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime, len = 0.9;
-  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + len * 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.04); g.connect(master);
-  for (const [f0, f1, type] of [[1200, 3400, 'sine'], [1810, 5100, 'sine'], [2450, 6800, 'triangle']] as const) {
-    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len); o.connect(g); o.start(t); o.stop(t + len + 0.05);
-  }
-  for (let i = 0; i < 4; i++) { // kristallklick som tätnar
-    const tt = t + 0.25 + i * (0.2 - i * 0.035), o = ctx.createOscillator(), cg = ctx.createGain();
-    o.type = 'square'; o.frequency.setValueAtTime(4200 + i * 500, tt); cg.gain.setValueAtTime(0.03, tt); cg.gain.exponentialRampToValueAtTime(0.0005, tt + 0.03);
-    o.connect(cg).connect(master); o.start(tt); o.stop(tt + 0.04);
-  }
-}
-
-/** Cryo Pulse, avfyring: ett kort, isigt "shing": två fallande toner och en ljus brusstöt. */
-export function playCryoFire(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const mk = (type: OscillatorType, f0: number, f1: number, len: number, vol: number): void => {
-    const o = ctx!.createOscillator(), g = ctx!.createGain();
-    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
-  };
-  mk('sine', 5200, 1500, 0.28, 0.07); mk('triangle', 3100, 700, 0.3, 0.06); mk('square', 6400, 2400, 0.08, 0.03);
-}
-
-/** Cryo Pulse träffar skeppet: en glasartad knäpp och en kort fallande, kall svepning. */
-export function playCryoHit(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const mk = (type: OscillatorType, f0: number, f1: number, len: number, vol: number): void => {
-    const o = ctx!.createOscillator(), g = ctx!.createGain();
-    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
-  };
-  mk('square', 3800, 900, 0.07, 0.07); mk('sine', 2200, 260, 0.45, 0.1); mk('sine', 90, 45, 0.3, 0.14);
 }
 
 /** Sandstormen drar in: ett vinande brus som stiger, ligger kvar och dör ut. */
@@ -318,34 +238,4 @@ export function playExplosion(big = false): void {
   og.gain.exponentialRampToValueAtTime(0.001, t + len * 0.7);
   o.connect(og).connect(master);
   o.start(t); o.stop(t + len);
-}
-
-/** Hunters Predator Lance, laddning: en spänd, stigande vinande ton med darrande knaster (0,8 s). Annorlunda än Enforcers såg med sub och Geminis kristallklang. */
-export function playHunterCharge(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime, len = 0.8;
-  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.075, t + len * 0.92); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.05);
-  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 7; f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(3600, t + len);
-  f.connect(g).connect(master);
-  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(230, t); o.frequency.exponentialRampToValueAtTime(1500, t + len);
-  const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 17; lg.gain.value = 40; lfo.connect(lg).connect(o.frequency); // darrning
-  o.connect(f); o.start(t); o.stop(t + len + 0.06); lfo.start(t); lfo.stop(t + len + 0.06);
-  for (let i = 0; i < 6; i++) { // oregelbundna elektriska knaster som tätnar
-    const tt = t + 0.12 + i * 0.1 - i * i * 0.006, c = ctx.createOscillator(), cg = ctx.createGain();
-    c.type = 'square'; c.frequency.setValueAtTime(2600 + ((i * 937) % 1900), tt); cg.gain.setValueAtTime(0.022, tt); cg.gain.exponentialRampToValueAtTime(0.0005, tt + 0.022);
-    c.connect(cg).connect(master); c.start(tt); c.stop(tt + 0.03);
-  }
-}
-
-/** Hunters Predator Lance, avfyring: ett skarpt, torrt knäpp med ett kort fallande piskslag (inget dovt dunk som Enforcers, inget isigt som Geminis). */
-export function playHunterFire(): void {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const mk = (type: OscillatorType, f0: number, f1: number, len: number, vol: number): void => {
-    const o = ctx!.createOscillator(), g = ctx!.createGain();
-    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.01);
-  };
-  mk('square', 3400, 420, 0.07, 0.05); mk('sawtooth', 1500, 160, 0.2, 0.05); mk('sine', 2300, 700, 0.3, 0.04);
 }

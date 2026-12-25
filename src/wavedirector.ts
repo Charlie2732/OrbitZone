@@ -5,31 +5,23 @@
  */
 export const WD_ALERT = 66, WD_SWARM = 67, WD_HEAVY = 97, WD_QUIET = 120, WD_WARNING = 122.4, WD_BOSS = 126;
 export const WD_MAX_ALIVE = 11, WD_MAX_UNITS = 6, WD_MAX_WAVES = 24;
-/** Fiendetyper i tabellen: E = Enforcer (skold), I = Interceptor (spets), G = Gemini (tvilling), H = Hunter (fat). */
-export const WD_KIND_ORDER = 'EIGH';
+/** Fiendetyper i tabellen: bara I = Interceptor (spets) finns kvar på bana 1. */
+export const WD_KIND_ORDER = 'I';
 
 interface Spec { at: number; early: number; k: string; e: string; alt?: string; cap: number; act: number }
-// act: 1 Enforcer, 2 Interceptor, 3 Gemini, 4 Hunter, 6 kombinationer, 7 slutoffensiv. e: F = framifrån, B = bakifrån (en bokstav per fiende). alt: variant av e.
-const SPECS: Spec[] = [
-  { act: 1, cap: 3, at: 1.5, early: 1.5, k: 'E', e: 'F' },
-  { act: 1, cap: 3, at: 6.5, early: 4.5, k: 'EE', e: 'FF' },
+// act: banans tidsavsnitt (2–4 tidiga, 6–7 sena); alla grupper är Interceptor. e: F = framifrån, B = bakifrån (en bokstav per fiende). alt: variant av e.
+const SPECS: Spec[] = [ // det gamla fiendesystemet är borttaget från bana 1: bara Interceptor-grupperna ur den tidigare tabellen finns kvar, på sina gamla tider
   { act: 2, cap: 5, at: 12, early: 10, k: 'I', e: 'F' },
   { act: 2, cap: 5, at: 17.5, early: 15, k: 'II', e: 'FF' },
-  { act: 2, cap: 5, at: 23, early: 20.5, k: 'EI', e: 'FF' },
-  { act: 3, cap: 6, at: 28, early: 27, k: 'GG', e: 'FF' },
-  { act: 3, cap: 6, at: 34, early: 31.5, k: 'EG', e: 'FF' },
-  { act: 3, cap: 6, at: 40, early: 37.5, k: 'IG', e: 'FB', alt: 'FF' },
-  { act: 4, cap: 6, at: 45, early: 45, k: 'H', e: 'B' },
+  { act: 2, cap: 5, at: 23, early: 20.5, k: 'I', e: 'F' },
+  { act: 3, cap: 6, at: 40, early: 37.5, k: 'I', e: 'F' },
   { act: 4, cap: 6, at: 51, early: 48.5, k: 'II', e: 'FF' },
-  { act: 4, cap: 6, at: 56.5, early: 54, k: 'HE', e: 'BF' },
-  { act: 6, cap: 8, at: 80, early: 79, k: 'EEG', e: 'FFF' },
-  { act: 6, cap: 8, at: 86, early: 83.5, k: 'HII', e: 'BFB', alt: 'BFF' },
-  { act: 6, cap: 8, at: 92, early: 89.5, k: 'GGE', e: 'FBF', alt: 'BBF' },
-  { act: 6, cap: 8, at: 97, early: 95.5, k: 'HI', e: 'BF' },
-  { act: 7, cap: 11, at: 100, early: 99, k: 'EIGH', e: 'FFBB' },
-  { act: 7, cap: 11, at: 105.5, early: 103, k: 'IIGE', e: 'FBFB', alt: 'FFBB' },
-  { act: 7, cap: 11, at: 111, early: 108.5, k: 'HHIG', e: 'BBFF', alt: 'BFBF' },
-  { act: 7, cap: 11, at: 116, early: 114.5, k: 'EEIGH', e: 'FBFBF' },
+  { act: 6, cap: 8, at: 86, early: 83.5, k: 'II', e: 'FB', alt: 'FF' },
+  { act: 6, cap: 8, at: 97, early: 95.5, k: 'I', e: 'F' },
+  { act: 7, cap: 11, at: 100, early: 99, k: 'I', e: 'F' },
+  { act: 7, cap: 11, at: 105.5, early: 103, k: 'II', e: 'FB', alt: 'FF' },
+  { act: 7, cap: 11, at: 111, early: 108.5, k: 'I', e: 'F' },
+  { act: 7, cap: 11, at: 116, early: 114.5, k: 'I', e: 'F' },
 ];
 const LAST_LAUNCH = 118.5;
 /**
@@ -48,7 +40,7 @@ export class WaveDirector {
   private cnt = new Int8Array(WD_MAX_WAVES); private act = new Int8Array(WD_MAX_WAVES); private side = new Int8Array(WD_MAX_WAVES); private wy = new Float32Array(WD_MAX_WAVES);
   private kinds = new Int8Array(WD_MAX_WAVES * WD_MAX_UNITS); private entry = new Int8Array(WD_MAX_WAVES * WD_MAX_UNITS); // entry: 1 = framifrån, -1 = bakifrån
   private done = new Uint8Array(WD_MAX_WAVES);
-  next = 0; seed = 0; swarmN = 7; launched = 0; dropped = 0;
+  next = 0; seed = 0; launched = 0; dropped = 0;
   reinf = true; reinforced = 0; private clearT = -1; private rfN = new Int8Array(8); private rr: () => number = Math.random; // förstärkningar: på/av, antal skickade, tiden då arenan blev tom, antal per akt, egen slumpföljd (den ordinarie följden rörs inte)
   /** Utdata från update(): enheter att skapa (index 0..outN-1). */
   outN = 0; outKind = new Int8Array(WD_MAX_UNITS); outEntry = new Int8Array(WD_MAX_UNITS); outSide = 1; outY = 0; outWave = 0;
@@ -56,7 +48,7 @@ export class WaveDirector {
   reset(seed: number): void {
     this.seed = seed >>> 0; const r = mulberry(this.seed);
     this.next = 0; this.launched = 0; this.dropped = 0; this.done.fill(0); this.outN = 0; this.clearT = -1; this.rfN.fill(0); this.reinforced = 0; this.rr = mulberry((this.seed ^ 0x9e3779b9) >>> 0);
-    this.swarmN = 6 + Math.floor(r() * 3); // 6–8
+    r(); // (svärmens storlek drogs här förut: dragningen behålls så att övriga seedade värden är desamma)
     let prev = -9;
     for (let i = 0; i < SPECS.length; i++) {
       const s = SPECS[i], j = (r() - 0.5) * 1.6; // tidsjitter ±0,8 s, ordningen och aktgränserna bevaras
@@ -77,8 +69,8 @@ export class WaveDirector {
     const two = this.rr() < 0.5, n = two ? 2 : 1;
     this.rfN[act]++; this.reinforced++; this.clearT = -1;
     this.outN = n; this.outSide = this.rr() < 0.5 ? -1 : 1; this.outY = (this.rr() - 0.5) * 8; this.outWave = -1;
-    this.outKind[0] = act - 1; this.outEntry[0] = act === 4 ? -1 : 1; // akt 2 Interceptor, 3 Gemini, 4 Hunter (index i WD_KIND_ORDER); Hunter kommer bakifrån som i sin akt
-    if (two) { this.outKind[1] = 1; this.outEntry[1] = 1; } // en Interceptor framifrån
+    this.outKind[0] = 0; this.outEntry[0] = 1; // alltid Interceptor framifrån
+    if (two) { this.outKind[1] = 0; this.outEntry[1] = 1; }
     return n;
   }
 

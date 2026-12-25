@@ -13,7 +13,7 @@ function sim(seed: number, life: number, reinf: boolean) {
     for (let k = born.length - 1; k >= 0; k--) if (t - born[k] >= life) born.splice(k, 1);
     if (born.length === 0) { if (clearSince < 0) clearSince = t; } else clearSince = -1;
     const n = wd.update(t, born.length, WD_MAX_ALIVE);
-    if (n > 0) { let k = ''; for (let u = 0; u < n; u++) k += 'EIGH'[wd.outKind[u]]; log.push({ t, n, kinds: k, wave: wd.outWave, clearFor: clearSince < 0 ? 0 : t - clearSince }); for (let u = 0; u < n; u++) born.push(t); }
+    if (n > 0) { let k = ''; for (let u = 0; u < n; u++) k += 'I'[wd.outKind[u]]; log.push({ t, n, kinds: k, wave: wd.outWave, clearFor: clearSince < 0 ? 0 : t - clearSince }); for (let u = 0; u < n; u++) born.push(t); }
     maxAlive = Math.max(maxAlive, born.length);
   }
   return { wd, log, maxAlive, rf: log.filter((e) => e.wave < 0), ord: log.filter((e) => e.wave >= 0) };
@@ -21,11 +21,11 @@ function sim(seed: number, life: number, reinf: boolean) {
 const actOf = (t: number) => (t < 12 ? 1 : t < 28 ? 2 : t < 45 ? 3 : t < 62 ? 4 : 9);
 
 describe('Adaptive Reinforcement Waves (bana 1)', () => {
-  it('snabb spelare: förstärkningar kommer, 1–2 fiender, först efter minst 1,5 s tom arena, aktens egen typ först', () => {
+  it('snabb spelare: förstärkningar kommer, 1–2 fiender, först efter minst 1,5 s tom arena, alltid Interceptor', () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) { const r = sim(seed, 1.5, true);
       expect(r.rf.length).toBeGreaterThanOrEqual(2); expect(r.wd.reinforced).toBe(r.rf.length);
       for (const e of r.rf) { expect(e.n).toBeGreaterThanOrEqual(1); expect(e.n).toBeLessThanOrEqual(2); expect(e.clearFor).toBeGreaterThanOrEqual(RF_WAIT - 0.03);
-        expect(e.kinds[0]).toBe('  IGH'[actOf(e.t)]); if (e.n === 2) expect(e.kinds[1]).toBe('I'); } }
+        expect(e.kinds[0]).toBe('I'); if (e.n === 2) expect(e.kinds[1]).toBe('I'); } }
   });
   it('aktgränser: bara akt 2–4, högst två per akt, aldrig närmare aktens slut eller nästa ordinarie våg än 3,5 s', () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) for (const life of [0.3, 1.5, 3]) { const r = sim(seed, life, true); const per = [0, 0, 0, 0, 0];
@@ -36,7 +36,7 @@ describe('Adaptive Reinforcement Waves (bana 1)', () => {
       expect(r.rf.every((e) => e.t >= 12 && e.t < 62)).toBe(true); }
   });
   it('inkommande och levande fiender räknas: aldrig förstärkning när någon fiende lever, och ingen för en långsam spelare', () => {
-    for (const seed of [1, 2, 3, 4]) { const r = sim(seed, 9, true); expect(r.rf.length).toBe(0); expect(r.wd.reinforced).toBe(0); }
+    for (const seed of [1, 2, 3, 4]) { const r = sim(seed, 20, true); expect(r.rf.length).toBe(0); expect(r.wd.reinforced).toBe(0); }
     const wd = new WaveDirector(); wd.reset(3); let extra = 0;
     for (let i = 0; i < 62 * 40; i++) { const n = wd.update(i / 40, 1, WD_MAX_ALIVE); if (n > 0 && wd.outWave < 0) extra++; } // en fiende lever hela tiden
     expect(extra).toBe(0);

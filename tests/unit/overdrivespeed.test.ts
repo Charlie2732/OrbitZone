@@ -7,11 +7,11 @@ beforeEach(resetTuning);
 const h = { shot() {}, enemyShot() {}, enemyKilled() {}, shipKilled() {} } as unknown as Hooks;
 const DT = 1 / 120;
 /** Phantom utan fiender, flyger åt höger hela tiden; Overdrive trycks vid t = 2 s. Returnerar fart i sidled (u/s) och i höjd per bildruta. */
-function run(odSpeed: number, opts: { cryo?: boolean; up?: boolean; fps?: number } = {}) {
+function run(odSpeed: number, opts: { up?: boolean; fps?: number } = {}) {
   const dt = opts.fps ? 1 / opts.fps : DT, g = new Game(0, true); g.burst = true; g.odSpeed = odSpeed; g.ship.arrive = 0; g.introHold = 0;
   const vx: number[] = [], vy: number[] = [], od: boolean[] = []; let shots = 0; const hh = { ...h, shot() { shots++; } } as unknown as Hooks;
   for (let i = 0; i * dt < 12; i++) {
-    const t = i * dt; if (opts.cryo) { g.ship.cryoF = 1; g.ship.cryoT = 1; }
+    const t = i * dt;
     const inp: Input = { moveX: 1, moveY: opts.up ? (Math.floor(t / 1) % 2 ? -1 : 1) : 0, fire: true, fireDir: 1, power: t >= 2 && t < 2 + dt * 1.5 };
     g.update(dt, inp, hh); vx.push(g.ship.velTheta * RADIUS); vy.push(g.ship.velY); od.push(g.burstT > 0);
   }
@@ -45,9 +45,6 @@ describe('Overdrive: 20 % högre horisontell maxfart (odSpeed)', () => {
     const a = run(1, { up: true }), b = run(1.2, { up: true });
     expect(Math.max(...b.vy.map(Math.abs))).toBeCloseTo(Math.max(...a.vy.map(Math.abs)), 6); expect(Math.max(...b.vy.map(Math.abs))).toBeLessThanOrEqual(TUNING.shipSpeedVertical + 1e-6);
     expect(b.shots).toBe(a.shots);
-  });
-  it('Cryo gäller fortfarande: 45 % lägre målfart även under Overdrive', () => {
-    const r = run(1.2, { cryo: true }); expect(r.vx[at(r, 4)]).toBeCloseTo(19.2 * 0.55, 1);
   });
   it('bildfrekvensoberoende: samma fart under och efter Overdrive vid 21, 60 och 120 fps', () => {
     for (const fps of [21, 60, 120]) { const r = run(1.2, { fps }); expect(r.vx[at(r, 4.5)]).toBeCloseTo(19.2, 1); expect(r.vx[r.vx.length - 1]).toBeCloseTo(16, 2); }

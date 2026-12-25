@@ -3,14 +3,11 @@
  * (main.ts), så vanligt spel har varken DOM-element, projiceringar eller kostnad per bildruta.
  */
 import type { Game } from './entities';
-import { ENF_NAMES } from './enforcerai';
 import { INT_NAMES } from './interceptorai';
-import { GEM_NAMES } from './geminiai';
-import { HUN_NAMES } from './hunterai';
 import { CL_NAMES } from './coordinator';
 
 
-const KIND_NAME: Record<string, string> = { skold: 'ENFORCER', spets: 'INTERCEPTOR', tvilling: 'GEMINI', fat: 'HUNTER' };
+const KIND_NAME: Record<string, string> = { spets: 'INTERCEPTOR' };
 
 export function makeEnemyDebug(project: (theta: number, y: number, out: { x: number; y: number; ok: boolean }) => void): (game: Game) => void {
   const root = document.createElement('div');
@@ -34,7 +31,7 @@ export function makeEnemyDebug(project: (theta: number, y: number, out: { x: num
         el.style.cssText = 'position:absolute;font:11px/1.2 monospace;color:#ffe9a8;background:rgba(0,0,0,0.55);padding:1px 4px;border-radius:2px;white-space:nowrap;transform:translate(-50%,-170%)';
         root.appendChild(el); labels.push(el); last.push('');
       }
-      const st = e.kind === 'skold' && e.eb ? ENF_NAMES[e.eb.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'spets' && e.ib ? INT_NAMES[e.ib.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'fat' && e.hb ? HUN_NAMES[e.hb.state] + (e.hb.lState === 1 ? ' +lans' : '') + (e.dodgeTime > 0 ? ' +dodge' : '') : e.kind === 'tvilling' && e.gb ? GEM_NAMES[e.gb.state] + (e.gb.cState === 1 ? ' +cryo' : '') + (e.dodgeTime > 0 ? ' +dodge' : '') : (e.dodgeTime > 0 ? 'dodge' : 'standard AI');
+      const st = e.kind === 'spets' && e.ib ? INT_NAMES[e.ib.state] + (e.dodgeTime > 0 ? ' +dodge' : '') : (e.dodgeTime > 0 ? 'dodge' : 'standard AI');
       const txt = (KIND_NAME[e.kind] ?? e.kind) + ': ' + st;
       if (last[n] !== txt) { el.textContent = txt; last[n] = txt; }
       el.style.left = p.x.toFixed(0) + 'px'; el.style.top = p.y.toFixed(0) + 'px'; el.style.display = 'block';

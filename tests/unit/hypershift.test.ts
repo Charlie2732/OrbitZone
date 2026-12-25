@@ -5,9 +5,9 @@ import { resetTuning, TUNING } from '../../src/tuning';
 beforeEach(resetTuning);
 const DT = 1 / 120;
 const withSeed = <T>(seed: number, fn: () => T): T => { const orig = Math.random; let s = seed >>> 0; Math.random = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; try { return fn(); } finally { Math.random = orig; } };
-const mkHooks = () => { const ev: string[] = [], shots: { k: string; t: number }[] = [], charge: number[] = []; const r = { ev, shots, charge, real: 0 }; const h = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot(k: string) { shots.push({ k, t: r.real }); }, enforcerCharge() { charge.push(r.real); }, hypershift(w: string) { ev.push(w); } } as unknown as Hooks; return { r, h }; };
+const mkHooks = () => { const ev: string[] = [], shots: { k: string; t: number }[] = [], charge: number[] = []; const r = { ev, shots, charge, real: 0 }; const h = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot(k: string) { shots.push({ k, t: r.real }); }, interceptorWarn() { charge.push(r.real); }, hypershift(w: string) { ev.push(w); } } as unknown as Hooks; return { r, h }; };
 /** Bana 1, skeppet stilla och klart, inga fiender om inte 'kind' anges. */
-const mk = (kind?: 'skold' | 'fat' | 'tvilling' | 'spets', n = 1) => {
+const mk = (kind?: 'spets', n = 1) => {
   TUNING.enemyDodge = 0; const g = new Game(Math.max(1, n), true);
   g.enemies.forEach((x, i) => { x.alive = !!kind && i < n; if (x.alive) { x.kind = kind!; x.theta = 0.55 + i * 0.12; x.y = 9 + i * 2; x.velTheta = 0; x.velY = 0; x.phase = 1.7 + i * 2.1; } });
   g.ship.theta = 0; g.ship.y = 9; g.ship.arrive = 0; g.introHold = 0; g.hyperOn = true;
@@ -15,7 +15,7 @@ const mk = (kind?: 'skold' | 'fat' | 'tvilling' | 'spets', n = 1) => {
 };
 const idle = () => ({ moveX: 0, moveY: 0, fire: false }) as never;
 const run = (g: Game, h: Hooks, s: number, input: () => never = idle, each?: () => void) => { for (let i = 0; i < Math.round(s / DT); i++) { g.update(DT, input(), h); each?.(); } };
-const bullet = (g: Game, theta: number) => { const b = g.enemyBullets.find((x) => !x.alive)!; b.alive = true; b.kind = 'tung'; b.theta = theta; b.y = 9; b.velTheta = 0.05; b.velY = 0; b.life = 30; b.age = 0; b.turn = 0; return b; };
+const bullet = (g: Game, theta: number) => { const b = g.enemyBullets.find((x) => !x.alive)!; b.alive = true; b.kind = 'klot'; b.theta = theta; b.y = 9; b.velTheta = 0.05; b.velY = 0; b.life = 30; b.age = 0; b.turn = 0; return b; };
 
 describe('Hypershift (gameplay, dev-provläge)', () => {
   it('förlopp: 4 s aktiv, 30 s uppladdning som börjar efter den aktiva fasen, en händelse per tillstånd och ingen återaktivering däremellan', () => {
@@ -46,25 +46,25 @@ describe('Hypershift (gameplay, dev-provläge)', () => {
     expect(b.dx).toBeCloseTo(a.dx, 9); expect(b.y).toBeCloseTo(a.y, 9); expect(b.time).toBeCloseTo(a.time, 9); expect(b.ts).toBe(1);
     expect(a.shotMove).not.toBe(0); expect(b.shotMove).toBeCloseTo(a.shotMove, 9); expect(b.cool).toBeCloseTo(a.cool, 9);
   });
-  it('fiendernas rörelse och attacker bromsas: en Enforcers laddning (0,7–0,9 s) tar ca 3,3 gånger så lång verklig tid, och den rör sig ca 30 % så långt', () => {
+  it('fiendernas rörelse och attacker bromsas: en Interceptors förvarning (0,5 s) tar ca 3,3 gånger så lång verklig tid, och den rör sig ca 30 % så långt', () => {
     for (const seed of [1, 2, 3]) {
-      const chargeTime = (hyper: boolean) => withSeed(seed, () => { const g = mk('skold'), { r, h } = mkHooks(); let c = -1, f = -1; for (let i = 0; i < 120 * 40 && f < 0; i++) { r.real = i * DT; g.update(DT, idle(), h); if (c < 0 && r.charge.length) { c = r.real; if (hyper) g.hyperAsk = true; } if (c >= 0 && r.shots.length) f = r.shots[0].t; } return { c, w: f - c }; });
+      const chargeTime = (hyper: boolean) => withSeed(seed, () => { const g = mk('spets'), { r, h } = mkHooks(); let c = -1, f = -1; for (let i = 0; i < 120 * 40 && f < 0; i++) { r.real = i * DT; g.update(DT, idle(), h); if (c < 0 && r.charge.length) { c = r.real; if (hyper) g.hyperAsk = true; } if (c >= 0 && r.shots.length) f = r.shots[0].t; } return { c, w: f - c }; });
       const a = chargeTime(false), b = chargeTime(true);
-      expect(a.c).toBeGreaterThan(0); expect(a.w).toBeGreaterThanOrEqual(0.7 - 0.03); expect(a.w).toBeLessThanOrEqual(0.9 + 0.03);
+      expect(a.c).toBeGreaterThan(0); expect(a.w).toBeGreaterThanOrEqual(0.5 - 0.03); expect(a.w).toBeLessThanOrEqual(0.5 + 0.03);
       expect(b.c).toBeCloseTo(a.c, 6); // samma förlopp fram till aktiveringen
       expect(b.w / a.w).toBeGreaterThan(2.8); expect(b.w / a.w).toBeLessThan(1 / HYPER_SLOW + 0.05);
     }
     {
-      const path = (hyper: boolean) => withSeed(5, () => { const g = mk('fat', 3), { h } = mkHooks(); run(g, h, 2); if (hyper) g.hyperAsk = true; run(g, h, 0.8); let d = 0; const p = g.enemies.slice(0, 3).map((e) => [e.theta, e.y]); run(g, h, 2, idle, () => g.enemies.slice(0, 3).forEach((e, i) => { d += Math.hypot((e.theta - p[i][0]) * 60, e.y - p[i][1]); p[i][0] = e.theta; p[i][1] = e.y; })); return d; });
+      const path = (hyper: boolean) => withSeed(5, () => { const g = mk('spets', 3), { h } = mkHooks(); run(g, h, 2); if (hyper) g.hyperAsk = true; run(g, h, 0.8); let d = 0; const p = g.enemies.slice(0, 3).map((e) => [e.theta, e.y]); run(g, h, 2, idle, () => g.enemies.slice(0, 3).forEach((e, i) => { d += Math.hypot((e.theta - p[i][0]) * 60, e.y - p[i][1]); p[i][0] = e.theta; p[i][1] = e.y; })); return d; });
       const a = path(false), b = path(true); expect(a).toBeGreaterThan(5); expect(b / a).toBeGreaterThan(0.15); expect(b / a).toBeLessThan(0.5);
     }
   });
-  it('inga uppsamlade attacker: skotten per verklig tid efter avslutet är inte fler än utan Hypershift, och aldrig två skott från samma Enforcer tätare än nedkylningen', () => {
+  it('inga uppsamlade attacker: skotten per verklig tid efter avslutet är inte fler än utan Hypershift, och aldrig två salvor från samma Interceptor tätare än nedkylningen', () => {
     for (const seed of [1, 2]) {
-      const count = (hyper: boolean) => withSeed(seed, () => { const g = mk('skold'), { r, h } = mkHooks(); for (let i = 0; i < 120 * 60; i++) { r.real = i * DT; if (hyper && i === 120 * 8) g.hyperAsk = true; g.update(DT, idle(), h); } return r.shots.map((s) => s.t); });
+      const count = (hyper: boolean) => withSeed(seed, () => { const g = mk('spets'), { r, h } = mkHooks(); for (let i = 0; i < 120 * 60; i++) { r.real = i * DT; if (hyper && i === 120 * 8) g.hyperAsk = true; g.update(DT, idle(), h); } return r.charge.slice(); });
       const a = count(false), b = count(true);
       expect(b.length).toBeLessThanOrEqual(a.length); expect(b.length).toBeGreaterThan(0);
-      for (let i = 1; i < b.length; i++) expect(b[i] - b[i - 1]).toBeGreaterThanOrEqual(3 - 0.05); // Enforcers personliga nedkylning är minst 3 s
+      for (let i = 1; i < b.length; i++) expect(b[i] - b[i - 1]).toBeGreaterThanOrEqual(6 - 0.05); // Interceptorns personliga nedkylning är minst 6 s
     }
   });
   it('avstängt läge är exakt det vanliga spelet, och påslaget men oanvänt ändrar ingenting', () => {

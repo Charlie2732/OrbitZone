@@ -1,5 +1,5 @@
 // Text över spelet: liv uppe till vänster, kristallmätaren (eller bossens liv) uppe i mitten, och slutskärmen.
-import { CRYO_TIME, FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game, type Reward } from './entities';
+import { FILL_GOAL, LIVES, CLOAK_TIME, SWERVE_REST, SWERVE_TIME, type Game, type Reward } from './entities';
 import { TUNING } from './tuning';
 import { alarmFade, hpFill, T_BRAKE } from './boss1entrance';
 import { COMBO_MAX, gradeFor, getRecord, saveRecord, type Grade } from './score';
@@ -115,13 +115,6 @@ const memo: Record<string, string | number> = {};
 const bombs = document.createElement('span'), bombLabel = hudLabel('SHOCK WAVE');
 css(bombs, { font: `700 ${H(1.1)} ${FAM}`, letterSpacing: '0.3em', color: '#ffb21a', textShadow: '0 0 6px rgba(255,138,32,0.6)' });
 
-// Cryo Pulse: liten isblå statusrad (snöflinga och en mätare som töms) medan effekten är aktiv
-const cryoEl = document.createElement('div'), cryoTrack = document.createElement('div'), cryoFill = document.createElement('div');
-css(cryoEl, { display: 'none', alignItems: 'center', gap: H(0.8), font: HF, letterSpacing: '0.1em', color: '#bff3ff', textShadow: '0 0 8px #4fc8ff' });
-cryoEl.textContent = '\u2744 CRYO';
-css(cryoTrack, { width: H(5), height: H(0.5), border: '1px solid currentColor', borderRadius: '2px', overflow: 'hidden', boxSizing: 'border-box' });
-css(cryoFill, { height: '100%', background: 'currentColor', width: '100%' });
-cryoTrack.append(cryoFill); cryoEl.append(cryoTrack);
 
 const burstEl = document.createElement('div');
 css(burstEl, { display: 'none', alignItems: 'center', gap: H(0.45), font: HF, letterSpacing: '0.1em' });
@@ -296,7 +289,7 @@ export function updateHud(game: Game, nextLevel: () => boolean | void, nextReady
     css(burstEl, { position: 'static' }); css(slowEl, { position: 'static' });
     if (hyperHud.enabled) { const r4 = hudRow(HYPER_ROWS[0]); r4.append(hyperEl); r1.style.top = H(HYPER_TOP); r3.style.top = H(HYPER_ROWS[1]); r2.style.top = H(HYPER_ROWS[2]); for (const l of [burstLabel, slowLabel, hyperLabel]) l.style.width = H(HYPER_LABEL); slowStatus.style.color = 'inherit'; for (const st of [burstStatus, slowStatus, hyperStatus]) st.style.marginLeft = H(HYPER_STATUS); leftPanel.style.height = H(6.6 + HYPER_EXTRA); extras.style.top = H(7.2 + HYPER_EXTRA); leftPanel.append(frameSvg(false, HYPER_EXTRA, HYPER_NARROW), r1, r4, r3, r2); } // ramens nederkant och raderna under ramen flyttas ned en rad
     else leftPanel.append(frameSvg(false), r1, r2, r3);
-    rightPanel.append(scoreEl); extras.append(cryoEl, weaponEl);
+    rightPanel.append(scoreEl); extras.append(weaponEl);
     document.body.append(alarm, topShade, leftPanel, rightPanel, extras, rouletteEl, rewardBig, perfectEl, bar, end);
   }
   // banintrot (Game.introHold): hela gameplay-HUD:en är dold medan STAGE-texten visas och tonar in samtidigt (200 ms) när texten är borta, innan skeppets entré är slut och du får kontroll. Vanlig respawn rör inte introHold.
@@ -319,7 +312,6 @@ export function updateHud(game: Game, nextLevel: () => boolean | void, nextReady
   const pct = !has ? 0 : active ? Math.ceil((game.burstT / game.powerTime) * 50) * 2 : ready ? 100 : Math.floor((1 - game.burstCool / (game.powerCooldown + game.powerTime)) * 50) * 2;
   const bstate = !has ? 'off' : `${name}${active ? 'a' : ready ? 'r' : 'c'}${pct}`;
   set('burst', bstate, () => {
-    const cT = game.ship.cryoT; cryoEl.style.display = cT > 0 ? 'flex' : 'none'; if (cT > 0) cryoFill.style.width = `${Math.max(0, Math.min(100, (cT / CRYO_TIME) * 100))}%`;
     burstEl.style.display = has ? 'flex' : 'none';
     burstLabel.textContent = name;
     burstFill.style.width = `${pct}%`;

@@ -40,18 +40,6 @@ export interface Tuning {
   flameLength: number; // motoreldens längd (x)
   flameHue: number; // färgen längst bak i elden (grader på färgcirkeln: 300 = magenta, 260 = lila, 210 = blå)
   flamePower: number; // motoreldens ljusstyrka (x)
-  l1CalmEnd: number; // när den lugna starten tar slut och uppbyggnaden börjar
-  l1AlertAt: number; // tidpunkten då stadens fönster blinkar rött (svärmen kommer en sekund senare)
-  l1AlertLen: number; // hur länge fönstren blinkar rött före svärmen
-  l1SwarmLen: number; // hur länge svärmens fas varar innan andningspausen
-  l1BreatherLen: number; // andningspausens längd, nästan inga fiender
-  l1PeakAt: number; // när den svåraste vågen kommer (varning 3 s före)
-  l1PeakLen: number; // hur länge toppen varar
-  l1QuietLen: number; // tid utan fiender, med varning, före bossen
-  l1Calm: number; // fiender samtidigt i den lugna starten
-  l1Build: number; // fiender samtidigt i uppbyggnaden (grupper från båda håll)
-  l1Swarm: number; // hur många som kommer upp bakom husen
-  l1Peak: number; // fiender samtidigt i toppen (utöver den tunga)
   l2HunterAt: number; // tidpunkten då första jägaren kommer in (i fas 1)
   l2ShooterAt: number; // tidpunkten då första sköldskytten kommer (i fas 1)
   l2Fleets: number; // så många formationer om 5 som får vara ute samtidigt från fas 2 (nästa kommer från andra hållet)
@@ -240,7 +228,7 @@ export interface Tuning {
   rouletteWeapon: number; // vikt för WEAPON UP
   rouletteLife: number; // vikt för EXTRA LIFE (sällsynt: 10 av 100 = 1 gång på 10)
   rewardBag: number; // Phantom Energy fas A: 1 = viktad blandningspåse (standard), 0 = den gamla slumpen med vikterna ovan (för A/B)
-  crystalDiff: number; // 0 = alla kristaller är crystalValue värda (standard), 1 = värde per fiendetyp (Enforcer 30, Interceptor 35, Gemini 40, Hunter 45)
+  crystalDiff: number; // 0 = alla kristaller är crystalValue värda (standard), 1 = Interceptor 35 (övriga typer crystalValue)
   skillBonus: number; // 0 = av (standard), 1 = combo x3–4 ger +10 % och x5+ +20 % kristallvärde
   perfectPower: number; // 0 = av (standard), 1 = Perfect Cloak och Perfect Break Turn ger +25 POWER
   rouletteSpin: number; // hur länge rouletten snurrar innan den stannar (s)
@@ -339,18 +327,6 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'flameLength', group: 'Motoreld', label: 'Eldens längd (x)', min: 0.4, max: 2.5, step: 0.05, value: 1 },
   { key: 'flameHue', group: 'Motoreld', label: 'Eldens färg längst bak', min: 0, max: 360, step: 1, value: 300 },
   { key: 'flamePower', group: 'Motoreld', label: 'Eldens styrka (x)', min: 0.2, max: 2.5, step: 0.05, value: 1 },
-  { key: 'l1CalmEnd', group: 'Bana 1: manus', label: 'Lugn start slutar (s)', min: 5, max: 120, step: 1, value: 20 },
-  { key: 'l1AlertAt', group: 'Bana 1: manus', label: 'Överraskning: varning vid (s)', min: 20, max: 200, step: 1, value: 50 },
-  { key: 'l1AlertLen', group: 'Bana 1: manus', label: 'Överraskning: blinktid (s)', min: 0.5, max: 4, step: 0.1, value: 1 },
-  { key: 'l1SwarmLen', group: 'Bana 1: manus', label: 'Svärmen: längd (s)', min: 5, max: 40, step: 1, value: 14 },
-  { key: 'l1BreatherLen', group: 'Bana 1: manus', label: 'Andningspaus (s)', min: 3, max: 20, step: 1, value: 8 },
-  { key: 'l1PeakAt', group: 'Bana 1: manus', label: 'Toppen börjar vid (s)', min: 30, max: 300, step: 1, value: 90 },
-  { key: 'l1PeakLen', group: 'Bana 1: manus', label: 'Toppen: längd (s)', min: 10, max: 120, step: 1, value: 30 },
-  { key: 'l1QuietLen', group: 'Bana 1: manus', label: 'Tyst före bossen (s)', min: 3, max: 20, step: 1, value: 6 },
-  { key: 'l1Calm', group: 'Bana 1: manus', label: 'Lugn start: antal fiender', min: 0, max: 30, step: 1, value: 3 },
-  { key: 'l1Build', group: 'Bana 1: manus', label: 'Uppbyggnad: antal fiender', min: 0, max: 30, step: 1, value: 6 },
-  { key: 'l1Swarm', group: 'Bana 1: manus', label: 'Svärmen: antal fiender', min: 0, max: 30, step: 1, value: 8 },
-  { key: 'l1Peak', group: 'Bana 1: manus', label: 'Toppen: antal fiender', min: 0, max: 40, step: 1, value: 10 },
   { key: 'l2HunterAt', group: 'Bana 2: manus', label: 'Första jägaren kommer vid (s)', min: 0, max: 120, step: 1, value: 15 },
   { key: 'l2ShooterAt', group: 'Bana 2: manus', label: 'Första sköldskytten kommer vid (s)', min: 0, max: 120, step: 1, value: 30 },
   { key: 'l2Fleets', group: 'Bana 2: manus', label: 'Krigsskeppsformationer samtidigt (från fas 2)', min: 1, max: 4, step: 1, value: 2 },
@@ -404,7 +380,7 @@ export const TUNING_DEFS: TuningDef[] = [
   { key: 'rouletteWeapon', group: 'Roulett', label: 'Vikt: WEAPON UP', min: 0, max: 100, step: 1, value: 30 },
   { key: 'rouletteLife', group: 'Roulett', label: 'Vikt: EXTRA LIFE (10 = ca 1 av 10)', min: 0, max: 100, step: 1, value: 10 },
   { key: 'rewardBag', group: 'Roulett', label: 'Blandningspåse (1 = på, 0 = gammal slump)', min: 0, max: 1, step: 1, value: 1 },
-  { key: 'crystalDiff', group: 'Roulett', label: 'Kristallvärde per fiendetyp (A/B, av)', min: 0, max: 1, step: 1, value: 0 },
+  { key: 'crystalDiff', group: 'Roulett', label: 'Kristallvärde: Interceptor 35 (A/B, av)', min: 0, max: 1, step: 1, value: 0 },
   { key: 'skillBonus', group: 'Roulett', label: 'Combo-bonus på kristallvärde (A/B, av)', min: 0, max: 1, step: 1, value: 0 },
   { key: 'perfectPower', group: 'Roulett', label: 'Perfect-bonus +25 POWER (på)', min: 0, max: 1, step: 1, value: 1 },
   { key: 'rouletteSpin', group: 'Roulett', label: 'Snurr (s)', min: 0.2, max: 2, step: 0.1, value: 0.6 },

@@ -5,7 +5,6 @@ import { resetTuning } from '../../src/tuning';
 import { angleDiff, RADIUS } from '../../src/world';
 
 beforeEach(resetTuning);
-const KIND = ['skold', 'spets', 'tvilling', 'fat'];
 const hooks = (ev: string[] = []) => ({ shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot() {}, hit() {}, l1Event(n: string) { ev.push(n); }, bossSpawned() {} }) as unknown as Hooks;
 
 /** Kör direktören ensam med en modell av levande fiender: spelaren dödar var `kill` sekund en fiende (null = aldrig). */
@@ -14,19 +13,16 @@ function sim(seed: number, kill: number | null) {
   for (let i = 0; i < 119 * 20; i++) { const t = i / 20;
     if (kill && alive > 0 && t - lastKill >= kill) { alive--; lastKill = t; }
     const n = wd.update(t, alive, WD_MAX_ALIVE);
-    if (n > 0) { let k = ''; for (let u = 0; u < n; u++) k += 'EIGH'[wd.outKind[u]]; log.push({ t, kinds: k, n }); alive += n; }
+    if (n > 0) { let k = ''; for (let u = 0; u < n; u++) k += 'I'[wd.outKind[u]]; log.push({ t, kinds: k, n }); alive += n; }
     maxAlive = Math.max(maxAlive, alive); if (alive === 0 && t > 3 && t < 60) { empty += 0.05; maxEmpty = Math.max(maxEmpty, empty); } else empty = 0;
   }
   return { log, maxAlive, maxEmpty, wd };
 }
 
 describe('Wave Director (bana 1)', () => {
-  it('aktföljd: Enforcer först, sedan Interceptor, Gemini, Hunter; ingen typ före sin akt', () => {
-    const { log } = sim(1, 3); const first: Record<string, number> = {};
-    for (const w of log) for (const c of w.kinds) if (first[c] === undefined) first[c] = w.t;
-    expect(Object.keys(first).length).toBe(4);
-    expect(first.E).toBeLessThan(5); expect(first.I).toBeGreaterThanOrEqual(9); expect(first.G).toBeGreaterThanOrEqual(26); expect(first.H).toBeGreaterThanOrEqual(43);
-    expect(log.filter((w) => w.t < 9).every((w) => w.kinds.split('').every((c) => c === 'E'))).toBe(true);
+  it('bara Interceptor: det gamla fiendesystemet (Enforcer, Gemini, Hunter, svärmen) är borttaget från bana 1, och ingen grupp kommer före 9 s', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) { const { log } = sim(seed, 3);
+      expect(log.length).toBeGreaterThan(0); expect(log.every((w) => /^I+$/.test(w.kinds))).toBe(true); expect(log[0].t).toBeGreaterThanOrEqual(9); }
   });
   it('aldrig fler än 11 samtidiga, och aktens tak respekteras även för en långsam spelare (ingen ansamling)', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) { const s = sim(seed, null); expect(s.maxAlive).toBeLessThanOrEqual(WD_MAX_ALIVE); expect(s.maxAlive).toBeLessThanOrEqual(11); }
@@ -36,7 +32,7 @@ describe('Wave Director (bana 1)', () => {
     const fast = sim(3, 0.4), slow = sim(3, 12);
     const tf = fast.log.find((w) => w.kinds === 'I' || w.kinds[0] === 'I')!.t, ts = slow.log.find((w) => w.kinds[0] === 'I')!.t;
     expect(tf).toBeLessThanOrEqual(ts); expect(tf).toBeGreaterThanOrEqual(9);
-    expect(fast.maxEmpty, 'tom bana vid mycket snabb spelare (aktgränser hålls)').toBeLessThan(8);
+    // (kravet på högst 8 s tom bana gällde den gamla vågtabellen och är borttaget med den: banan är avsiktligt gles tills det nya fiendesystemet finns)
   });
   it('seedad variation: samma frö ger samma tabell, olika frön ger olika tider men samma typer och antal', () => {
     const a = sim(5, 3).log, b = sim(5, 3).log, c = sim(6, 3).log;
@@ -44,8 +40,8 @@ describe('Wave Director (bana 1)', () => {
     expect(a.length).toBeGreaterThanOrEqual(15); expect(c.length).toBeGreaterThanOrEqual(15);
   });
   it('återställning: reset ger samma start igen, och skipTo hoppar över redan skedda vågor', () => {
-    const wd = new WaveDirector(); wd.reset(9); wd.update(1.6, 0, 11); wd.update(7, 0, 11); expect(wd.next).toBeGreaterThan(0); wd.reset(9); expect(wd.next).toBe(0);
-    wd.skipTo(60); expect(wd.next).toBeGreaterThanOrEqual(9); expect(wd.next).toBeLessThan(wd.n);
+    const wd = new WaveDirector(); wd.reset(9); wd.update(13, 0, 11); wd.update(18.5, 0, 11); expect(wd.next).toBeGreaterThan(0); wd.reset(9); expect(wd.next).toBe(0);
+    wd.skipTo(60); expect(wd.next).toBeGreaterThanOrEqual(5); expect(wd.next).toBeLessThan(wd.n);
   });
 });
 
@@ -67,13 +63,13 @@ describe('Wave Director i spelet (riktiga banan)', () => {
   it('nya fiender har ingen vapenstart under entrén (entryT), men inget generellt förbud efteråt', () => {
     const g = mk(4); const h = hooks(); let early = 0, late = 0;
     const hk = { ...h, enemyShot() { /* räknas nedan */ } } as Hooks;
-    for (let i = 0; i < 60 * 40; i++) { g.update(1 / 60, { moveX: 0, moveY: 0, fire: false } as never, hk); for (const e of g.enemies) if (e.alive) { if (e.entryT > 0 && ((e.eb?.chargeT ?? 0) > 0 || (e.ib?.bState ?? 0) > 0 || e.gb?.cState === 1 || e.hb?.lState === 1)) early++; else if ((e.eb?.chargeT ?? 0) > 0 || (e.ib?.bState ?? 0) > 0 || e.gb?.cState === 1 || e.hb?.lState === 1) late++; } }
+    for (let i = 0; i < 60 * 40; i++) { g.update(1 / 60, { moveX: 0, moveY: 0, fire: false } as never, hk); for (const e of g.enemies) if (e.alive) { if (e.entryT > 0 && (e.ib?.bState ?? 0) > 0) early++; else if ((e.ib?.bState ?? 0) > 0) late++; } }
     expect(early).toBe(0); expect(late, 'vapen startar efter entrén').toBeGreaterThan(0);
   }, 120000);
-  it('Mixed Arena och ?fiendetyp påverkas inte: ingen direktör där', () => {
-    const g = new Game(3, true); g.setMix(['skold', 'spets', 'fat']); expect(g.wd).toBeNull();
+  it('?fiendetyp påverkas inte: ingen direktör där', () => {
+    const g = new Game(3, true); g.setIsolated(); expect(g.wd).toBeNull();
     for (let i = 0; i < 600; i++) g.update(1 / 60, { moveX: 0, moveY: 0, fire: false } as never, hooks());
     expect(g.enemies.filter((e) => e.alive).length).toBe(3);
   });
 });
-void KIND; void RADIUS;
+void RADIUS;

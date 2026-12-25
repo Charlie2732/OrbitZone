@@ -78,28 +78,28 @@ describe('kristallvärden och skicklighetsbonusar (bakom flaggor, av som standar
     const g = mk(1); g.combo = 8;
     for (const k of ['skold', 'spets', 'tvilling', 'fat'] as const) expect(g.crystalValueFor(k)).toBe(TUNING.crystalValue);
   });
-  it('crystalDiff: Enforcer 30, Interceptor 35, Gemini 40, Hunter 45; övriga typer oförändrade', () => {
+  it('crystalDiff: Interceptor 35; övriga typer oförändrade', () => {
     TUNING.crystalDiff = 1; const g = mk(1); g.combo = 1;
-    expect(CRYSTAL_BY_KIND).toEqual({ skold: 30, spets: 35, tvilling: 40, fat: 45 });
-    expect([g.crystalValueFor('skold'), g.crystalValueFor('spets'), g.crystalValueFor('tvilling'), g.crystalValueFor('fat')]).toEqual([30, 35, 40, 45]);
+    expect(CRYSTAL_BY_KIND).toEqual({ spets: 35 });
+    expect(g.crystalValueFor('spets')).toBe(35); for (const k of ['skold', 'tvilling', 'fat'] as const) expect(g.crystalValueFor(k)).toBe(TUNING.crystalValue);
     expect(g.crystalValueFor('halvmane')).toBe(TUNING.crystalValue);
   });
   it('skillBonus: combo x1–2 ingen bonus, x3–4 +10 %, x5 och högre +20 %', () => {
     TUNING.crystalDiff = 1; TUNING.skillBonus = 1; const g = mk(1);
-    const at = (c: number) => { g.combo = c; return g.crystalValueFor('fat'); };
-    expect([at(1), at(2), at(3), at(4), at(5), at(8)]).toEqual([45, 45, Math.round(49.5), Math.round(49.5), 54, 54]);
+    const at = (c: number) => { g.combo = c; return g.crystalValueFor('spets'); };
+    expect([at(1), at(2), at(3), at(4), at(5), at(8)]).toEqual([35, 35, Math.round(38.5), Math.round(38.5), 42, 42]);
   });
   it('värdet bestäms när fienden besegras och följer med kristallen till upplockningen; POWER-gränsen är 500', () => {
     TUNING.crystalDiff = 1; TUNING.skillBonus = 1;
     const g = mk(2); const h = hooks();
-    const e = g.enemies.find((x) => x.alive)!; e.kind = 'fat'; e.theta = g.ship.theta + 0.5; e.y = g.ship.y;
+    const e = g.enemies.find((x) => x.alive)!; e.kind = 'spets'; e.theta = g.ship.theta + 0.5; e.y = g.ship.y;
     g.combo = 4; g.comboT = 1; // killen höjer combot till 5: +20 %
     (g as unknown as { killEnemy(e: unknown, h: Hooks): void }).killEnemy(e, h);
     const c = g.crystals.find((x) => x.alive)!;
-    expect(c.value).toBe(54); expect(c.life).toBe(TUNING.crystalLife);
+    expect(c.value).toBe(42); expect(c.life).toBe(TUNING.crystalLife);
     c.theta = g.ship.theta; c.y = g.ship.y; g.crystalPoints = 0;
     g.update(1 / 120, { ...idle } as never, h);
-    expect(g.crystalPoints).toBe(54); expect(FILL_GOAL).toBe(500);
+    expect(g.crystalPoints).toBe(42); expect(FILL_GOAL).toBe(500);
   });
   it('bomb-kills ger fortfarande inga kristaller', () => {
     TUNING.crystalDiff = 1; const g = mk(2); const e = g.enemies.find((x) => x.alive)!;

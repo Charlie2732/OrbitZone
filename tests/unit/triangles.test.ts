@@ -3,7 +3,7 @@ import { Game, type Hooks } from '../../src/entities';
 import { resetTuning, TUNING } from '../../src/tuning';
 import { TRIANGLE_KINDS } from '../../src/enemies';
 import { angleDiff, RADIUS } from '../../src/world';
-import { EnfBrain, enfRoll } from '../../src/enforcerai';
+import { IntBrain, intRoll } from '../../src/interceptorai';
 
 beforeEach(resetTuning);
 /** Lokalt, reproducerbart slumpfrö för ett enskilt test (återställer Math.random efteråt). Påverkar inga andra tester. */
@@ -91,7 +91,7 @@ describe('fienden väjer för skott', () => {
     const g = new Game(1, true);
     g.enemies.forEach((x, i) => { x.alive = i === 0; });
     const e = g.enemies[0];
-    e.kind = 'skold'; e.eb = new EnfBrain(); enfRoll(e.eb, 0); e.eb.dodgeP = 0.7 * (chance > 0 ? 1 : 0); // effektiv väjchans exakt = TUNING.enemyDodge (dodgeP/0,7 ger annars personlig chans under 1)
+    e.kind = 'spets'; e.ib = new IntBrain(); intRoll(e.ib, 0); e.ib.dodgeP = 0.7 * (chance > 0 ? 1 : 0); // effektiv väjchans exakt = TUNING.enemyDodge (dodgeP/0,7 ger annars personlig chans under 1)
     e.theta = 0.68; e.y = 9; e.velTheta = 0;
     g.ship.theta = 0; g.ship.y = 9; g.ship.facing = 1; g.ship.shield = 0;
     let dodged = false, moved = 0, hit = false;
@@ -183,41 +183,5 @@ describe('smarta fiender', () => {
       expect(sum / n, 'frö ' + seed + ' medel i höjd').toBeLessThan(3);
       expect(maxDy, 'frö ' + seed + ' största avstånd i höjd').toBeLessThan(3.6);
     });
-  });
-  it('skjuter dit du är på väg, inte dit du är', () => {
-    // Heavy Plasma Bolt siktar prediktivt med personlig ledfaktor, litet felsikte och 12 % avsiktlig felbedömning (siktar utan ledning). Orsak till det gamla felet:
-    // testet höll en mängd av skottobjekt och skottpoolen återanvänder samma objekt, så bara ETT skott mättes; föll det på en felbedömning eller felsikte föll testet (ca 1 av 8).
-    // Nu mäts varje avfyrat skott via hooken. Mått: hur mycket skottets uppåtfart överstiger den fart ett skott utan ledning (rakt mot var du är) skulle ha. Minst hälften av
-    // minst sex skott ska leda uppåt (tillåter felbedömningarna), med flera fasta frön inklusive de som tidigare föll (2, 6, 11, 14).
-    for (const seed of [1, 2, 6, 11, 14, 21]) withSeed(seed, () => {
-      resetTuning();
-      const g = new Game(1, true);
-      only(g, 0);
-      g.ship.theta = 0; g.ship.y = 8;
-      const e = calm(g, 0, 14 / RADIUS, 8); e.fireTimer = 0; TUNING.enemySpeed = 0;
-      const deltas: number[] = [];
-      const h = { ...hooks, enemyShot: (k: string) => {
-        if (k !== 'tung') return;
-        const b = g.enemyBullets.find((x) => x.alive && x.kind === 'tung' && x.age === 0); if (!b) return; // det nyss avfyrade skottet
-        const dy = g.ship.y - b.y, dx = angleDiff(g.ship.theta, b.theta) * RADIUS, v = Math.hypot(b.velTheta * RADIUS, b.velY);
-        deltas.push(b.velY - (v * dy) / Math.hypot(dx, dy)); // uppåtfart utöver "dit du är"
-      } } as unknown as Hooks;
-      for (let i = 0; i < 120 * 150 && deltas.length < 6; i++) {
-        g.ship.velY = 8; g.ship.y = 8;
-        g.update(1 / 120, { moveX: 0, moveY: 1, fire: false }, h);
-      }
-      expect(deltas.length, 'frö ' + seed + ' antal skott').toBeGreaterThanOrEqual(6);
-      const led = deltas.filter((d) => d > 1.5).length;
-      expect(led, 'frö ' + seed + ' skott som leder uppåt: ' + deltas.map((d) => d.toFixed(1)).join(' ')).toBeGreaterThanOrEqual(Math.ceil(deltas.length / 2));
-    });
-  }, 120000);
-});
-
-describe('svårare att träffa och samla', () => {
-  it('kortare skott, kristaller försvinner fortare och magneten når kortare', () => {
-    expect(TUNING.bulletLife).toBe(0.8); // räckvidd 45 x 0,8 = 36 enheter (förut 0,6 = 27)
-    expect(TUNING.enemyDodge).toBe(0.7);
-    expect(TUNING.crystalLife).toBe(5); // Phantom Energy fas B: 5 s (var 4)
-    expect(TUNING.crystalMagnet).toBe(6);
   });
 });

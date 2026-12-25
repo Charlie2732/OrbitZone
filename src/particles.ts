@@ -17,10 +17,7 @@ export interface ExplosionFx {
   inherit: number; // hur mycket av fiendens fart fragmenten ärver (gamla värdet 0,5)
 }
 export const EXPLOSION_FX: Record<string, ExplosionFx> = {
-  skold: { hot: [3.4, 1.3, 0.4], body: [2.3, 0.14, 0.04], spark: [3.4, 0.5, 0.25], alt: [0.75, 0.78, 0.9], altEvery: 4, speed: 0.8, size: 1.35, life: 1.15, sparks: 40, sparkSpeed: 0.8, along: 1, across: 1, inherit: 0.4 }, // Enforcer: tung, röda energignistor och metallfragment
   spets: { hot: [1.6, 3.4, 1.0], body: [0.3, 2.1, 0.5], spark: [0.7, 3.4, 0.9], speed: 1.5, size: 0.7, life: 0.8, sparks: 30, sparkSpeed: 1.4, along: 1.7, across: 0.55, inherit: 1.1 }, // Interceptor: snabb och koncentrerad, riktade grönaktiga fragment
-  tvilling: { hot: [1.9, 3.0, 3.8], body: [0.35, 1.2, 2.7], spark: [1.2, 2.4, 3.8], speed: 0.65, size: 0.9, life: 0.95, sparks: 32, sparkSpeed: 0.7, along: 1, across: 1, inherit: 0.3 }, // Gemini: kompakt isblå energiexplosion
-  fat: { hot: [3.6, 2.0, 0.4], body: [2.5, 0.95, 0.08], spark: [3.6, 1.6, 0.3], alt: [0.1, 1.7, 1.4], altEvery: 4, speed: 1.3, size: 1.0, life: 1.0, sparks: 40, sparkSpeed: 1.5, along: 1, across: 1, inherit: 0.5 }, // Hunter: intensiv energipuls, bärnstenspuls och tealkanaler, aggressiv spridning
 };
 const DRAG = 1.2;
 /** Phantoms dödsexplosion (D3.7): turkos energiurladdning (var tredje fragment), mörka titan- och silverfragment, och orange eld som kontrast (vart fjärde). Inga gnistor (som förut: samma antal partiklar), inga lila eller magenta färger. */
@@ -122,15 +119,6 @@ export class Particles {
     this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
     const pal = mode >= 0 ? PLASMA_SPARKS[Math.min(2, mode)] : undefined; // Phantom (D3.6): turkos plasma efter skottets läge vid avfyringen
     this.emitSparks(theta, y, Math.max(2, Math.round(7 * quality * weight)), false, 0.55 * Math.sqrt(weight), pal?.body, pal?.core); // tunga fiender ger fler och kraftigare gnistor
-  }
-
-  /** Pansarträff (Enforcer, Hunter): en kort intensiv blixt på skrovet och ett fåtal metalliska gnistor. Samma partikelpool, ingen ny draw call. */
-  emitArmorHit(theta: number, y: number, quality: number): void {
-    this.cap = Math.max(1, Math.floor(MAX_PARTICLES * quality));
-    toWorld(theta, y, this.centre);
-    const c = this.centre;
-    this.emit(c[0], c[1], c[2], 0, 0, 0, 4.2, 3.6, 3, 0.1, 1.5); // blixten
-    this.emitSparks(theta, y, Math.max(3, Math.round(5 * quality)), false, 0.7);
   }
 
   private emitSparks(theta: number, y: number, count: number, green = false, speedMul = 1, body?: readonly number[], core?: readonly number[]): void {

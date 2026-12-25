@@ -10,7 +10,7 @@ const withSeed = <T,>(seed: number, fn: () => T): T => { const old = Math.random
 function run(flight: (t: number) => { moveX: number; moveY: number }, secs: number, tactics: boolean) {
   const r = { front: 0, back: 0, minDist: 99, minImpact: 99, strikes: 0, minSep: 99 };
   for (const seed of [1, 2, 3]) withSeed(seed, () => {
-    resetTuning(); const g = new Game(3, true); g.setMix(['spets', 'spets', 'spets']); g.tac.anchors = tactics; g.tac.reset(); g.ship.shield = 99;
+    resetTuning(); const g = new Game(3, true); g.setIsolated(); g.tac.anchors = tactics; g.tac.reset(); g.ship.shield = 99;
     const hooks = { shot() {}, enemyKilled() {}, shipKilled() {}, enemyShot() {}, hit() {} } as unknown as Hooks;
     const prevN = new Int8Array(10), prevSt = new Int8Array(10);
     for (let i = 0; i < secs * 60; i++) {

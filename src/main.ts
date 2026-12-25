@@ -9,7 +9,7 @@ import { GFX } from './graphics';
 import { parseParams } from './params';
 import { initInput, pollInput, input } from './input';
 import { rumble } from './gamepad';
-import { initAudio, playShot, playExplosion, playEnemyShot, playEnforcerCharge, playEnforcerFire, playInterceptorWarn, playInterceptorShot, playGeminiCharge, playArmorHit, playHunterCharge, playHunterFire, playCryoFire, playCryoHit, playPickup, playCrystal, playPerfectPower, playRewardSfx, playBossBeam, playRift, playWind, muffle } from './audio';
+import { initAudio, playShot, playExplosion, playEnemyShot, playInterceptorWarn, playInterceptorShot, playPickup, playCrystal, playPerfectPower, playRewardSfx, playBossBeam, playRift, playWind, muffle } from './audio';
 import { gunTips } from './guns';
 import { updateHud, announce, padMenu, setRestartHandler } from './hud';
 import { COMBO_MAX } from './score';
@@ -48,7 +48,7 @@ if (params.boss && params.level === 1) { game.fills = 2; game.startBoss(); }
 { const bf = Number(new URLSearchParams(window.location.search).get('bfas')); if (params.boss && params.level === 1 && bf >= 2) game.boss.hp = Math.round(game.boss.maxHp * (bf >= 3 ? 0.3 : 0.6)); } // ?bfas=2 / ?bfas=3: bossen startar med HP i fas 2 (60 %) eller fas 3 (30 %) och fasbytet visas direkt; bara nuvarande HP ändras, aldrig max-HP // ?boss: möt bossen direkt, för att testa
 const renderer = new Renderer(document.getElementById('game') as HTMLCanvasElement, ship, startShip);
 game.viewArc = () => renderer.viewHalfArc; // Wave Director lägger entréer utanför verkligt kamerasynfält
-game.onScreen = (theta) => renderer.isVisibleTheta(theta); // Hunters Predator Lance laddar och avfyras bara när förvarningen syns i bild
+game.onScreen = (theta) => renderer.isVisibleTheta(theta); // Wave Director lägger entréer utanför bild
 
 if (params.level === 1) renderer.preloadDrone(); // bana 1:s topp har en tung drönare
 const particles = new Particles();
@@ -100,7 +100,7 @@ if (new URLSearchParams(window.location.search).has('skold')) { Object.assign(TU
 if (new URLSearchParams(window.location.search).has('plasmastrale')) { Object.assign(TUNING, { boss1Ambush: 0, boss1Intercept: 0, boss1Tractor: 0, boss1Burst: 0, boss1Repulsor: 0, boss1PlasmaCool: 3 }); } // ?plasmastrale: bara Plasma Beam, tätt (för att granska utseendet)
 if (new URLSearchParams(window.location.search).has('flotta')) TUNING.hunterCount = 0; // ?flotta: bara krigsskeppen, för test
 if (new URLSearchParams(window.location.search).has('jagare')) { TUNING.hunterCount = 1; game.noFleet = true; } // ?bana=2&jagare: en enda jägare, för test
-if (new URLSearchParams(window.location.search).has('robot')) { game.homingMissiles = true; if (params.level === 1) for (const e of game.enemies) e.kind = 'skold'; } // ?robot: bara sköldfiender, och de skjuter sökande robotar, för test
+if (new URLSearchParams(window.location.search).has('robot') && params.level !== 1) game.homingMissiles = true; // ?robot (inte bana 1): fienderna skjuter sökande robotar, för test
 if (new URLSearchParams(window.location.search).has('slow')) game.alwaysSlow = true; // ?slow: slow motion vid varje väjning, för test
 { const m = Number(new URLSearchParams(window.location.search).get('manus')); if (m > 0 && params.level === 1) game.skipStage1(m); } // ?manus=sekunder: hoppa till en tidpunkt i bana 1:s manus, för test
 if (params.level === 2) goToLevel(2);
@@ -157,7 +157,7 @@ addFullscreenButton();
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM') toggleMusic(); }); // M: musik av/på
 
 /** [ljusstyrka, ljusfärg, blixtstorlek] per fiendetyp på bana 1 (befintlig explosionslampa och addBlast; ingen ny ljuskälla). */
-const EXPLOSION_LIGHT: Record<string, [number, number, number]> = { skold: [10, 0xff5a30, 5.5], spets: [7, 0x60ff70, 3.4], tvilling: [7, 0x70c8ff, 4.0], fat: [9, 0xffa030, 5.0] };
+const EXPLOSION_LIGHT: Record<string, [number, number, number]> = { spets: [7, 0x60ff70, 3.4] };
 // HYPERSHIFT steg 3: gameplay-provläge (bara dev, &hypershift=2). C aktiverar; allt annat (tider, HUD, grafik, röster) följer spelets tillstånd.
 const odFree = import.meta.env.DEV && new URLSearchParams(window.location.search).has('odfri'); // bara dev: ingen väntan mellan Overdrive-aktiveringar, för visuell provning
 { const p = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('odpulse') : null; if (p === null || p === '4') game.odSpeed = 1.5; } // ordinarie Overdrive (Reactor Surge): 1,5 × normal fart i sidled. Bara dev: &odpulse=0–3 ger den äldre farten 1,2 för jämförelse. // // Reactor Surge (bara dev): 1,5 × normal fart i sidled under Overdrive (ordinarie värde 1,2), samma mjuka in- och utgång
@@ -181,13 +181,8 @@ const hooks: Hooks = {
     const sep = renderer.gunSepDir(s.y, (tips[0]?.up ?? 0) - (tips[1]?.up ?? 0), (tips[0]?.out ?? 0) - (tips[1]?.out ?? 0));
     particles.emitMuzzle(tips, s.theta, s.y, s.facing, s.velTheta, quality.level, first ? 2.6 : game.burstT > 0 ? 1.5 : 1, sep, game.burst, game.burstT > 0);
   },
-  enemyShot(kind) { if (kind === 'tung') playEnforcerFire(); else if (kind === 'plasmasalva') playInterceptorShot(); else if (kind === 'cryo') playCryoFire(); else if (kind === 'lans') playHunterFire(); else if (kind !== 'burst') playEnemyShot(kind); },
-  enforcerCharge() { playEnforcerCharge(); },
+  enemyShot(kind) { if (kind === 'plasmasalva') playInterceptorShot(); else if (kind !== 'burst') playEnemyShot(kind); },
   interceptorWarn() { playInterceptorWarn(); },
-  geminiCharge() { playGeminiCharge(); },
-  armorHit(theta, y) { particles.emitArmorHit(theta, y, quality.level); playArmorHit(); },
-  hunterCharge() { playHunterCharge(); },
-  cryoHit() { playCryoHit(); }, // Plasma Burst har inget ljud ännu
   hit(theta, y, kind, mode) { particles.emitHitSparks(theta, y, quality.level, kind === 'boss' ? 1.8 : KILL_WEIGHT[kind ?? ''] ?? 1, mode); },
   cloakOn(perfect) { playAbilitySfx('stealth'); if (!sfxSolo) playVoice(perfect ? 'perfect' : 'stealth'); }, // Phantom: lyckad Cloak; Perfect Cloak ersätter Stealth engaged
   cloakOff() { playVoice('stealthOff'); },
@@ -296,7 +291,7 @@ const hooks: Hooks = {
 // Dev: upprepa en explosionsprofil utan att döda något (?fxtest). __fxBoom('skold'|'spets'|'tvilling'|'fat', gammal?), __fxBoomAll(gammal?): gammal = true ger de gamla effekterna (utan profil).
 if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') {
   const boom = (kind: string, old = false): void => { const e = game.enemies.find((x) => x.alive && x.kind === kind); if (!e) return; const was = game.visualFx; game.visualFx = !old; hooks.enemyKilled?.(e, false); game.visualFx = was; };
-  Object.assign(window, { __fxBoom: boom, __fxBoomAll: (old = false) => { for (const k of ['skold', 'spets', 'tvilling', 'fat']) boom(k, old); } });
+  Object.assign(window, { __fxBoom: boom, __fxBoomAll: (old = false) => { for (const k of ['spets']) boom(k, old); } });
 }
 
 let last = performance.now();
