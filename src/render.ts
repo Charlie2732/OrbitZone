@@ -450,6 +450,7 @@ export class Renderer {
   private bossMesh: THREE.Group | null = null;
   private ground!: ReturnType<typeof makeCityGround>; // bana 1:s mark (med vägnätet)
   private signs: CitySigns | null = null; private signsReady = false; // Living City: företagsskyltar (PC, bana 1)
+  private fpsOpt = import.meta.env.DEV && new URLSearchParams(location.search).get('fpsopt') === '1'; private stencilOn = true; // dev-provläget &fpsopt=1
   private traffic: CityTraffic | null = null; // Living City: trafik på inre ringen (PC, bana 1)
   private bossMats: THREE.MeshStandardMaterial[] = [];
   private bossFx: Boss1UfoFx | null = null;
@@ -2279,6 +2280,8 @@ export class Renderer {
     if (this.test.ring) for (const r of this.rings) r.visible = false;
     if (import.meta.env.DEV && this.noArc && game.level === 1) this.rings[0].visible = false; // provläge &energibage=0: energibågen ritas inte alls (inget ritanrop, ingen shader, ingen glöd). Spelets övre gräns ligger i spellogiken och är orörd
     if (this.test.cylinder) this.cylinder.visible = false;
+    if (import.meta.env.DEV && this.fpsOpt) { // Dev-provläget &fpsopt=1: bildkedjans målbilder har stencilbuffert bara medan cylindern ritas. Stencilen används enbart av cylinderns lodräta streck (hideLines); på bana 1 ritas cylindern inte, och då kostar stencilen mycket utan att synas. Byts bara när behovet ändras (banbyte): målbilderna frigörs och skapas om av Three.js vid nästa ritning, med samma storlek, format och kantutjämning
+      const need = this.cylinder.visible; if (need !== this.stencilOn) { this.stencilOn = need; for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) { rt.stencilBuffer = need; rt.dispose(); } } }
     this.bloom.enabled = !this.test.bloom && this.bloomAllowed && TUNING.bloomStrength > 0;
     this.bloom.strength = TUNING.bloomStrength * this.bloomFade * (IS_MOBILE ? 0.6 : 1); // på telefon blir glöden större i förhållande till bilden, så den dras ner
     this.bloom.radius = TUNING.bloomRadius;

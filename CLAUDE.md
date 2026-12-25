@@ -1131,3 +1131,39 @@ Användaren har godkänt Horizon Bays visuella utformning och trafik. **Utformni
 
 ## Nästa huvuduppgift (inte påbörjad)
 Återfå stabila 21–22 fps eller bättre i Auto med hela den nya staden aktiverad, utan synlig grafikförlust och utan försämring av High och Ultra. Kända utgångspunkter: kostnaden ligger i geometri och ritanrop, inte i pixlarna (mätning i litet fönster, se Building Diversity V2); kvartershusens lägsta detaljnivå låser vid texturkanterna (en grövre nivå för avlägsna hus är inte påbörjad); stadsmiljön kostade ca 0,7 fps i sex par.
+
+# Performance Recovery: dev-provläget `&fpsopt=1` (stencilbufferten bara där den behövs), mark2-dev
+
+Koden: bara `src/render.ts` (fälten `fpsOpt`, `stencilOn` och ett block efter att cylinderns synlighet satts). **Bara dev-bygget, inte påslaget som standard; ingen permanent integration är gjord.** Produktionsbygget innehåller inte koden som byter stencil (inga träffar på `fpsopt`; kvar är två overksamma fältvärden). Grafik, profiler, upplösning, 4× kantutjämning, texturer, material och effekter är orörda.
+- **Länk:** `http://localhost:5199/?ododlig&kvarter&hav=1&energibage=bla&havspegel=3&husv2=3&stadgron=1&havkant=6&stadtrafik=2&fpsopt=1` (utan `&fpsopt=1` för jämförelse; profiler med `&grafik=low|medium|high|ultra`).
+- **Orsak (uppmätt genom avstängning en i taget, Intel HD 520, hela staden, rityta 1228 × 590):** stencilbufferten på bildkedjans målbild (4× MSAA, `HalfFloatType`). Utan stencil 27,3 fps mot 18,0. Övrigt gav lite eller inget: utan glöd 18,2, utan hav 18,2, utan fiender 18,2, annat färgformat 18,2, 2× MSAA 20,0, utan MSAA 39,3 (inte ett alternativ), `stadsmiljo=0` 19,3. **Varför stencilen kostar så mycket på det här grafikkortet är inte förklarat.**
+- **Funktion:** stencilen används bara för att cylinderns lodräta streck inte ska ritas över modeller (`hideLines`, cylinderns material i `citymaterial.ts`). På bana 1 ritas cylindern inte, så stencilen stängs av; på bana 2–4 ritas den och stencilen är kvar. Bytet sker bara när cylinderns synlighet ändras (banbyte): målbilderna får `stencilBuffer` satt, frigörs och skapas om med samma storlek, format och kantutjämning.
+
+## Mätningar (Intel HD 520, synlig Chrome, maximerat fönster, hela staden med fiender, 18 s per körning; original → `&fpsopt=1`)
+| Profil | Rityta | Original fps (median / p95 / p99 ms) | Provläget fps (median / p95 / p99 ms) |
+|---|---|---|---|
+| Auto | 1228 × 590 | 18,1 (50 / 70 / 71) | 27,5 (34 / 50 / 52) |
+| Low | 1536 × 738 | 9,9 (100 / 117 / 118) | 19,4 (50 / 83 / 84) |
+| Medium | 1920 × 922 | 7,6 (133 / 150 / 150) | 14,1 (50 / 117 / 117) |
+| High | 1920 × 922 | 5,9 (167 / 184 / 186) | 9,1 (101 / 216 / 250) |
+| Ultra | 1920 × 922 | 4,2 (200 / 266 / 2749) | 6,4 (133 / 267 / 333) |
+| Bana 2, Auto | 1228 × 590 | 20,0 (50 / 67 / 68) | 19,9 (50 / 67 / 68) |
+- Ritanrop och trianglar är desamma med och utan: 66 och ca 974 000 (Auto), 75–80 och ca 970 000 (Low, Medium), ca 145 och ca 2,36 miljoner (High, Ultra). Auto är mätt i tre par (18,2 / 18,5 / 18,1 mot 27,8 / 27,7 / 27,5), övriga rader en körning.
+- Användarens egen provspelning i helskärm, Auto: ca 25–27 fps mot tidigare 19. Min helskärmsmätning (rityta 1228 × 691, 8 s, en körning, direkt efter att alla fyra banor laddats): 23,4 mot 14,4 fps; originalets värde är inte representativt.
+- **Varför Low och Medium är långsammare än Auto (profilerna är inte ändrade):** Auto sänker ritytan adaptivt till 0,8 × fönstret (1228 × 590). Low har fast skala utan adaptiv sänkning (1536 × 738, 57 % fler bildpunkter), Medium ritar 1920 × 922 (2,4 gånger fler). Spelet är bundet till antalet bildpunkter på det här grafikkortet.
+- **Ojämna bildtider i High med provläget (kvarstår, orsak ej fastställd):** bildtider mätta en och en i 30 s. Originalet: jämna, långa bildrutor, nästan alla 170–220 ms (80 bildrutor). Provläget: 263 bildrutor, men korta (17–130 ms) varvas med en på ca 200 ms ungefär var tredje bildruta. De långa är inte längre än originalets vanliga, men takten är mer ryckig, och p95/p99 blir därför inte bättre. Mönstret syns inte i Auto.
+
+## Verifierat
+- **Banbyte 1 → 2 → 1, sex varv inne i spelet:** stencilen på vid bana 2 och av vid bana 1 varje gång; bana 3 och 4 har stencil och strecken döljs bakom skeppet (bilder granskade). Första bytet till bana 2: 546 ms (originalet 600, banan laddas); därefter 55–83 ms och 67–85 ms tillbaka, en enstaka bildruta på 150 ms (originalet 68–100 ms i två varv).
+- **Resurser:** texturer 89, geometrier 107, shaderprogram 143 oförändrade från varv 1 till 6, samma som originalet; JS-minne 72–73 MB utan tillväxt.
+- **Bildskillnad (Auto, samma sida, stillastående, utan fiender, stencilen växlad mellan bilderna):** original mot original medel 1,72–1,74 per bildpunkt, original mot provläge 1,22–1,33, provläge mot provläge 1,42. Skillnadsbilden visar bara vatten, trafik, stjärnor och skeppets svävning.
+- Ögonjämförelse i par i Auto (strid, Overdrive, Stealth, Shock Wave) och Low, Medium, High, Ultra i synlig Chrome (inga svarta bilder); bana 2 direktstartad med provläget.
+- Död och respawn (tre dödsfall), PLAY AGAIN (omladdning, provläget aktivt), bosskamp med Perfect Stealth-slowmotion (bara provläget sett), fönster 1000 × 600 (rityta 789 × 405) och helskärm: inga fel i konsolen.
+- tsc ren, 98 filer / 911 tester med `--maxWorkers=1`, produktionsbygge.
+
+## Inte verifierat
+- Grafikprofilbyte via Options (varje profil är bara startad för sig).
+- Hypershift på bild med provläget (bilder tagna, inte granskade).
+- Markerad bildskillnad i Low, Medium, High och Ultra (bara ögonjämförelse); originalbilderna av bana 3 och 4 granskade bredvid provlägets; bosskampen jämförd mot originalet.
+- Minne på grafikkortet (bara antalet resurser är mätt).
+- Orsaken till stencilens kostnad och till de ojämna bildtiderna i High.
