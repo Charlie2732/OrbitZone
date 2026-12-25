@@ -155,14 +155,41 @@ const HAV_GLSL = import.meta.env.DEV ? `
             g += (texture2D(uHavN, (p * 0.6 - vec2(p.y, -p.x) * 0.8) * 0.21 + tw * vec2(-0.025, 0.02)).rg - 0.5) * 0.5;
             g *= 0.8 + 0.5 * texture2D(uHavN, p * 0.004 + tw * 0.0015).b; // lugnare och krabbare stråk omväxlande
             #endif
+            float swH = 0.0;
+            #ifdef HAVSKY
+            #if HAVSKY > 1
+            { // fas 2 (&havspegel=2): stor, mjukt rullande dyning av tre vågtåg med olika längd (ca 38–80 enheter), riktning och fart, räknad utan texturläsning. Tonas ut mot horisonten så att den aldrig blir tunna flimrande linjer
+              float sf = 1.0 - smoothstep(260.0, 700.0, dCam), a1 = dot(p, vec2(0.07, 0.035)) + tw * 0.42, a2 = dot(p, vec2(-0.04, 0.1)) + tw * 0.33 + 1.7, a3 = dot(p, vec2(0.145, -0.08)) + tw * 0.6 + 4.0;
+              #if HAVSKY > 2
+              // &havspegel=3: samma tre vågtåg som fas 2, men sinus och cosinus räknas som parabler ur vågens fas (ingen trigonometri, ingen texturläsning); formen avviker högst ca 6 % av vågens höjd
+              vec3 ph = vec3(a1, a2, a3) * 0.15915494, xs = fract(ph) * 2.0 - 1.0, xc = fract(ph + 0.25) * 2.0 - 1.0, sn = -4.0 * xs * (1.0 - abs(xs)), cn = -4.0 * xc * (1.0 - abs(xc));
+              swH = dot(sn, vec3(0.5, 0.32, 0.18)) * sf;
+              g += vec2(dot(cn, vec3(0.035, -0.0128, 0.0261)), dot(cn, vec3(0.0175, 0.032, -0.0144))) * (6.0 * sf); }
+              #else
+              swH = (0.5 * sin(a1) + 0.32 * sin(a2) + 0.18 * sin(a3)) * sf;
+              g += (vec2(0.07, 0.035) * 0.5 * cos(a1) + vec2(-0.04, 0.1) * 0.32 * cos(a2) + vec2(0.145, -0.08) * 0.18 * cos(a3)) * (6.0 * sf); }
+              #endif
+            #endif
+            #endif
             vec3 N = normalize(vec3(-g.x, 1.0, -g.y)), R = reflect(-V, N); R.y = abs(R.y) + 0.004;
             float nv = max(dot(N, V), 0.0), fr = 1.0 - nv, F = 0.04 + 0.96 * fr * fr * fr * fr * fr;
             vec3 deep = mix(vec3(0.003, 0.016, 0.07), vec3(0.008, 0.012, 0.065), 0.5 + 0.5 * sin(p.x * 0.031 + p.y * 0.023)); // mörkblått hav, svagt violett i stråk
+            deep *= 1.0 + 0.45 * swH; // fas 2: ljusare vågryggar och mörkare vågdalar (swH är 0 utanför fas 2)
             float gl = exp(-R.y * 16.0);
             vec3 sky = vec3(0.012, 0.035, 0.13) + vec3(0.2, 0.05, 0.46) * gl * 0.3; // natthimlen och horisontens lila ljusband
             // horisontens ljus speglas som lodräta, brutna stråk: glesa ljuspelare efter speglingens riktning i världen
+            #ifdef HAVSKY
+            // provläget &havspegel=1: horisontens speglingar är förankrade i den avlägsna stadssiluetten (samma vridning som panoramat, uHavYaw = skyYaw), inte i världens ram. Glesa, bleka, mjuka ljusstråk under siluettens ljusgrupper, brutna i fläckar av krusningarna. Alla frekvenser är multiplar av 3 (panoramat upprepas tre gånger per varv, och skyYaw hålls inom en period).
+            float az = atan(R.z, R.x) - uCityRot + uHavYaw, cs = sin(az * 24.0 + 0.7) + sin(az * 39.0 + 2.1) + 0.6 * sin(az * 63.0 + 4.0);
+            float brk = 0.16 + 0.84 * smoothstep(-0.1, 0.3, g.x * 0.8 + g.y * 1.4);
+            vec3 streak = mix(vec3(0.62, 0.34, 1.0), vec3(0.24, 0.72, 1.0), step(0.0, sin(az * 15.0 + 1.0))) * smoothstep(0.75, 1.6, cs) * brk * exp(-R.y * 7.0) * 0.75;
+            #if HAVSKY > 1
+            streak = mix(vec3(0.62, 0.34, 1.0), vec3(0.24, 0.72, 1.0), step(0.0, sin(az * 15.0 + 1.0))) * smoothstep(0.9, 1.55, cs + 0.35 * sin(az * 6.0 + 2.6)) * (0.1 + 0.9 * smoothstep(0.0, 0.28, g.x * 0.8 + g.y * 1.4)) * (0.7 + 0.3 * swH) * exp(-R.y * 7.0) * 1.7; // smalare och glesare, sönderbrutna i korta blänk av krusningar och dyning
+            #endif
+            #else
             float az = atan(R.z, R.x) - uCityRot, cs = sin(az * 97.0) + sin(az * 61.0 + 1.3) + sin(az * 173.0 + 2.1);
             vec3 streak = mix(vec3(1.0, 0.12, 0.85), vec3(0.1, 0.8, 1.0), step(0.2, sin(az * 29.0 + 0.7))) * smoothstep(1.0, 2.1, cs) * exp(-R.y * 7.0) * 0.55;
+            #endif
             vec3 refl = vec3(0.0);
             #if HAV > 2
             { vec2 D = R.xz; float dl = length(D); D /= max(dl, 0.0001); float b = dot(p, D), disc = b * b - (r * r - 2550.25); // speglad stråle mot stadens ljusband (cirkel med radie 50,5)
@@ -194,7 +221,7 @@ export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, 
   const mat = new THREE.ShaderMaterial({
     uniforms: { uCityRot: { value: 0 }, uSky: { value: 0 }, uRadius: { value: radius }, uRoads: { value: (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q && q.has('vagar') ? Number(q.get('vagar')) : 1; })() }, uDetail: { value: 1 }, uInfra: { value: import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('infra') === '0' ? 0 : 1 }, uRoadMap: { value: makeRoadMask() } }, // uRoads: ?vagar= styrka (0 = av), uDetail: 0 låg, 1 medel, 2 hög
     vertexShader: 'varying vec3 vWorld; void main() { vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
-    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra, uCityRot; uniform sampler2D uRoadMap;${import.meta.env.DEV ? ' uniform float uTime; uniform sampler2D uHavN; uniform sampler2D uHavRefl; uniform mat4 uHavTM;' : ''}
+    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra, uCityRot; uniform sampler2D uRoadMap;${import.meta.env.DEV ? ' uniform float uTime, uHavYaw; uniform sampler2D uHavN; uniform sampler2D uHavRefl; uniform mat4 uHavTM;' : ''}
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
         vec2 p = vWorld.xz; { float cr = cos(uCityRot), sr = sin(uCityRot); p = vec2(p.x * cr - p.y * sr, p.y * cr + p.x * sr); } // markens mönster (vägnät och arenagolv) vrids med stadsringen (render.ts, TUNING.cityRate); 0 = oförändrat
@@ -240,7 +267,7 @@ ${HAV_GLSL}
         #include <colorspace_fragment>
       }`,
   });
-  if (import.meta.env.DEV) { mat.defines = { ...mat.defines, HAV: 0 }; mat.uniforms.uTime = { value: 0 }; mat.uniforms.uHavN = { value: null }; mat.uniforms.uHavRefl = { value: null }; mat.uniforms.uHavTM = { value: new THREE.Matrix4() }; } // provläget &hav=1 (render.ts sätter nivån 1–4); 0 = marken exakt som förut
+  if (import.meta.env.DEV) { mat.defines = { ...mat.defines, HAV: 0 }; mat.uniforms.uTime = { value: 0 }; mat.uniforms.uHavYaw = { value: 0 }; mat.uniforms.uHavN = { value: null }; mat.uniforms.uHavRefl = { value: null }; mat.uniforms.uHavTM = { value: new THREE.Matrix4() }; } // provläget &hav=1 (render.ts sätter nivån 1–4); 0 = marken exakt som förut
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), mat);
   mesh.position.y = CITY_BASE_Y - 0.22; // strax under husens fot och under golvglöden
   mesh.frustumCulled = false;
