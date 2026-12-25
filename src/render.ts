@@ -46,7 +46,7 @@ import { makeCityMesh, makeRing, makeCylinder, makeCityGround, makeWaterNormals 
 import { pickCityTier } from './citytowers';
 import type { CityTowers } from './citytowerrender';
 import { cityMode, pickMetroTier, planMetropolis, setPlanHook } from './citymetro';
-import { planBlocks, spreadTowers } from './cityblocks';
+import { planBlocks, spreadTowers, diversifyBlocks, trimBlocks } from './cityblocks';
 import { GFX, gfxAniso } from './graphics'; // grafikprofilen (Auto/Low/Medium/High/Ultra): se graphics.ts. Auto = normalläget, oförändrat
 import { CityLife, newMood } from './citylife';
 import type { CityMetro } from './citymetrorender';
@@ -2007,11 +2007,11 @@ export class Renderer {
   private blocks: THREE.Group | null = null; private blocksUpd: ((x: number, z: number) => void) | null = null;
   private loadBlocks(): void {
     if (!import.meta.env.DEV) return; // bara dev: koden rensas ur produktionsbygget
-    const qp = new URLSearchParams(location.search), plan = planBlocks();
-    if (qp.get('kvartertorn') !== '0') setPlanHook((p) => spreadTowers(p, plan));
+    const qp = new URLSearchParams(location.search), base = planBlocks(), hv = import.meta.env.DEV ? qp.get('husv2') : null, plan = hv === '2' || hv === '3' ? trimBlocks(diversifyBlocks(base)) : hv === '1' ? diversifyBlocks(base) : base; // &husv2=1: Building Diversity V2 (dev-provläge)
+    if (qp.get('kvartertorn') !== '0') setPlanHook((p) => spreadTowers(p, base)); // höghusen placeras alltid efter grundplanen, så de står lika i alla provlägen
     this.blocksOn = true; setSignCap(0.62); { const gm = this.ground?.material as THREE.ShaderMaterial | undefined; if (gm?.defines) { if (!['0', 'prop'].includes(new URLSearchParams(location.search).get('stadsmiljo') ?? '')) { gm.defines.URBAN = 1; gm.needsUpdate = true; } } } // höghusens skyltar växer inte med de förstorade husen
     const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName());
-    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS), urban: qp.get('stadsmiljo') !== '0', urbanOnly: qp.get('stadsmiljo') ?? '' })).then((b) => {
+    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS), urban: qp.get('stadsmiljo') !== '0', urbanOnly: qp.get('stadsmiljo') ?? '', polish: hv === '2' || hv === '3', mergeLod: hv === '3' })).then((b) => {
       this.blocks = b.group; this.blocksUpd = b.update; b.group.visible = this.city.visible; this.scene.add(b.group);
       if (qp.has('debug')) (window as unknown as { __blockStats?: () => unknown }).__blockStats = () => ({ hus: b.instances, trianglar: b.triangles(), ritanrop: b.drawCalls() });
       console.info(`[stad] kvarter: ${b.instances} hus, ${b.triangles()} trianglar (+ ${b.propTriangles} gatumiljö), ${b.drawCalls()} ritanrop, nivå ${tier}`);

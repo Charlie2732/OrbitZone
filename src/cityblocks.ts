@@ -12,8 +12,35 @@ export const BLOCK_MODELS: BlockModel[] = [
   { name: 'shopping', w: 1.904, d: 1.299, h: 0.585, y0: -0.293, tall: false },
   { name: 'corporate', w: 1.631, d: 0.896, h: 1.904, y0: -0.952, tall: true },
 ];
-export interface Block { model: number; x: number; z: number; yaw: number; scale: number; w: number; d: number; h: number; ring: number }
+export interface Block { variant?: 1; model: number; x: number; z: number; yaw: number; scale: number; w: number; d: number; h: number; ring: number }
 
+/** Building Diversity V2 (dev-provläget &husv2=1): en andra modell per familj för kontor (0), bostäder (1) och företagshus (3). k = skala mot husets gamla skala, vald så att foten ryms i den gamla tomten och proportionerna är modellens egna. */
+export const BLOCK_MODELS_V2: (BlockModel & { family: number; k: number })[] = [
+  { name: 'office2', w: 1.907, d: 0.742, h: 1.15, y0: -0.58, tall: false, family: 0, k: 0.9 },
+  { name: 'residential2', w: 1.903, d: 0.85, h: 1.675, y0: -0.842, tall: false, family: 1, k: 0.85 },
+  { name: 'corporate2', w: 0.922, d: 0.739, h: 1.904, y0: -0.953, tall: true, family: 3, k: 1.12 },
+];
+/** Index i renderarens modellista: de fyra gamla följt av V2-modellerna. */
+export function blockModelIndex(b: Block): number { return b.variant ? BLOCK_MODELS.length + BLOCK_MODELS_V2.findIndex((m) => m.family === b.model) : b.model; }
+/** Ersätter vartannat hus i varje familj (ordnade efter rad och vinkel, så de sprids jämnt runt staden) med familjens nya modell. Antal, lägen och vridning är oförändrade; köpcentrum rörs inte. Familjen (model) behålls, så skyltar, parkeringar och grannregler gäller som förut. */
+export function diversifyBlocks(blocks: Block[]): Block[] {
+  const out = blocks.map((b) => ({ ...b }));
+  for (const V of BLOCK_MODELS_V2) {
+    const list = out.filter((b) => b.model === V.family).sort((a, b) => a.ring - b.ring || Math.atan2(a.x, a.z) - Math.atan2(b.x, b.z));
+    list.forEach((b, i) => { if (i % 2) return; b.variant = 1; b.scale *= V.k; b.w = V.w * b.scale; b.d = V.d * b.scale; b.h = V.h * b.scale; });
+  }
+  return out;
+}
+/** Final Polish (&husv2=2): tar bort det mest repetitiva huset per modell (det som står närmast ett annat hus av exakt samma modell), sju hus totalt. Övriga hus är orörda. */
+export function trimBlocks(blocks: Block[]): Block[] {
+  const drop = new Set<number>();
+  for (let mi = 0; mi < BLOCK_MODELS.length + BLOCK_MODELS_V2.length; mi++) {
+    let best = -1, bd = 1e9;
+    blocks.forEach((b, i) => { if (blockModelIndex(b) !== mi) return; let nd = 1e9; blocks.forEach((o, k) => { if (k !== i && blockModelIndex(o) === mi) nd = Math.min(nd, Math.hypot(o.x - b.x, o.z - b.z)); }); if (nd < bd - 1e-9) { bd = nd; best = i; } });
+    if (best >= 0) drop.add(best);
+  }
+  return blocks.filter((_, i) => !drop.has(i));
+}
 export const BLOCK_ROAD_GAP = 0.55; // minsta avstånd från en husvägg till närmaste vägyta
 export const BLOCK_GAP = 0.45; // minsta avstånd mellan två hus
 export const BLOCK_IN = ROAD.hub + ROAD.hubHalf + BLOCK_ROAD_GAP, BLOCK_OUT = ROAD.ring - ROAD.ringHalf - BLOCK_ROAD_GAP;

@@ -3,7 +3,7 @@
 import fs from 'fs';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { chromium } from 'playwright';
-const SRC = { office: 'neon_office_complex_01_remesh', residential: 'neon_residential_complex_01_remesh', shopping: 'neon_shopping_center_01_remesh', corporate: 'neon_corporate_building_01_original' }; // corporate: remesh-filen saknar UV och texturer
+const SRC = { office: 'neon_office_complex_01_remesh', residential: 'neon_residential_complex_01_remesh', shopping: 'neon_shopping_center_01_remesh', corporate: 'neon_corporate_building_01_original', corporate2: 'neon_corporate_complex_02_remesh', residential2: 'neon_residential_complex_02_remesh', office2: 'neon_office_complex_02_remesh' }; // corporate: remesh-filen saknar UV och texturer
 const LODS = [10000, 5000, 2400]; // nivå 2 stannar där texturkanterna låser (ca 2 100–5 700): hellre fler trianglar än förvrängda texturer
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(SRC);
 await MeshoptSimplifier.ready;
