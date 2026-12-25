@@ -101,8 +101,9 @@ const leaf = (y0: number, y1: number) => (y: number): RGB => { const k = Math.mi
 
 export interface UrbanMesh { group: THREE.Group; triangles(): number; drawCalls: number; info: string; update(cx: number, cz: number): void }
 /** Bygger stadsmiljöns nät. groundY = markens höjd. */
-export function buildUrban(blocks: Block[], towers: Building[], groundY: number, only = '', hi = false): UrbanMesh {
-  const u = planUrban(blocks, towers), group = new THREE.Group(), mt = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+export function buildUrban(blocks: Block[], towers: Building[], groundY: number, only = '', hi = false, extra?: { trees: Item[]; small: Item[]; plates: Plate[] }): UrbanMesh {
+  const u = planUrban(blocks, towers); if (extra) { u.trees.push(...extra.trees); u.small.push(...extra.small); u.plates.push(...extra.plates); } // &stadgron=1: parkernas träd, buskar och ytor ritas i samma instansierade nät
+  const group = new THREE.Group(), mt = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   let tri = 0, dc = 0;
   if (only !== 'prop') { // markplattor: ett ritanrop. Trottoar med plattmönster och ljusare kantsten, asfalterade parkeringar med diskreta rutor, infarter.
     const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), n = u.plates.length, size = new Float32Array(n * 4), im = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,

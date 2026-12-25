@@ -1076,3 +1076,28 @@ Koden: `src/cityblocks.ts` (`BLOCK_MODELS_V2`, `blockModelIndex`, `diversifyBloc
 - **High och Ultra är inte sedda på bild** med de nya husen: mina headless-skärmbilder blev svarta i de profilerna (även utan provläget), orsak ej utredd. Konsolen visar att High laddar alla hus utan fel (130 hus, ca 827 000 trianglar för kvarteren i läge 2). FPS i Low, Medium, High och Ultra är inte mätt; texturminnet på grafikkortet är inte mätt.
 - Huvudfasadens riktning för de nya modellerna (företagshuset inte avgjort), tomterna efter de sju borttagna husen, parkeringarnas nya lägen (19 parkeringar och 201 bilar i läge 1 mot 17 och 194), skyltarnas placering, taklinjernas exakta läge och hela varvet hus för hus är inte granskade i närbild.
 - Kontroller på den committade koden: tsc ren, 95 filer / 901 tester med `--maxWorkers=1`, produktionsbygge.
+
+# Horizon Bay: Urban Landscaping (dev-provläget `&stadgron=1`, mark2-dev), checkpoint
+
+Koden: `src/citygreen.ts` (`planGreen`, `QUAY_R`, `RING_R`, `RING_IN`, `QUAY_N` 48, `RING_N` 36, `GROUPS` 7), `src/cityurban.ts` (`buildUrban(..., extra)`), `src/cityblocksrender.ts` (`opts.green`), `src/render.ts` (`&stadgron=1`), `tests/unit/citygreen.test.ts` (2 tester). Kräver `?kvarter` och är tänkt ovanpå `&husv2=3`. **Bara dev-bygget, inte påslaget som standard;** utformningen är godkänd av användaren (2026-12-25), men ingen permanent integration är gjord. Produktionsbygget innehåller ingen kod från provläget (kontrollerat: inga träffar på `stadgron`, `planGreen`).
+- **Länk:** `http://localhost:5199/?ododlig&kvarter&hav=1&energibage=bla&havspegel=3&husv2=3&stadgron=1` (utan grönskan: ta bort `&stadgron=1`).
+- **Innehåll (bara stadens befintliga två trädsorter, buskar och bänkar; ritas i stadsmiljöns befintliga instansierade nät, inga nya ritanrop):** 142 träd och 49 buskar och bänkar.
+  - Sju parker på de tomter som blev fria i `&husv2=2/3` (gräsyta, träd i en ring, buskar, en bänk). Utan `husv2=2/3` finns inga fria tomter och därmed inga parker.
+  - Yttervägen: allé med jämna avstånd (48 platser per varv) på vägens insida, 0,4 enheter utanför körbanan, varje träd i en planteringsruta; upptagna platser (hus, parkering, infart) lämnas tomma. Kajdäcket är för smalt för träd.
+  - Ringvägen: allé med jämna avstånd (36 platser per varv) i remsan utanför körbanan; där remsan är upptagen flyttas trädet till vägens insida, och vid korsande vägar lämnas en lucka.
+  - Sju grupper om tre träd med två buskar mellan byggnaderna, och ett träd på var sida om entrén vid vartannat köpcentrum och enstaka kontor i ytterraden.
+- **Palmerna är borttagna ur provläget** (användarens beslut): 31 palmer kostade ca 47 000 trianglar (förenklingen av `horizon_palm_01_remesh.glb` låser vid 1 530 trianglar) och gav ca 1 fps lägre i två par (17,8 / 18,3 mot 19,5 / 18,6, med en lång bildruta i vardera). Palmfilerna ligger kvar i `referens/` (utanför repot) för framtiden.
+- Alla 188 byggnader, Project Phantom, vägbredder, kamera, HUD, vatten, energiring och trafik är orörda.
+
+## Mätningar (Intel HD 520, synlig Chrome, Auto, bana 1 med fiender, 30 s per körning, `&husv2=3` mot samma med `&stadgron=1`)
+- Per bildruta: 65 ritanrop i båda; trianglar ca 952 000 mot ca 967 000 (+ ca 15 000). **Triangelbudgeten (850 000) var redan överskriden och överskrids alltså med ytterligare ca 15 000; inte godkänt som permanent värde.**
+- Föregående placering (146 träd, samma trianglar och ritanrop), tre par: 18,2 / 18,6 / 18,7 fps mot 18,7 / 19,5 / 20,1; median 50 ms, p95 67–69 ms, p99 69–71 ms, inga långa bildrutor.
+- Slutlig placering (142 träd), ETT par: 18,2 mot 17,2 fps (median 50 mot 66 ms, p95 69 / 68 ms, längsta bildruta 72 ms i båda). **Inte avgjort om det är brus eller en verklig förlust;** minst tre par till krävs.
+
+## Kvarstående verifiering
+- **FPS och frametider för den slutliga placeringen** (se ovan), och FPS i Low, Medium, High och Ultra.
+- **High och Ultra är inte sedda på bild** (headless-skärmbilderna blir svarta i de profilerna, orsak ej utredd). Koden för deras material och detaljnivåer är orörd; de ritar alla träd med full detalj.
+- Low och Medium är inte sedda på bild efter bytet från palmer till träd.
+- Ringvägens allé, de sju trädgrupperna, parkerna och entréträden är inte granskade i närbild, och inte hela varvet träd för träd. Bara yttervägens allé är tydligt sedd (fyra vinklar i Auto med `&havkant=5`).
+- Likheten med `referens/Horizon_Bay_Final_Vision.png`: konceptet har tätare och ljusare grönska och blomsterlådor längs kajen.
+- Kontroller på den committade koden: tsc ren, 96 filer / 903 tester med `--maxWorkers=1`, produktionsbygge.

@@ -6,7 +6,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { METRO_BASE_Y, type MetroTier } from './citymetro';
 import { BLOCK_MODELS as BLOCK_MODELS_OLD, BLOCK_MODELS_V2, blockModelIndex, planProps, LAMP_OUT, type Block } from './cityblocks';
 const BLOCK_MODELS = [...BLOCK_MODELS_OLD, ...BLOCK_MODELS_V2]; // V2-modellerna laddas bara när planen använder dem (provläget &husv2=1)
-import { buildUrban } from './cityurban';
+import { buildUrban, planUrban } from './cityurban';
+import { planGreen } from './citygreen';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Building } from './citymetro';
 
@@ -26,7 +27,7 @@ export const BLOCK_SIGNS: { name: string; model: number; roof: boolean }[] = [
   { name: 'APARTMENTS', model: 1, roof: true }, { name: 'BANK', model: 0, roof: false }, { name: 'SKY BAR', model: 3, roof: true }, { name: 'BUSINESS CENTER', model: 0, roof: true }, { name: 'CAFÉ', model: 1, roof: false }];
 export interface CityBlocks { propTriangles: number; group: THREE.Group; triangles(): number; instances: number; drawCalls(): number; update(camX: number, camZ: number): void }
 
-export async function loadCityBlocks(plan: Block[], tier: MetroTier, opts: { env?: THREE.Texture; aniso?: number; quota?: [number, number]; towers?: Building[]; urban?: boolean; urbanOnly?: string; polish?: boolean; mergeLod?: boolean } = {}): Promise<CityBlocks> {
+export async function loadCityBlocks(plan: Block[], tier: MetroTier, opts: { env?: THREE.Texture; aniso?: number; quota?: [number, number]; towers?: Building[]; urban?: boolean; urbanOnly?: string; polish?: boolean; mergeLod?: boolean; green?: Block[] } = {}): Promise<CityBlocks> {
   const res = BLOCK_RES[tier], quota = opts.quota ?? BLOCK_QUOTA[tier], loader = new GLTFLoader(), group = new THREE.Group(); group.name = 'cityBlocks';
   const used = BLOCK_MODELS.map((_, mi) => plan.some((b) => blockModelIndex(b) === mi));
   const glbs = await Promise.all(BLOCK_MODELS.map((m, mi) => !used[mi] ? null : loader.loadAsync(import.meta.env.BASE_URL + 'models/city_blocks/' + m.name + '_' + res + '.glb')));
@@ -82,7 +83,9 @@ export async function loadCityBlocks(plan: Block[], tier: MetroTier, opts: { env
       list.forEach((pr, k) => { q.setFromAxisAngle(up, pr.yaw); p.set(pr.x, groundY, pr.z); s.set(pr.s, pr.s, pr.s); im.setMatrixAt(k, mt.compose(p, q, s)); }); im.count = list.length; im.frustumCulled = false; im.name = name; group.add(im); }
     console.info('[stad] gatumiljö: ' + props.filter((pr) => pr.kind === 0).length + ' lyktor, ' + props.filter((pr) => pr.kind === 1).length + ' träd');
   }
-  const urban = opts.urban === false ? { group: new THREE.Group(), triangles: () => 0, drawCalls: 1, info: 'av', update: () => {} } : buildUrban(plan, opts.towers ?? [], groundY, opts.urbanOnly, tier === 'hog'); group.add(urban.group); console.info('[stad] stadsmiljö: ' + urban.info + '; ' + urban.triangles() + ' trianglar, ' + urban.drawCalls + ' ritanrop');
+  const green = opts.green && opts.urban !== false ? planGreen(planUrban(plan, opts.towers ?? []), plan, opts.towers ?? [], opts.green) : undefined;
+  if (green) console.info('[stad] grönska: ' + green.parks + ' parker, ' + green.trees.length + ' träd, ' + green.small.length + ' buskar och bänkar');
+  const urban = opts.urban === false ? { group: new THREE.Group(), triangles: () => 0, drawCalls: 1, info: 'av', update: () => {} } : buildUrban(plan, opts.towers ?? [], groundY, opts.urbanOnly, tier === 'hog', green); group.add(urban.group); console.info('[stad] stadsmiljö: ' + urban.info + '; ' + urban.triangles() + ' trianglar, ' + urban.drawCalls + ' ritanrop');
   if (tier === 'hog') { // High och Ultra: mjuk kontaktskugga runt varje kvartershus (ett ritanrop, ingen skuggkarta)
     const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), SP = 0.9, sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false,
       vertexShader: 'attribute vec2 aSize; varying vec2 vP; varying vec2 vS; void main() { vP = position.xz * aSize; vS = aSize * 0.5; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
