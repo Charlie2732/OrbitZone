@@ -1,5 +1,6 @@
 // Startpunkt: kopplar ihop allt och kör spelloopen.
 import { Game, ARRIVE_TIME, STAGE2, applyProductionConfig, type Hooks } from './entities';
+import { SmoothView } from './smoothview';
 import { Renderer, IS_MOBILE } from './render';
 import { installDevTools } from './devtools';
 import { Particles, EXPLOSION_FX, SHIP_DEATH_FX, type ExplosionFx } from './particles';
@@ -301,6 +302,13 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') {
 let last = performance.now();
 let stormOn = false;
 let acc = 0;
+// Dev-provläget &smooth=1 (Frame Pacing): simuleringen och bilden stegas med en utjämnad bildtid i stället för den senaste bildrutans råa längd.
+// Verklig tid följs fortfarande (avvikelsen betalas tillbaka långsamt), ingen FPS-gräns och ingen kamerafördröjning. Utan parametern: exakt den gamla slingan.
+const SMOOTH_Q = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('smooth') : null;
+const SMOOTH = SMOOTH_Q === '1';
+// &smooth=2: simuleringen är originalets (fasta steg); bara de RITADE lägena flyttas till den utjämnade visningstiden (src/smoothview.ts).
+const SMOOTH2 = SMOOTH_Q === '2'; const smView = SMOOTH2 ? new SmoothView() : null; let smOff = 0;
+const smBuf = new Float32Array(12); let smN = 0, smI = 0, smDebt = 0;
 let statTimer = 0;
 const blasts: { at: number; theta: number; y: number; amount?: number; trauma?: number; light?: number; red?: boolean; fx?: ExplosionFx; color?: number }[] = []; // fördröjda explosioner: när du dör och när bossen går under
 let musicOn = false; // musiken är av i menyn och startar när banan visar sitt namn (banintrot)
@@ -415,19 +423,33 @@ function frame(now: number): void {
   renderer.slow = Math.max(slow, bossSlow * 0.7);
   game.timeScale = scale;
   muffle(slow);
-  if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare
-  while (acc >= step) {
-    game.update(step, input, hooks);
+  let dtS = dt, h = step, left = 0;
+  let smRaw = false, smRun = false;
+  if (import.meta.env.DEV && (SMOOTH || SMOOTH2)) {
+    let mean = dt; if (smN > 0) { mean = 0; for (let i = 0; i < smN; i++) mean += smBuf[i]; mean /= smN; }
+    if (dt > 0.09 || dt < 0.004 || (smN > 3 && Math.abs(dt - mean) > mean * 1.3)) { smN = 0; smI = 0; smDebt = 0; smRaw = true; } // hack eller flikbyte: börja om med rå tid
+    else { smBuf[smI] = dt; smI = (smI + 1) % smBuf.length; if (smN < smBuf.length) smN++; mean = 0; for (let i = 0; i < smN; i++) mean += smBuf[i]; mean /= smN; dtS = mean + Math.max(-0.002, Math.min(0.002, smDebt * 0.1)); smDebt += dt - dtS; }
+    if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else if (SMOOTH2) { acc += dt * scale; smRun = true; } else { left = Math.max(1, Math.round(dtS / STEP)); h = (dtS * scale) / left; } // hela steg av lika längd: rörelsen per bildruta blir exakt den utjämnade tiden
+  } else if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare
+  let smSteps = 0; if (smView) smView.begin(game);
+  while (import.meta.env.DEV && SMOOTH ? left-- > 0 : acc >= step) {
+    smSteps++;
+    game.update(h, input, hooks);
     if (hyperPlay && hyperFree && game.hyperCool > 0.5) game.hyperCool = 0.5; // bara dev (&hyperfri): ingen väntan mellan aktiveringar, för visuell provning
     if (odFree && game.burstCool > 0.5) game.burstCool = 0.5;
     if (game.hyperOn) syncHypershift(game.hyperT, game.hyperCool);
     if (quality.level >= 0.6 && TUNING.bulletTrail > 0) {
       for (const b of game.bullets) if (b.alive && Math.random() < TUNING.bulletTrail) particles.emitBulletTrail(b.theta, b.y, Math.sign(b.velTheta) || 1, quality.level);
     }
-    particles.update(step);
+    particles.update(h);
     acc -= step;
   }
-  renderer.draw(dt * scale, game, particles, quality.level);
+  if (smView) { // visningstiden går med den utjämnade bildtiden, simuleringen med sina hela steg: skillnaden är hur långt de ritade lägena flyttas
+    smView.end(smSteps * step);
+    if (holding) smOff = 0; else if (!smRun) { /* hitstop: bilden står still där den var, inget hopp tillbaka till simuleringens läge */ } else if (smRaw) smOff = acc; else smOff = Math.max(-0.045, Math.min(0.045, smOff + dtS * scale - smSteps * step));
+    smView.shift(smOff);
+  }
+  try { renderer.draw(dtS * scale, game, particles, quality.level); } finally { if (smView) smView.restore(); } // de exakta värdena läggs alltid tillbaka, även om ritningen kastar ett fel
   updateHud(game, () => { if (debriefBusy) return false; goToLevel(2); }, !debriefBusy); // NEXT LEVEL väntar tills Command talat klart (slutskärmen står kvar)
   pops.update(dt);
   if (enemyDebug) enemyDebug(game);

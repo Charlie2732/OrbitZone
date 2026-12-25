@@ -1167,3 +1167,36 @@ Koden: bara `src/render.ts` (fälten `fpsOpt`, `stencilOn` och ett block efter a
 - Markerad bildskillnad i Low, Medium, High och Ultra (bara ögonjämförelse); originalbilderna av bana 3 och 4 granskade bredvid provlägets; bosskampen jämförd mot originalet.
 - Minne på grafikkortet (bara antalet resurser är mätt).
 - Orsaken till stencilens kostnad och till de ojämna bildtiderna i High.
+
+# Frame Pacing & Motion Smoothness: dev-provlägena `&smooth=2` (godkänd huvudkandidat) och `&smooth=1` (referens), mark2-dev
+
+Koden: `src/smoothview.ts` (`SmoothView`: `begin`, `end`, `shift`, `restore`), `src/main.ts` (`SMOOTH_Q`, `SMOOTH`, `SMOOTH2`, `smBuf`, `smOff`, spelslingan), `tests/unit/smoothview.test.ts` (2 tester). **Bara dev-bygget, inget påslaget som standard, ingen permanent integration.** Utan parametern kör slingan samma steg som förut. Produktionsbygget innehåller ingen kod från provlägena (kontrollerat: inga träffar på `SmoothView`, `smOff`, `smDebt`). Användaren har provspelat båda och godkänt `smooth=2` framför `smooth=1` (2026-12-25).
+- **Länkar (hela Horizon Bay, Auto):** `http://localhost:5199/?ododlig&kvarter&hav=1&energibage=bla&havkant=6&grafik=auto&havspegel=3&husv2=3&stadgron=1&stadtrafik=2&fpsopt=1` (original), samma med `&smooth=2` eller `&smooth=1`.
+
+## Grundorsaken till den hackiga känslan vid 25–28 fps (uppmätt, Intel HD 520, synlig Chrome, Auto med `fpsopt=1`)
+- Skärmen går i 60 Hz, så en bildruta visas i 16,7, 33 eller 50 ms. Spelet ligger mellan två nivåer: ca 63 % av bildrutorna tar 33 ms och 25–30 % tar 50 ms, och längden byter i 34–65 % av bildrutorna (även stillastående).
+- Rörelsen i varje bild räknas ur föregående bildrutas längd och stämmer inte med hur länge bilden visas. Ur inspelade bildväxlingar (Chromes spårning, `DXGISwapChainImageBacking::Present` lagd på vsync-rastret): tiden från bildrutans början till att bilden syns varierar 17–68 ms, bara 65 % av bilderna visas lika länge som den tid de flyttades fram, och farten på skärmen varierar med variationskoefficient 0,37–0,42 (enstaka bildrutor en tredjedel eller tre gånger farten).
+- Inte orsaken: processorn (simulering ca 1 ms, ritanrop 5–9 ms per bildruta), skräpsamling (minnet stilla 71–95 MB), tidssteget (simuleringen följer bildtiden i 94 % av bildrutorna, resten ett steg fel), kameran (följer simuleringen inom 2–3 %). Att grafikkortet tar resten av tiden är en slutsats, inte mätt direkt.
+- Originalet har ingen renderinterpolering: det ritar senaste simuleringssteget, och resten i tidsackumulatorn (0–8 ms) används inte.
+- **Kvar i båda provlägena:** växlingen mellan 33 och 50 ms. Helt jämn rörelse kräver att varje bildruta ryms inom 33 ms.
+
+## `&smooth=2` (godkänd huvudkandidat)
+- Simuleringen är originalets: fasta steg 1/120 s, samma ackumulator, samma tid in. Bildtiden jämnas över de senaste 12 bildrutorna (avvikelsen mot verklig tid betalas tillbaka långsamt; hack över 90 ms eller mer än 130 % från medel nollställer utjämningen). Före ritningen flyttas de RITADE lägena för skepp, boss, fiender, skott, fiendeskott och kristaller `smOff` sekunder (högst ±45 ms) längs den rörelse simuleringen gjorde under bildrutan; direkt efter ritningen (`finally`) läggs de exakta värdena tillbaka. Förflyttningar över 70 enheter/s räknas som byte av föremål i poolen och flyttas inte. Kameran och bildens animationer får den utjämnade tiden. Ingen FPS-gräns, ingen kamerafördröjning, ingen grafikkod ändrad, inga allokeringar efter första bildrutan.
+- Under hitstop står bilden still där den var (ingen återgång till simuleringens läge).
+- **Spelmekanik (test, frön 1–6, bana 1 och bosskamp, 45 s, identiska bildtider och inmatningar med riktningsbyten, eld, Overdrive, Hypershift, Stealth och Shock Wave):** sluttillståndet är identiskt tecken för tecken med och utan flyttade ritlägen (tid, poäng, liv, bossens liv, alla lägen, varje skott- och dödshändelse med tidpunkt).
+- **Återställning (mätt i webbläsaren med kontrollsumma varje bildruta, ca 5 000 bildrutor):** noll avvikelser i Auto, Low, Medium, High, bosskamp, slow motion, banbyte 1 → 2 → 1, död och PLAY AGAIN.
+- **Rörelseflyt (fartens variationskoefficient på skärmen, full fart, två körningar per läge):** original 0,42 / 0,37, `smooth=1` 0,26 / 0,30, `smooth=2` 0,30 / 0,22. I testet (skeppet i full fart): 0,21 → 0,05.
+- **Flyttens storlek (med tecken / absolut / störst):** Auto +3,0 / 10,1 / 45 ms, High +2,7 / 3,4 / 32,6 ms, Ultra +6,0 / 6,4 / 45 ms. Bilden ligger alltså i medel 3–6 ms FÖRE simuleringen (ingen fördröjning; ca 0,05–0,1 enheter vid full fart, som mest 0,7 vid taket). Träffytor och skott räknas på simuleringens läge.
+- **Prestanda (hela staden med fiender, original → `smooth=2`):** Auto, strid med förmågor, två par: 26,4 / 27,3 → 27,3 / 27,2 fps, median 34, p95 50, p99 67 ms i alla. High 7,7 → 7,7 fps (median 127 → 117, p95 233 → 231, p99 239 → 234 ms). Ultra 6,5 → 6,5 (141 → 152, 286 → 272, 295 → 292). Bara `smooth=2`: Low 18,3 fps (52 / 88 / 110 ms), Medium 12,1 (71 / 138 / 247), bosskamp 26,5, bana 2 efter banbyte 21,0. Simuleringshastighet 0,99–1,03 i Auto och Low; i Medium, High och Ultra 0,54–0,88 även i originalet (bildrutor över 100 ms kapas, befintligt beteende, och förmågorna varar därför 5,4–6,6 s i verklig tid där).
+- Riktningsbyte: skeppet har vänt inom 0,3 s i alla fem profilerna. Slow motion i bosskamp (tidsskala 0,12) och Stealth 8,71 s fungerar. Inga konsolfel i någon körning.
+- Kontroller: tsc ren, 100 filer / 917 tester med `--maxWorkers=1`, produktionsbygge.
+
+## `&smooth=1` (referens, inte vald)
+Simuleringen stegas med den utjämnade bildtiden i hela steg av lika längd (7,5–9,7 ms i stället för fasta 8,33). Jämnar rörelsen lika mycket, men spelmekaniken är inte identisk med originalet: i simulering (8 frön × 60 s) var fysik, eldhastighet och förmågetider lika, medan fiendeskott (12,0 → 10,5), poäng (3 966 → 4 351) och bossträffar (15,3 → 17,9) skilde sig; om det är spridning eller en verklig effekt är inte avgjort. I Medium och High låg enstaka körningar lägre i FPS än originalet (13,5 → 12,2 och 8,6 → 5,7), inte utrett.
+
+## Kvarstående visuella kontroller (`smooth=2`)
+- **Partiklar, motorljus, fiendernas sökande robotar och bossens egna effekter flyttas inte** och kan ligga upp till flyttens storlek i otakt med skepp, fiender och skott. Inte granskat i rörelse av mig (fyra stillbilder i bosskampen visade inga fel men varken skott eller bosseffekter i bild). Bedömt av användaren vid provspelning.
+- **Hitstop** är inte sedd på bild av mig (inträffade i körningarna utan avvikelser).
+- **Överskjutning vid riktningsbyte** (räknat ca 0,1 enheter under en bildruta) är inte mätt.
+- Träffar mot bossen är bara visade i testet (bossen tog ingen skada i webbläsarkörningen). Low och Medium är inte jämförda mot originalet i samma omgång. Bana 3–4 är inte provade.
+- Mätningar i synlig Chrome kräver att fönstret inte stryps: starta Chrome med `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding`, annars kan ett skymt fönster gå i en bildruta per sekund (hände i tre körningar).
