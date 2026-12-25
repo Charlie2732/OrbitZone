@@ -304,8 +304,8 @@ let stormOn = false;
 let acc = 0;
 // Dev-provläget &smooth=1 (Frame Pacing): simuleringen och bilden stegas med en utjämnad bildtid i stället för den senaste bildrutans råa längd.
 // Verklig tid följs fortfarande (avvikelsen betalas tillbaka långsamt), ingen FPS-gräns och ingen kamerafördröjning. Utan parametern: exakt den gamla slingan.
-const SMOOTH_Q = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('smooth') : null;
-const SMOOTH = SMOOTH_Q === '1';
+const SMOOTH_Q = (import.meta.env.DEV ? new URLSearchParams(window.location.search).get('smooth') : null) ?? '2'; // ordinarie: '2' (bara bana 1). Bara dev: &smooth=0 originalslingan, &smooth=1 referensen
+const SMOOTH = import.meta.env.DEV && SMOOTH_Q === '1';
 // &smooth=2: simuleringen är originalets (fasta steg); bara de RITADE lägena flyttas till den utjämnade visningstiden (src/smoothview.ts).
 const SMOOTH2 = SMOOTH_Q === '2'; const smView = SMOOTH2 ? new SmoothView() : null; let smOff = 0;
 const smBuf = new Float32Array(12); let smN = 0, smI = 0, smDebt = 0;
@@ -425,13 +425,14 @@ function frame(now: number): void {
   muffle(slow);
   let dtS = dt, h = step, left = 0;
   let smRaw = false, smRun = false;
-  if (import.meta.env.DEV && (SMOOTH || SMOOTH2)) {
+  const sm2 = SMOOTH2 && game.level === 1; // verifierad på bana 1 (även UFO-bossen); övriga banor kör originalslingan
+  if (SMOOTH || sm2) {
     let mean = dt; if (smN > 0) { mean = 0; for (let i = 0; i < smN; i++) mean += smBuf[i]; mean /= smN; }
     if (dt > 0.09 || dt < 0.004 || (smN > 3 && Math.abs(dt - mean) > mean * 1.3)) { smN = 0; smI = 0; smDebt = 0; smRaw = true; } // hack eller flikbyte: börja om med rå tid
     else { smBuf[smI] = dt; smI = (smI + 1) % smBuf.length; if (smN < smBuf.length) smN++; mean = 0; for (let i = 0; i < smN; i++) mean += smBuf[i]; mean /= smN; dtS = mean + Math.max(-0.002, Math.min(0.002, smDebt * 0.1)); smDebt += dt - dtS; }
-    if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else if (SMOOTH2) { acc += dt * scale; smRun = true; } else { left = Math.max(1, Math.round(dtS / STEP)); h = (dtS * scale) / left; } // hela steg av lika längd: rörelsen per bildruta blir exakt den utjämnade tiden
+    if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else if (sm2) { acc += dt * scale; smRun = true; } else { left = Math.max(1, Math.round(dtS / STEP)); h = (dtS * scale) / left; } // hela steg av lika längd: rörelsen per bildruta blir exakt den utjämnade tiden
   } else if (holding) acc = 0; else if (hitstop > 0) hitstop -= dt; else acc += dt * scale; // hitstop: simuleringen står still, bilden och skakningen går vidare
-  let smSteps = 0; if (smView) smView.begin(game);
+  let smSteps = 0; if (smView && sm2) smView.begin(game);
   while (import.meta.env.DEV && SMOOTH ? left-- > 0 : acc >= step) {
     smSteps++;
     game.update(h, input, hooks);
@@ -444,7 +445,7 @@ function frame(now: number): void {
     particles.update(h);
     acc -= step;
   }
-  if (smView) { // visningstiden går med den utjämnade bildtiden, simuleringen med sina hela steg: skillnaden är hur långt de ritade lägena flyttas
+  if (smView && sm2) { // visningstiden går med den utjämnade bildtiden, simuleringen med sina hela steg: skillnaden är hur långt de ritade lägena flyttas
     smView.end(smSteps * step);
     if (holding) smOff = 0; else if (!smRun) { /* hitstop: bilden står still där den var, inget hopp tillbaka till simuleringens läge */ } else if (smRaw) smOff = acc; else smOff = Math.max(-0.045, Math.min(0.045, smOff + dtS * scale - smSteps * step));
     smView.shift(smOff);

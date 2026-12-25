@@ -575,6 +575,9 @@ export function baseRollDeg(shipId: string): number { return shipId === 'klinga'
 
 if (import.meta.env.DEV || import.meta.env.VITE_DEVTOOLS === '1') TUNING_DEFS.push(
   { key: 'cityRate', group: 'Stad (bana 1)', label: 'Stadens rotationshastighet', min: 0.3, max: 1, step: 0.05, value: 0.8 }, // bara dev: reglaget finns inte i produktionsbygget, där gäller CITY_RATE i render.ts
+);
+// Mark II:s värden behövs i alla byggen (Phantoms flygfysik, lutning, material och fyllnadsljus läser dem); utan dem blev de odefinierade i produktionsbygget och allt belyst ritades svart.
+TUNING_DEFS.push(
   { key: 'mkTilt', group: 'Phantom', label: 'Mark II: lutning (°)', min: -90, max: 90, step: 1, value: 15 },
   { key: 'mkMetal', group: 'Phantom', label: 'Mark II: metalness', min: 0, max: 1, step: 0.01, value: 1 },
   { key: 'mkRough', group: 'Phantom', label: 'Mark II: roughness', min: 0, max: 1, step: 0.01, value: 1 },

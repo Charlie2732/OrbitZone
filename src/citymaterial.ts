@@ -127,7 +127,8 @@ export function makeWaterNormals(aniso: number): THREE.DataTexture {
   const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; return t;
 }
 /** Dev-provläget &hav=1: hav och kajkant i markens egen shader (ingen ny geometri, inget nytt ritanrop). Nivå 1 Low, 2 Medium, 3 High, 4 Ultra. Tom i produktionsbygget. */
-const HAV_GLSL = import.meta.env.DEV ? `
+const HAV_CODE = true; // Horizon Bay: havets shaderkod finns i alla byggen (nivån HAV sätts i render.ts; 0 = marken utan hav)
+const HAV_GLSL = HAV_CODE ? `
         float havK = 1.0;
         #ifdef URBAN
         { /* stadsmiljö (provläget ?kvarter): marken mellan vägarna är mörk stenläggning i stället för lila yta */
@@ -221,7 +222,7 @@ export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, 
   const mat = new THREE.ShaderMaterial({
     uniforms: { uCityRot: { value: 0 }, uSky: { value: 0 }, uRadius: { value: radius }, uRoads: { value: (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q && q.has('vagar') ? Number(q.get('vagar')) : 1; })() }, uDetail: { value: 1 }, uInfra: { value: import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('infra') === '0' ? 0 : 1 }, uRoadMap: { value: makeRoadMask() } }, // uRoads: ?vagar= styrka (0 = av), uDetail: 0 låg, 1 medel, 2 hög
     vertexShader: 'varying vec3 vWorld; void main() { vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
-    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra, uCityRot; uniform sampler2D uRoadMap;${import.meta.env.DEV ? ' uniform float uTime, uHavYaw; uniform sampler2D uHavN; uniform sampler2D uHavRefl; uniform mat4 uHavTM;' : ''}
+    fragmentShader: `varying vec3 vWorld; uniform float uRadius, uRoads, uDetail, uSky, uInfra, uCityRot; uniform sampler2D uRoadMap;${HAV_CODE ? ' uniform float uTime, uHavYaw; uniform sampler2D uHavN; uniform sampler2D uHavRefl; uniform mat4 uHavTM;' : ''}
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
         vec2 p = vWorld.xz; { float cr = cos(uCityRot), sr = sin(uCityRot); p = vec2(p.x * cr - p.y * sr, p.y * cr + p.x * sr); } // markens mönster (vägnät och arenagolv) vrids med stadsringen (render.ts, TUNING.cityRate); 0 = oförändrat
@@ -262,12 +263,12 @@ export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, 
         // lila dimma närmast husen
         col += vec3(0.1, 0.035, 0.22) * exp(-abs(r - uRadius) * 0.07) * (r > uRadius ? 0.4 : 0.2) * (1.0 - 0.8 * infraDark);
 ${HAV_GLSL}
-        col = mix(col, mix(vec3(0.004, 0.004, 0.012), vec3(0.085, 0.036, 0.13), uSky), smoothstep(mix(250.0, 80.0, uSky), 480.0, dCam)${import.meta.env.DEV ? ' * havK' : ''}); // ut mot horisonten: mörkt (med panoramabakgrunden: samma violetta ton som texturens nedre del, ingen svart linje)
+        col = mix(col, mix(vec3(0.004, 0.004, 0.012), vec3(0.085, 0.036, 0.13), uSky), smoothstep(mix(250.0, 80.0, uSky), 480.0, dCam)${HAV_CODE ? ' * havK' : ''}); // ut mot horisonten: mörkt (med panoramabakgrunden: samma violetta ton som texturens nedre del, ingen svart linje)
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
   });
-  if (import.meta.env.DEV) { mat.defines = { ...mat.defines, HAV: 0 }; mat.uniforms.uTime = { value: 0 }; mat.uniforms.uHavYaw = { value: 0 }; mat.uniforms.uHavN = { value: null }; mat.uniforms.uHavRefl = { value: null }; mat.uniforms.uHavTM = { value: new THREE.Matrix4() }; } // provläget &hav=1 (render.ts sätter nivån 1–4); 0 = marken exakt som förut
+  if (HAV_CODE) { mat.defines = { ...mat.defines, HAV: 0 }; mat.uniforms.uTime = { value: 0 }; mat.uniforms.uHavYaw = { value: 0 }; mat.uniforms.uHavN = { value: null }; mat.uniforms.uHavRefl = { value: null }; mat.uniforms.uHavTM = { value: new THREE.Matrix4() }; } // provläget &hav=1 (render.ts sätter nivån 1–4); 0 = marken exakt som förut
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), mat);
   mesh.position.y = CITY_BASE_Y - 0.22; // strax under husens fot och under golvglöden
   mesh.frustumCulled = false;

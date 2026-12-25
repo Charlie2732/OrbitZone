@@ -47,6 +47,7 @@ import { pickCityTier } from './citytowers';
 import type { CityTowers } from './citytowerrender';
 import { cityMode, pickMetroTier, planMetropolis, setPlanHook } from './citymetro';
 import { planBlocks, spreadTowers, diversifyBlocks, trimBlocks } from './cityblocks';
+import { hb } from './horizonbay';
 import { GFX, gfxAniso } from './graphics'; // grafikprofilen (Auto/Low/Medium/High/Ultra): se graphics.ts. Auto = normalläget, oförändrat
 import { CityLife, newMood } from './citylife';
 import type { CityMetro } from './citymetrorender';
@@ -450,7 +451,7 @@ export class Renderer {
   private bossMesh: THREE.Group | null = null;
   private ground!: ReturnType<typeof makeCityGround>; // bana 1:s mark (med vägnätet)
   private signs: CitySigns | null = null; private signsReady = false; // Living City: företagsskyltar (PC, bana 1)
-  private fpsOpt = import.meta.env.DEV && new URLSearchParams(location.search).get('fpsopt') === '1'; private stencilOn = true; // dev-provläget &fpsopt=1
+  private fpsOpt = hb('fpsopt') === '1'; private stencilOn = true; // dev-provläget &fpsopt=1
   private traffic: CityTraffic | null = null; // Living City: trafik på inre ringen (PC, bana 1)
   private bossMats: THREE.MeshStandardMaterial[] = [];
   private bossFx: Boss1UfoFx | null = null;
@@ -495,9 +496,9 @@ export class Renderer {
     this.ground = makeCityGround(RADIUS);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, this.ground, this.citySky.mesh];
     if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('trafik') === '0')) { const loop = { ...HQ_GATE, cars: 5, speed: 4.2, lift: 0.2 };
-      if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('stadtrafik') === '2') { // provläget Connected Traffic Network: bilar svänger mellan ringvägen, anslutningsvägarna och rondellen
+      if (hb('stadtrafik') === '2') { // provläget Connected Traffic Network: bilar svänger mellan ringvägen, anslutningsvägarna och rondellen
         Promise.all([import('./citytrafficv3'), import('./cityurban')]).then(([v, u]) => { const t = v.makeConnectedTraffic(u.trafficCarGeos((GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName())) === 'hog'), loop); this.traffic = t; this.scene.add(t.mesh); console.info('[stad] trafik: 74 bilar, varav 16 i nätverket (ringväg, fyra anslutningsvägar, rondell), ' + t.triangles + ' trianglar, 3 ritanrop'); });
-      } else if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('stadtrafik') === '1') { // provläget Realistic City Traffic: trafik även på yttervägen, röda bakljus och bilkarosser
+      } else if (hb('stadtrafik') === '1') { // provläget Realistic City Traffic: trafik även på yttervägen, röda bakljus och bilkarosser
         Promise.all([import('./citytrafficv2'), import('./cityurban')]).then(([v, u]) => { this.traffic = makeCityTraffic(v.TRAFFIC_LANES_V2, loop, v.REAR_RED, v.CAR_LEN_V2); const tri = v.addTrafficBodies(this.traffic, v.TRAFFIC_LANES_V2, u.trafficCarGeos((GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName())) === 'hog')); this.scene.add(this.traffic.mesh); console.info('[stad] trafik: ' + v.TRAFFIC_LANES_V2.reduce((n, l) => n + l.cars, 0) + ' bilar i fyra körfält, ' + tri + ' trianglar, 3 ritanrop'); });
       } else { this.traffic = makeCityTraffic(undefined, loop); this.scene.add(this.traffic.mesh); } } // Living City: trafik på inre ringen, PC, bana 1; dev: &trafik=0 stänger av
     this.shock.setTurquoise(this.shipModel === 'klinga'); // Phantom: turkos gravitationsvåg i stället för eldvågen
@@ -1791,8 +1792,8 @@ export class Renderer {
   private chargeGlow = { value: 0 }; // skepp 2: hela planet lyser upp grönt medan railgunen laddar
   private railFx: ReturnType<typeof makeRailBeam> | null = null;
   private pulseFx: ReturnType<typeof makePulseRing> | null = null;
-  private readonly noArc = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('energibage') === '0';
-  private readonly arcBlue = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('energibage') === 'bla'; // provläge: Horizon Energy Arc, tunn blå båge i kajkantens färg
+  private readonly noArc = hb('energibage') === '0';
+  private readonly arcBlue = hb('energibage') === 'bla'; // provläge: Horizon Energy Arc, tunn blå båge i kajkantens färg
   private thinRing: THREE.TorusGeometry | null = null; // ringens ursprungliga rör medan den tunna energikonturen på bana 1 används
   private ringFull: THREE.TorusGeometry[] = []; // ringarnas vanliga rör, sparas när bana 3 byter till tunnare
   private sandstorm = makeStorm(IS_MOBILE ? 3 : 4);
@@ -1905,18 +1906,18 @@ export class Renderer {
   private writeTrack(): void {
     const mode = cityMode(location.search); // ?stad=: (standard) metropolen, gammal = blockhus + torn (reserv), ingen = bara blockhusen. Aldrig två system samtidigt.
     if (mode === 'metro') { this.city = new THREE.Group(); this.scene.add(this.city);
-      if (import.meta.env.DEV && new URLSearchParams(location.search).get('hav') === '1') { // dev-provläge: hav och kajkant runt staden. Nivån följer grafikprofilen (Auto: efter stadens texturnivå); &havniva=1–4 tvingar en nivå
+      if (hb('hav') === '1') { // dev-provläge: hav och kajkant runt staden. Nivån följer grafikprofilen (Auto: efter stadens texturnivå); &havniva=1–4 tvingar en nivå
         const qh = new URLSearchParams(location.search), t = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName()), n = Number(qh.get('havniva')) || (GFX.preset === 'ultra' ? 4 : GFX.preset === 'high' ? 3 : GFX.preset === 'medium' ? 2 : GFX.preset === 'low' ? 1 : t === 'hog' ? 3 : 1); // Auto: nivå 3 på starka grafikkort, annars den lätta nivån 1 (nivå 2 kostade ca 0,9 fps på Intel HD 520)
-        this.ground.material.defines.HAV = Math.min(4, Math.max(1, Math.round(n))); this.ground.material.uniforms.uHavN.value = makeWaterNormals(Math.min(this.renderer.capabilities.getMaxAnisotropy(), [4, 8, 16, 16][Math.min(4, Math.max(1, Math.round(n))) - 1])); if (qh.get('havspegel') === '1' || qh.get('havspegel') === '2' || qh.get('havspegel') === '3') this.ground.material.defines.HAVSKY = Number(qh.get('havspegel')); this.ground.material.needsUpdate = true; this.havOn = true;
+        this.ground.material.defines.HAV = Math.min(4, Math.max(1, Math.round(n))); this.ground.material.uniforms.uHavN.value = makeWaterNormals(Math.min(this.renderer.capabilities.getMaxAnisotropy(), [4, 8, 16, 16][Math.min(4, Math.max(1, Math.round(n))) - 1])); if (hb('havspegel') === '1' || hb('havspegel') === '2' || hb('havspegel') === '3') this.ground.material.defines.HAVSKY = Number(hb('havspegel')); this.ground.material.needsUpdate = true; this.havOn = true;
         { // kajmur med verklig höjd (ett ritanrop, ca 770 trianglar): en låg mur längs kajens ytterkant med en turkos ljuslist under krönet
           const H = 0.32, R0 = 52.42, R1 = 52.7, seg = 128, wm = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: false, vertexShader: 'varying float vH; varying float vTop; void main() { vH = position.y; vTop = normal.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying float vH; varying float vTop; void main() { float l = vH - ' + (H * 0.72).toFixed(3) + '; vec3 c = vec3(0.03, 0.034, 0.06) * (0.7 + 0.5 * vTop) + vec3(0.04, 0.7, 0.75) * exp(-l * l * 900.0) * (1.0 - vTop) * 0.9; gl_FragColor = vec4(c, 1.0); }' });
           for (const g of [new THREE.CylinderGeometry(R1, R1, H, seg, 1, true).translate(0, H / 2, 0), new THREE.CylinderGeometry(R0, R0, H, seg, 1, true).translate(0, H / 2, 0), new THREE.RingGeometry(R0, R1, seg).rotateX(-Math.PI / 2).translate(0, H, 0)]) this.ground.add(new THREE.Mesh(g, wm)); }
         const hl = Number(this.ground.material.defines.HAV); if (hl >= 3 && qh.get('havrefl') !== '0') { const sz = this.renderer.getDrawingBufferSize(new THREE.Vector2()), k = hl >= 4 ? 1 : 0.5; // High: halv upplösning, Ultra: full
           this.havRT = new THREE.WebGLRenderTarget(Math.max(64, Math.round(sz.x * k)), Math.max(64, Math.round(sz.y * k)), { type: THREE.HalfFloatType }); this.ground.material.uniforms.uHavRefl.value = this.havRT.texture; this.ground.material.defines.HAVREFL = 1; } console.info('[stad] hav, nivå ' + this.ground.material.defines.HAV); }
-      if (import.meta.env.DEV && new URLSearchParams(location.search).has('kvarter')) this.loadBlocks(); // dev-provläge: Neon City – Metropolitan Core (kvarter mellan rondellen och ytterringen); måste ligga före första stadsplanen
+      if (hb('kvarter') !== null && hb('kvarter') !== '0') this.loadBlocks(); // dev-provläge: Neon City – Metropolitan Core (kvarter mellan rondellen och ytterringen); måste ligga före första stadsplanen
       this.loadMetro(); // blockhusen byggs inte alls
       this.loadHq(); // Project Phantom i stadens mitt
-      if (!IS_MOBILE && !(import.meta.env.DEV && this.blocksOn) && !(import.meta.env.DEV && new URLSearchParams(location.search).get('holo') === '0')) { this.signs = makeCitySigns(planMetropolis(RADIUS), this.renderer.capabilities.getMaxAnisotropy()); this.scene.add(this.signs.mesh); } // Living City: företagsskyltar, PC, bana 1; dev: &holo=0 stänger av
+      if (!IS_MOBILE && !(this.blocksOn) && !(import.meta.env.DEV && new URLSearchParams(location.search).get('holo') === '0')) { this.signs = makeCitySigns(planMetropolis(RADIUS), this.renderer.capabilities.getMaxAnisotropy()); this.scene.add(this.signs.mesh); } // Living City: företagsskyltar, PC, bana 1; dev: &holo=0 stänger av
     }
     else {
       const buildings = cityBuildings(RADIUS);
@@ -1957,7 +1958,7 @@ export class Renderer {
           { vec3 hc = texture2D(map, vMapUv).rgb; float hi = max(hc.r, max(hc.g, hc.b));
             float tq = smoothstep(0.08, 0.30, min(hc.g, hc.b) - hc.r); // turkosa ljuskanaler: grönt och blått tydligt över rött
             float lamp = smoothstep(0.82, 1.0, sin(vHqP.x * 120.0)) * smoothstep(-0.2, -0.12, vHqP.y) + step(vHqP.z, -0.06) * (0.35 * smoothstep(0.8, 1.0, sin(vHqP.z * 150.0)) - 0.25 * step(fract(vHqP.z * 22.0), 0.08)); // tunneln: ljusband och panelskarvar tvärs körriktningen // armaturrader i hangartaket
-            totalEmissiveRadiance += hc * vec3(0.85, 0.95, 1.1) * 0.13 * ${import.meta.env.DEV && this.blocksOn ? '(1.0 + 2.2 * (1.0 - smoothstep(-0.3, -0.02, vHqP.z)))' : '1.0'} * (1.0 - hqHang) * (0.55 + 0.9 * smoothstep(-0.05, 0.25, vHqP.y)) + vec3(0.04, 0.9, 0.86) * tq * (0.5 + hi) * 1.35 + vec3(0.76, 0.87, 1.0) * hqHang * (1.0 - hqTun) * (0.1 + 0.42 * hi + 0.7 * lamp) * mix(0.16, 1.0, smoothstep(-0.04, 0.2, vHqP.z)) + vec3(0.76, 0.87, 1.0) * hqTun * (0.012 + 0.55 * step(-0.1915, vHqP.y) * smoothstep(0.55, 1.0, sin(vHqP.z * 110.0)) * smoothstep(0.0, 0.05, 0.16 - abs(abs(vHqP.x) - 0.6))) + vec3(0.04, 0.9, 0.86) * hqEdge * 0.85; }
+            totalEmissiveRadiance += hc * vec3(0.85, 0.95, 1.1) * 0.13 * ${this.blocksOn ? '(1.0 + 2.2 * (1.0 - smoothstep(-0.3, -0.02, vHqP.z)))' : '1.0'} * (1.0 - hqHang) * (0.55 + 0.9 * smoothstep(-0.05, 0.25, vHqP.y)) + vec3(0.04, 0.9, 0.86) * tq * (0.5 + hi) * 1.35 + vec3(0.76, 0.87, 1.0) * hqHang * (1.0 - hqTun) * (0.1 + 0.42 * hi + 0.7 * lamp) * mix(0.16, 1.0, smoothstep(-0.04, 0.2, vHqP.z)) + vec3(0.76, 0.87, 1.0) * hqTun * (0.012 + 0.55 * step(-0.1915, vHqP.y) * smoothstep(0.55, 1.0, sin(vHqP.z * 110.0)) * smoothstep(0.0, 0.05, 0.16 - abs(abs(vHqP.x) - 0.6))) + vec3(0.04, 0.9, 0.86) * hqEdge * 0.85; }
           #endif`); };
         if (lite) { const lm = new THREE.MeshLambertMaterial({ map: mat.map, normalMap: mat.normalMap, specularMap: mat.metalnessMap, envMap: env, side: mat.side, fog: false }); lm.color.copy(mat.color); lm.envMapIntensity = mat.envMapIntensity; lm.normalScale.copy(mat.normalScale); lm.onBeforeCompile = hook; lm.customProgramCacheKey = () => 'projectphantomlite' + (scene ? 's' : ''); m.material = lm; }
         else { mat.onBeforeCompile = hook; mat.customProgramCacheKey = () => 'projectphantom8' + (scene ? 's' : ''); mat.needsUpdate = true; } });
@@ -1980,7 +1981,7 @@ export class Renderer {
         const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; const d = 6;
         const spill = new THREE.Mesh(new THREE.PlaneGeometry(HQ_W * 1.1, d), new THREE.MeshBasicMaterial({ map: tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, color: new THREE.Color(1.2, 1.2, 1.2) }));
         spill.rotation.x = -Math.PI / 2; spill.position.set(0, groundY + 0.05, (box.max.z - c.z) * kz + d / 2 - 0.4); spill.renderOrder = 2; wrap.add(spill);
-        if (import.meta.env.DEV && this.blocksOn) { const back = spill.clone(); back.rotation.z = Math.PI; back.position.z = (box.min.z - c.z) * kz - d / 2 + 0.4; wrap.add(back); } } // kvartersprovläget: samma ljusspill bakom byggnaden (vid de bakre portarna), så den syns bakifrån; byggnaden själv är orörd // bildens nederkant (ljusast) hamnar närmast fronten
+        if (this.blocksOn) { const back = spill.clone(); back.rotation.z = Math.PI; back.position.z = (box.min.z - c.z) * kz - d / 2 + 0.4; wrap.add(back); } } // kvartersprovläget: samma ljusspill bakom byggnaden (vid de bakre portarna), så den syns bakifrån; byggnaden själv är orörd // bildens nederkant (ljusast) hamnar närmast fronten
       wrap.visible = this.ground.visible; this.hq = wrap; this.scene.add(wrap);
       console.info(`[stad] Project Phantom, nivå ${tier}: ${(size.x * kx).toFixed(1)} × ${(size.z * kz).toFixed(1)} enheter, höjd ${(size.y * ky).toFixed(2)}`);
     }).catch((e) => console.warn('[stad] Project Phantom kunde inte laddas', e));
@@ -1999,7 +2000,6 @@ export class Renderer {
   private havCam: THREE.PerspectiveCamera | null = null;
   /** Provläget &hav=1, High och Ultra: scenen ritas en gång till ur kamerans spegelbild under vattenytan; vattnet läser bilden som spegling. */
   private renderHavReflection(): void {
-    if (!import.meta.env.DEV) return; // bara dev: koden rensas ur produktionsbygget
     const rt = this.havRT; if (!rt || !this.ground.visible) return;
     const cam = this.camera, v = (this.havCam ??= new THREE.PerspectiveCamera()), gy = this.ground.position.y, pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
     cam.updateMatrixWorld(); cam.matrixWorld.decompose(pos, quat, scl);
@@ -2012,12 +2012,11 @@ export class Renderer {
   }
   private blocks: THREE.Group | null = null; private blocksUpd: ((x: number, z: number) => void) | null = null;
   private loadBlocks(): void {
-    if (!import.meta.env.DEV) return; // bara dev: koden rensas ur produktionsbygget
-    const qp = new URLSearchParams(location.search), base = planBlocks(), hv = import.meta.env.DEV ? qp.get('husv2') : null, plan = hv === '2' || hv === '3' ? trimBlocks(diversifyBlocks(base)) : hv === '1' ? diversifyBlocks(base) : base; // &husv2=1: Building Diversity V2 (dev-provläge)
+    const qp = new URLSearchParams(location.search), base = planBlocks(), hv = hb('husv2'), plan = hv === '2' || hv === '3' ? trimBlocks(diversifyBlocks(base)) : hv === '1' ? diversifyBlocks(base) : base; // &husv2=1: Building Diversity V2 (dev-provläge)
     if (qp.get('kvartertorn') !== '0') setPlanHook((p) => spreadTowers(p, base)); // höghusen placeras alltid efter grundplanen, så de står lika i alla provlägen
     this.blocksOn = true; setSignCap(0.62); { const gm = this.ground?.material as THREE.ShaderMaterial | undefined; if (gm?.defines) { if (!['0', 'prop'].includes(new URLSearchParams(location.search).get('stadsmiljo') ?? '')) { gm.defines.URBAN = 1; gm.needsUpdate = true; } } } // höghusens skyltar växer inte med de förstorade husen
     const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName());
-    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS), urban: qp.get('stadsmiljo') !== '0', urbanOnly: qp.get('stadsmiljo') ?? '', polish: hv === '2' || hv === '3', mergeLod: hv === '3', green: import.meta.env.DEV && qp.get('stadgron') === '1' ? (hv === '2' || hv === '3' ? diversifyBlocks(base).filter((b) => !plan.some((o) => o.x === b.x && o.z === b.z)) : []) : undefined })).then((b) => {
+    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS), urban: qp.get('stadsmiljo') !== '0', urbanOnly: qp.get('stadsmiljo') ?? '', polish: hv === '2' || hv === '3', mergeLod: hv === '3', green: hb('stadgron') === '1' ? (hv === '2' || hv === '3' ? diversifyBlocks(base).filter((b) => !plan.some((o) => o.x === b.x && o.z === b.z)) : []) : undefined })).then((b) => {
       this.blocks = b.group; this.blocksUpd = b.update; b.group.visible = this.city.visible; this.scene.add(b.group);
       if (qp.has('debug')) (window as unknown as { __blockStats?: () => unknown }).__blockStats = () => ({ hus: b.instances, trianglar: b.triangles(), ritanrop: b.drawCalls() });
       console.info(`[stad] kvarter: ${b.instances} hus, ${b.triangles()} trianglar (+ ${b.propTriangles} gatumiljö), ${b.drawCalls()} ritanrop, nivå ${tier}`);
@@ -2032,7 +2031,7 @@ export class Renderer {
       if (new URLSearchParams(location.search).has('debug')) (window as unknown as { __cityStats?: () => unknown }).__cityStats = () => t.stats(this.camera);
       console.info(`[stad] metropol, nivå ${t.tier}, ${t.count} byggnader`);
       if (import.meta.env.DEV) setTimeout(() => console.info('[stad] höghus: ' + (t.stats(this.camera) as { triangles: number }).triangles + ' trianglar'), 6000);
-      if (import.meta.env.DEV && this.blocksOn) t.group.traverse((o) => { const u = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData?.uniforms as Record<string, { value: number }> | undefined; if (u?.uRim) { u.uRim.value = 0.28; u.uAlbedo.value = 1.9; u.uNeon.value *= 0.72; for (const k of ['uP0', 'uP1']) { const v = u[k].value as unknown as THREE.Vector3; if (v.y > v.x) v.set(0.16, 0.62, 1.0); else v.set(0.6, 0.16, 0.72); } /* neonbalans: svagare neon och kantglöd, grönt mot isblå turkos, mjukare magenta; fasaderna ljusare så glas och metall syns */ } }); // kvartersprovläget: höghusens siluetter och fasader ljusare, så de bortre inte blir svarta
+      if (this.blocksOn) t.group.traverse((o) => { const u = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData?.uniforms as Record<string, { value: number }> | undefined; if (u?.uRim) { u.uRim.value = 0.28; u.uAlbedo.value = 1.9; u.uNeon.value *= 0.72; for (const k of ['uP0', 'uP1']) { const v = u[k].value as unknown as THREE.Vector3; if (v.y > v.x) v.set(0.16, 0.62, 1.0); else v.set(0.6, 0.16, 0.72); } /* neonbalans: svagare neon och kantglöd, grönt mot isblå turkos, mjukare magenta; fasaderna ljusare så glas och metall syns */ } }); // kvartersprovläget: höghusens siluetter och fasader ljusare, så de bortre inte blir svarta
       if (GFX.shadows !== 'off') import('./cityshadows').then((m) => { const sp = this.sun.position, sh = m.makeCityShadows(planMetropolis(RADIUS), METRO_Y - 0.22, Math.min(1.4, Math.hypot(sp.x, sp.z) / Math.max(0.5, sp.y)), GFX.shadows === 'high' ? 0.62 : 0.5); sh.mesh.visible = this.ground.visible; this.cityShadows = sh; this.scene.add(sh.mesh); console.info('[stad] skuggor: ' + GFX.shadows); });
     }).catch((e) => {
       console.warn('[stad] metropolen kunde inte laddas, blockhusen ritas i stället', e);
@@ -2233,7 +2232,7 @@ export class Renderer {
     if (this.signs) { if (this.signs.mesh.visible) this.signsReady = true; if (this.signsReady) this.signs.mesh.visible = game.level === 1; } // visas först när atlasen är laddad, och bara på bana 1
     if (this.traffic) { this.traffic.mesh.visible = game.level === 1; if (game.level === 1) this.traffic.update(this.time); }
     if (game.level === 1) { if (this.skyPrev === null) this.skyYaw = SKY_DRIFT * this.camTheta; else this.skyYaw = (this.skyYaw + SKY_DRIFT * angleDiff(this.camTheta, this.skyPrev)) % SKY_PERIOD; this.skyPrev = this.camTheta; this.citySky.update(this.time, this.camera.position, TUNING.citySkyGlow, this.skyMode, this.skyMode === 2 ? this.skyYaw : 0); } // panoramats vridning räknas upp löpande ur kamerans rörelse (samma 90 % som förut); den omslagna kameravinkeln gav ett sidohopp på 0,7 bildbredder en gång per varv. Hålls inom en bildperiod (en tredjedels varv), så värdet växer aldrig
-    if (import.meta.env.DEV && this.ground.material.uniforms.uHavYaw) this.ground.material.uniforms.uHavYaw.value = game.level === 1 && this.skyMode === 2 ? this.skyYaw : 0; // provläget &havspegel=1: havets horisontspeglingar följer panoramats vridning
+    if (this.ground.material.uniforms.uHavYaw) this.ground.material.uniforms.uHavYaw.value = game.level === 1 && this.skyMode === 2 ? this.skyYaw : 0; // provläget &havspegel=1: havets horisontspeglingar följer panoramats vridning
     this.ground.material.uniforms.uSky.value = game.level === 1 && this.skyMode > 0 ? 1 : 0; // markens violetta atmosfäriska övergång mot horisonten, följer panoramaläget (låg tidigare av misstag inuti kommentaren ovan och kördes aldrig)
     this.backdrop.rotation.y = this.camTheta * 0.85; // bakgrunden rör sig långsammare än banan = djup
 
@@ -2264,7 +2263,7 @@ export class Renderer {
         sh.uniforms.uNear = un; sh.uniforms.uCamD = ud; sh.uniforms.uT = ut;
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vC; varying float vDepth; varying vec3 vWp; varying vec3 vNv; varying vec3 vVp;').replace('#include <project_vertex>', 'vC = position.y * 2.2222;\n#include <project_vertex>\nvDepth = -mvPosition.z; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vNv = normalMatrix * normal; vVp = mvPosition.xyz;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDepth; varying vec3 vWp; varying vec3 vNv; varying vec3 vVp; varying float vC; uniform float uNear, uCamD, uT;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif (uNear > 0.5) { float yv = vC * 0.45; float px = fwidth(yv); float an = atan(vWp.z, vWp.x); float cell = (an / 6.2831853 + 0.5) * 20.0 - uT * 0.11; float id = mod(floor(cell), 20.0); float q = fract(cell); float h = fract(sin(id * 12.9898 + 1.0) * 43758.5453), h2 = fract(sin(id * 78.233 + 2.0) * 12543.531); float ds = (q - (0.3 + 0.4 * h)) * 15.08; float life = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(uT * (0.45 + 0.25 * h2) + h * 6.2831853)); float cz = exp(-pow(ds / (1.3 + 0.9 * h2), 2.0)) * life; float sp = 1.0 - 0.94 * cz; float fwd = max(0.009, 0.95 * px) * (1.0 + 1.4 * cz); float e1 = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(an * 5.0 - uT * 0.5), 2.0), e2 = 0.3 + 0.7 * pow(0.5 + 0.5 * sin(an * 7.0 + uT * 0.4 + 1.7), 2.0), e3 = 0.3 + 0.7 * pow(0.5 + 0.5 * sin(an * 3.0 - uT * 0.3 + 4.0), 2.0); float o1 = 0.2 * e1 * sp * sin(an * 52.0 + uT * 1.6), o2 = 0.25 * e2 * sp * sin(an * 37.0 - uT * 1.1 + 2.0), o3 = -0.16 * e3 * sp * sin(an * 66.0 + uT * 2.1 + 5.0); float f1 = exp(-pow((yv - o1) / fwd, 2.0)), f2 = exp(-pow((yv - o2) / fwd, 2.0)), f3 = exp(-pow((yv - o3) / fwd, 2.0)); float r1 = 0.5 + 0.5 * sin(an * 70.0 - uT * 4.2), r2 = 0.5 + 0.5 * sin(an * 58.0 - uT * 3.4 + 2.1), r3 = 0.5 + 0.5 * sin(an * 83.0 - uT * 5.0 + 4.4); { float a2 = r1 * r1, a4 = a2 * a2; r1 = a4 * a4 * a2; a2 = r2 * r2; a4 = a2 * a2; r2 = a4 * a4 * a2; a2 = r3 * r3; a4 = a2 * a2; r3 = a4 * a4 * a2; } float wv = exp(-pow((abs(ds) - (1.0 - life) * 6.0) / 0.7, 2.0)) * life * (1.0 - life) * 4.0 * smoothstep(0.0, 0.14, q) * smoothstep(1.0, 0.86, q); float kc = exp(-pow(yv / max(0.012, 0.9 * px), 2.0)) * (0.45 + 0.25 * sin(an * 9.0 - uT * 0.8) * sin(an * 4.0 + uT * 0.37)); float knot = exp(-pow(ds / (0.22 + 0.12 * h2), 2.0)) * exp(-pow(yv / max(0.04, 1.8 * px), 2.0)) * life; float ew = smoothstep(0.0, 0.14, q) * smoothstep(1.0, 0.86, q); float taper = exp(-abs(ds) / (1.6 + 1.4 * h)) * life * ew; float glow = exp(-pow(ds / 1.0, 2.0)) * exp(-pow(yv / 0.1, 2.0)) * life * 0.5; float fs = f1 * 0.55 + f2 * 0.5 + f3 * 0.42; float rf = f1 * r1 + f2 * r2 + f3 * r3; float kn = clamp(cz * 1.6 + taper * 0.6, 0.0, 1.0); vec3 tq = vec3(0.0, 0.85, 0.72); vec3 qc = mix(vec3(0.15, 0.1, 0.66), tq * 0.8, kn) * kc + mix(vec3(0.24, 0.2, 0.9), tq, kn) * fs * (0.7 + 1.5 * taper + 0.9 * wv) + vec3(0.25, 0.9, 0.85) * rf * 0.75 + tq * knot * 1.5 + vec3(0.0, 0.45, 0.48) * glow; qc *= min(1.0, 1.0 / max(max(qc.r, qc.g), max(qc.b, 0.001))); gl_FragColor = vec4(qc, smoothstep(1.0, 0.75, abs(vC))); }\nif (uNear > 0.5) gl_FragColor.a *= smoothstep(uCamD - 26.0, uCamD - 44.0, vDepth);');
-        if (import.meta.env.DEV && this.arcBlue) { // samma nät, material och blandning; bara färgberäkningen byts: en tunn sammanhängande linje i yttervägens blå kantfärg (citymaterial: 0.1, 0.75, 1.0) med något ljusare kärna och svag glöd
+        if (this.arcBlue) { // samma nät, material och blandning; bara färgberäkningen byts: en tunn sammanhängande linje i yttervägens blå kantfärg (citymaterial: 0.1, 0.75, 1.0) med något ljusare kärna och svag glöd
           const i0 = sh.fragmentShader.indexOf('if (uNear > 0.5) { float yv'), end = 'smoothstep(1.0, 0.75, abs(vC))); }', i1 = sh.fragmentShader.indexOf(end, i0);
           if (i0 >= 0 && i1 > i0) sh.fragmentShader = sh.fragmentShader.slice(0, i0) + 'if (uNear > 0.5) { float yv = vC * 0.45; float px = fwidth(yv); float cw = max(0.032, 1.7 * px); float c1 = yv / cw, g1 = yv / max(0.14, 5.0 * px); float core = exp(-c1 * c1), glow = exp(-g1 * g1); vec3 bl = vec3(0.1, 0.75, 1.0); vec3 qc = bl * (core * 1.0 + glow * 0.42) + vec3(0.5, 0.9, 1.0) * core * core * 0.35; qc *= min(1.0, 1.0 / max(max(qc.r, qc.g), max(qc.b, 0.001))); gl_FragColor = vec4(qc, smoothstep(1.0, 0.75, abs(vC))); }' + sh.fragmentShader.slice(i1 + end.length);
         }
@@ -2278,9 +2277,9 @@ export class Renderer {
     { const add = slimBarrier; rm.blending = add ? THREE.AdditiveBlending : THREE.NormalBlending; rm.depthWrite = !add; }
     this.cylinder.material.uniforms.uFade.value = game.level === 1 ? 1 : 0; // och ut mot botten (bara bana 1)
     if (this.test.ring) for (const r of this.rings) r.visible = false;
-    if (import.meta.env.DEV && this.noArc && game.level === 1) this.rings[0].visible = false; // provläge &energibage=0: energibågen ritas inte alls (inget ritanrop, ingen shader, ingen glöd). Spelets övre gräns ligger i spellogiken och är orörd
+    if (this.noArc && game.level === 1) this.rings[0].visible = false; // provläge &energibage=0: energibågen ritas inte alls (inget ritanrop, ingen shader, ingen glöd). Spelets övre gräns ligger i spellogiken och är orörd
     if (this.test.cylinder) this.cylinder.visible = false;
-    if (import.meta.env.DEV && this.fpsOpt) { // Dev-provläget &fpsopt=1: bildkedjans målbilder har stencilbuffert bara medan cylindern ritas. Stencilen används enbart av cylinderns lodräta streck (hideLines); på bana 1 ritas cylindern inte, och då kostar stencilen mycket utan att synas. Byts bara när behovet ändras (banbyte): målbilderna frigörs och skapas om av Three.js vid nästa ritning, med samma storlek, format och kantutjämning
+    if (this.fpsOpt) { // Dev-provläget &fpsopt=1: bildkedjans målbilder har stencilbuffert bara medan cylindern ritas. Stencilen används enbart av cylinderns lodräta streck (hideLines); på bana 1 ritas cylindern inte, och då kostar stencilen mycket utan att synas. Byts bara när behovet ändras (banbyte): målbilderna frigörs och skapas om av Three.js vid nästa ritning, med samma storlek, format och kantutjämning
       const need = this.cylinder.visible; if (need !== this.stencilOn) { this.stencilOn = need; for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) { rt.stencilBuffer = need; rt.dispose(); } } }
     this.bloom.enabled = !this.test.bloom && this.bloomAllowed && TUNING.bloomStrength > 0;
     this.bloom.strength = TUNING.bloomStrength * this.bloomFade * (IS_MOBILE ? 0.6 : 1); // på telefon blir glöden större i förhållande till bilden, så den dras ner
@@ -2310,15 +2309,15 @@ export class Renderer {
     if (this.cloakWarm > 0 && this.shipMesh && this.shipMesh.visible && !this.cloakPass.enabled) { // förvärmning bakom laddningen: Stealth-passets egen maskritning körs tre gånger mot sin lilla målbild (ingenting visas: styrkan nollställs direkt, så utdatasteget läser inte masken)
       this.cloakWarm--; this.cloakPass.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, null as unknown as THREE.WebGLRenderTarget); this.cloakPass.setStrength(false);
     }
-    if (import.meta.env.DEV && this.havRT) this.renderHavReflection();
+    if (this.havRT) this.renderHavReflection();
     this.composer.render();
   }
 
   private zoomed = false;
   /** Testläge (bara dev, &ram=kant): projektionen skjuts nedåt (bara en bildförskjutning via setViewOffset, kameraavstånd och FOV orörda) så att ringvägens främsta yttre kant hamnar ca 7,5 px över nederkanten. */
-  private readonly havKant = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('havkant') === '1'; // dev-provläge: samma bildförskjutning, men så att kajens ytterkant hamnar 4 % över nederkanten (vattenremsa i förgrunden)
-  private readonly kantPct = import.meta.env.DEV && typeof location !== 'undefined' ? ({ '3': 0.03, '4': 0.04, '5': 0.05, '6': 0.06, '7': 0.07 } as Record<string, number>)[new URLSearchParams(location.search).get('havkant') ?? ''] ?? 0 : 0; // dev-provlägen &havkant=3|4|5|6|7: bilden skjuts uppåt en fast andel av höjden
-  private readonly ramKant = import.meta.env.DEV && typeof location !== 'undefined' && (this.havKant || this.kantPct > 0 || new URLSearchParams(location.search).get('ram') === 'kant');
+  private readonly havKant = hb('havkant') === '1'; // dev-provläge: samma bildförskjutning, men så att kajens ytterkant hamnar 4 % över nederkanten (vattenremsa i förgrunden)
+  private readonly kantPct = ({ '3': 0.03, '4': 0.04, '5': 0.05, '6': 0.06, '7': 0.07 } as Record<string, number>)[hb('havkant') ?? ''] ?? 0; // dev-provlägen &havkant=3|4|5|6|7: bilden skjuts uppåt en fast andel av höjden
+  private readonly ramKant = typeof location !== 'undefined' && (this.havKant || this.kantPct > 0 || new URLSearchParams(location.search).get('ram') === 'kant');
   private kantDy = 0;
   private applyKant(): void {
     const fr = this.frameRect(), tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
