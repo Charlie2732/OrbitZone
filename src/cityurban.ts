@@ -96,6 +96,11 @@ function carGeo(v: number, body: number[], cabin: number[], W: number, wr: numbe
   for (const sz of [-1, 1]) { parts.push(part(new THREE.PlaneGeometry(0.045, 0.016).rotateY(Math.PI / 2).translate(L + 0.016, hy, sz * W * 0.3), [0.3, 0.3, 0.27], 0, v), part(new THREE.PlaneGeometry(0.05, 0.014).rotateY(-Math.PI / 2).translate(R - 0.016, hy + 0.008, sz * W * 0.3), [0.2, 0.012, 0.012], 0, v)); }
   return mergeGeometries(parts)!;
 }
+/** Två av bilmodellerna (sedan och SUV) för rörlig trafik (provläget &stadtrafik=1). hi = full detalj (High och Ultra), annars den enklare varianten. */
+export function trafficCarGeos(hi: boolean): THREE.BufferGeometry[] {
+  return [carGeo(0, [-0.25, 0.035, 0.25, 0.035, 0.25, 0.085, 0.22, 0.097, -0.22, 0.102, -0.25, 0.09], [-0.15, 0.1, 0.09, 0.098, 0.035, 0.152, -0.1, 0.152], 0.21, 0.04, 0.3, !hi, 12),
+    carGeo(2, [-0.255, 0.048, 0.255, 0.048, 0.255, 0.112, 0.22, 0.126, -0.255, 0.13, -0.255, 0.12], [-0.235, 0.128, 0.12, 0.126, 0.065, 0.19, -0.22, 0.19], 0.225, 0.05, 0.31, !hi, 12)];
+}
 function blob(r: number, x: number, y: number, z: number, sy = 1, det = 0): THREE.BufferGeometry { return new THREE.IcosahedronGeometry(r, det).scale(1, sy, 1).translate(x, y, z); }
 const leaf = (y0: number, y1: number) => (y: number): RGB => { const k = Math.min(1, Math.max(0, (y - y0) / (y1 - y0))); return [0.012 + 0.075 * k, 0.04 + 0.15 * k, 0.018 + 0.04 * k]; };
 

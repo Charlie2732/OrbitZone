@@ -493,7 +493,12 @@ export class Renderer {
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
     this.ground = makeCityGround(RADIUS);
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, this.ground, this.citySky.mesh];
-    if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('trafik') === '0')) { this.traffic = makeCityTraffic(undefined, { ...HQ_GATE, cars: 5, speed: 4.2, lift: 0.2 }); this.scene.add(this.traffic.mesh); } // Living City: trafik på inre ringen, PC, bana 1; dev: &trafik=0 stänger av
+    if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('trafik') === '0')) { const loop = { ...HQ_GATE, cars: 5, speed: 4.2, lift: 0.2 };
+      if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('stadtrafik') === '2') { // provläget Connected Traffic Network: bilar svänger mellan ringvägen, anslutningsvägarna och rondellen
+        Promise.all([import('./citytrafficv3'), import('./cityurban')]).then(([v, u]) => { const t = v.makeConnectedTraffic(u.trafficCarGeos((GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName())) === 'hog'), loop); this.traffic = t; this.scene.add(t.mesh); console.info('[stad] trafik: 74 bilar, varav 16 i nätverket (ringväg, fyra anslutningsvägar, rondell), ' + t.triangles + ' trianglar, 3 ritanrop'); });
+      } else if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('stadtrafik') === '1') { // provläget Realistic City Traffic: trafik även på yttervägen, röda bakljus och bilkarosser
+        Promise.all([import('./citytrafficv2'), import('./cityurban')]).then(([v, u]) => { this.traffic = makeCityTraffic(v.TRAFFIC_LANES_V2, loop, v.REAR_RED, v.CAR_LEN_V2); const tri = v.addTrafficBodies(this.traffic, v.TRAFFIC_LANES_V2, u.trafficCarGeos((GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName())) === 'hog')); this.scene.add(this.traffic.mesh); console.info('[stad] trafik: ' + v.TRAFFIC_LANES_V2.reduce((n, l) => n + l.cars, 0) + ' bilar i fyra körfält, ' + tri + ' trianglar, 3 ritanrop'); });
+      } else { this.traffic = makeCityTraffic(undefined, loop); this.scene.add(this.traffic.mesh); } } // Living City: trafik på inre ringen, PC, bana 1; dev: &trafik=0 stänger av
     this.shock.setTurquoise(this.shipModel === 'klinga'); // Phantom: turkos gravitationsvåg i stället för eldvågen
     this.scene.add(...this.space, this.shipLight, this.boomLight, this.fillLight, this.gems, this.shield, this.carry, this.shock.mesh, this.plasmaStorm.mesh, this.rift.mesh, this.sand.group);
 
