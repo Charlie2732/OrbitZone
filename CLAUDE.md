@@ -1292,3 +1292,22 @@ Ersätter uppgifterna ovan om att Project Phantom står i stadens mitt och att s
 - `project_phantom_pass*.glb` (68 MB) ligger kvar och följer med i bygget för `&mall=0`, men laddas inte i produktionsspelet. Mallens upphov och licens är inte dokumenterade i `CREDITS.md`. `horizon_bay_mall_01.glb` är 48,8 MB.
 - Produktionsbygget innehåller de overksamma strängarna `mallfx` och `mallsign` (läser en tom parameterlista).
 - Skeppet bakom POWER-mätaren vid högsta flyghöjd (kamera 6 %) kvarstår.
+
+# Horizon Bay: fordonsvariation i trafiken är ordinarie bana 1 (permanent integration, mark2-dev, 2026-12-26)
+
+Koden: `src/cityfleet.ts` (`planFleet`, `makeFleet`, `vanGeo`, `truckGeo`, `busGeo`, `FLEET_LEN`, `FLEET_TINTS`, `fleetShowcase`), `src/citytrafficv3.ts` (`FleetIn`, tredje argumentet till `makeConnectedTraffic`), `src/render.ts` (`FORDON`), `tests/unit/cityfleet.test.ts` (2 tester). Gäller bara bana 1 med Horizon Bay Mall (`mall=1`) och trafiknätet (`stadtrafik=2`).
+- **Utan parametrar, i dev och i produktionsbygget:** samma 74 synliga fordon som förut, nu 38 sedaner, 20 SUV, 10 skåpbilar, 3 distributionslastbilar och 3 stadsbussar (konsolraden `[stad] fordon: 38 / 20 / 10 / 3 / 3`). De tio ljusfordonen i rondellen och alla parkerade bilar är orörda. Trafiklogiken, svängkurvorna och antalet är oförändrade.
+- **Placering:** skåpbilarna (längd 0,52 mot sedanens 0,5 i modellens enhet) kör i hela trafiknätet. Lastbilar (0,87) och bussar (1,3) går bara på yttervägens ytterfält (r 51,15, fasta cirkelbanor); avstånden där fördelas efter varje fordons verkliga längd runt hela cirkeln (testet kräver minst 8 enheter fritt mellan varje par). Fram- och bakljusen sitter vid varje fordons egna ändar.
+- **Modeller:** byggda i kod (profiler med rundade hörn, tonat glas, mörkt fönsterband på bussen, karossen mörknar svagt nedåt, dämpade lacker i samma ljusnivå som personbilarna). De tre nya modellerna har fin geometri i alla profiler och fler segment i High och Ultra. Samma instansiering, shader och ljuspunkter som förut: inga nya ljuskällor, pass eller texturer. Trafiken: 27 392 trianglar och 6 ritanrop i Auto (förut 9 176 och 3).
+- **Bara dev:** `&fordon=0` ger de tidigare två modellerna (A/B), `&fordonvy` visar de tre nya modellerna i stort format ovanför staden.
+- **Bedömning (ärligt):** modellerna är rena lågpolymodeller utan textur; de duger på spelkamerans avstånd men är inte verklighetstrogna i närbild. Ett prov med en texturerad Meshy-sedan (`referens/Remesh civilian_sedan_01_remesh.glb`, 1 988 trianglar, front mot −x i filen) gjordes och togs bort igen utan att mätas klart; referensfilerna ligger kvar.
+
+## Mätningar (Intel HD 520, synlig Chrome, Auto med fiender, rityta 1228 × 590)
+- 15 s per körning, `&fordon=0` mot ordinarie: 27,3 / 27,3 / 27,5 fps (median 36–38, p95 44–50, p99 49–54 ms) mot 26,9 / 26,9 / 26,5 / 27,6 (36–37 / 46–47 / 54–87). Tidigare omgång: 26,5 / 27,4 mot 26,8 / 27,0. Ingen skillnad i fps, median eller p95.
+- **Enstaka långa bildrutor (86–214 ms):** i en omgång förekom de i fem av sex körningar med den nya trafiken och i ingen av tre utan. I en loggande omgång därefter (39 s per körning, växelvis) förekom de lika ofta utan (2 och 3 stycken, upp till 187 ms) som med (1, 0 och 5 stycken, upp till 312 ms), utan någon shaderlänkning, texturuppladdning eller hämtning i samband med dem. De kan alltså inte knytas till fordonen; **orsaken är fortfarande inte fastställd** (samma fenomen som noterats tidigare för staden).
+- Start via huvudmenyn: produktionsbygget 27,3 fps (36 / 48 / 55 ms), dev 26,6 (37 / 44 / 69). Bana 2 direktstartad: 19,3 fps (51 / 62 / 68 ms; förut 18,8).
+
+## Verifierat och ej verifierat
+- Bild: hela varvet i Auto (fyra av åtta bilder granskade), Low, Medium, High och Ultra från fronten; en bildserie visar en skåpbil som kör längs huvudgatan i sitt körfält. Inga konsolfel; felet "AudioContext is closed" sågs en gång under en skärmbildskörning och har inte återkommit.
+- **Ej verifierat:** svängarna sedda i rörelse (vilar på trafiknätets oförändrade simuleringstest), markkontakt i närbild, banbyte inne i spelet och bana 3–4 efter integrationen, hela scenens trianglar och ritanrop (bara trafikens är avlästa), ljudet provlyssnat, bussens färg som ser blekare ut i trafiken än i närbild.
+- Känt: testet "rör sig åt sin riktning" (`triangles.test.ts`) föll en gång i en full körning under arbetet och passerade ensamt; det är den sedan tidigare kända instabila testen och är inte ändrat.

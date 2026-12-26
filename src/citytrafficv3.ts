@@ -8,11 +8,14 @@ import { TrafficNet, NET } from './citytrafficnet';
 
 const TAU = Math.PI * 2, TINTS = [[0.5, 0.52, 0.56], [0.05, 0.055, 0.07], [0.62, 0.62, 0.6], [0.3, 0.05, 0.06], [0.06, 0.12, 0.3], [0.2, 0.22, 0.25], [0.42, 0.36, 0.26], [0.07, 0.2, 0.2]];
 
-export function makeConnectedTraffic(geos: THREE.BufferGeometry[], loop: TrafficLoop): CityTraffic & { triangles: number } {
+/** fleet (dev-provläget &fordon=1): fem modeller med egen längd; kräver trafiknätet med huvudinfarten (54 bilar i nätet, 20 på yttervägens ytterfält). */
+export interface FleetIn { geos: THREE.BufferGeometry[]; net: number[]; fixed: number[]; angles: number[]; len: readonly number[]; tints: number[][][] }
+export function makeConnectedTraffic(geos0: THREE.BufferGeometry[], loop: TrafficLoop, fleet0?: FleetIn): CityTraffic & { triangles: number } {
+  const fleet = fleet0 && loop.lane !== undefined ? fleet0 : undefined, geos = fleet ? fleet.geos : geos0;
   const mallNet = loop.lane !== undefined, half = (li: number): number[] => { const l = TRAFFIC_LANES_V2[li]; return laneAngles(l.cars, 71 + li * 13).map((a) => a - Math.sign(l.speed) * CAR_LEN_V2 / 2 / l.r); };
   const net = new TrafficNet(laneAngles(TRAFFIC_LANES_V2[0].cars, 71), mallNet, mallNet ? [half(1), half(2)] : undefined); // &mall=1: även ringens ytterfält och yttervägens innerfält ingår i nätet (samma bilar, samma startlägen) // &mall=1 (loop.lane satt): huvudinfarten ingår i nätet
   const fixed: { r: number; w: number; a: number }[] = []; // körfält utan anslutningar: ringens yttre körfält och yttervägen
-  (mallNet ? [3] : [1, 2, 3]).forEach((li) => { const l = TRAFFIC_LANES_V2[li]; for (const a of laneAngles(l.cars, 71 + li * 13)) fixed.push({ r: l.r, w: l.speed / l.r, a: a - Math.sign(l.speed) * CAR_LEN_V2 / 2 / l.r }); });
+  (mallNet ? [3] : [1, 2, 3]).forEach((li) => { const l = TRAFFIC_LANES_V2[li]; const as = fleet ? fleet.angles : laneAngles(l.cars, 71 + li * 13).map((a) => a - Math.sign(l.speed) * CAR_LEN_V2 / 2 / l.r); for (const a of as) fixed.push({ r: l.r, w: l.speed / l.r, a }); });
   const nBody = net.cars.length + fixed.length, loops: { d: number; sx: number }[] = [];
   const L1 = 2 * loop.cz, L2 = loop.rho * (Math.PI - loop.a0), L3 = loop.R * 2 * loop.a0, LL = L1 + 2 * L2 + L3;
   for (let side = 0; side < 2; side++) for (const a of laneAngles(loop.cars, 131 + side * 17)) for (let kind = 0; kind < 2; kind++) loops.push({ d: (a / TAU) * LL + kind * (side === 0 ? -1 : 1) * TRAFFIC_CAR_LEN, sx: side === 0 ? 1 : -1 });
@@ -38,13 +41,13 @@ export function makeConnectedTraffic(geos: THREE.BufferGeometry[], loop: Traffic
         vec3 p = position * ${CAR_SCALE.toFixed(2)}; vec2 xz = aCar.xy + t * p.x + s * p.z; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(xz.x, uY + p.y, xz.y, 1.0); }`,
     fragmentShader: 'varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }' });
   const slot: { arr: Float32Array; attr: THREE.InstancedBufferAttribute; k: number }[] = []; let triangles = 0;
-  const model = (i: number): number => (i * 7) % 3 === 0 ? 1 % geos.length : 0, counts = geos.map((_, m) => { let n = 0; for (let i = 0; i < nBody; i++) if (model(i) === m) n++; return n; });
+  const model = (i: number): number => fleet ? (i < net.cars.length ? fleet.net[i] : fleet.fixed[i - net.cars.length]) : (i * 7) % 3 === 0 ? 1 % geos.length : 0, counts = geos.map((_, m) => { let n = 0; for (let i = 0; i < nBody; i++) if (model(i) === m) n++; return n; });
   geos.forEach((g, m) => { const arr = new Float32Array(counts[m] * 4), attr = new THREE.InstancedBufferAttribute(arr, 4), tint = new Float32Array(counts[m] * 3); attr.setUsage(THREE.DynamicDrawUsage); slot.push({ arr, attr, k: 0 });
-    for (let i = 0; i < nBody; i++) if (model(i) === m) { tint.set(TINTS[(i * 5) % TINTS.length], slot[m].k++ * 3); }
+    for (let i = 0; i < nBody; i++) if (model(i) === m) { const tl = fleet && fleet.tints[m].length ? fleet.tints[m] : TINTS; tint.set(tl[(i * 5) % tl.length], slot[m].k++ * 3); }
     g.setAttribute('aCar', attr); g.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 3)); const im = new THREE.InstancedMesh(g, bm, counts[m]); im.frustumCulled = false; im.matrixAutoUpdate = false; im.name = 'cityTrafficCars' + m; mesh.add(im); triangles += counts[m] * g.getAttribute('position').count / 3; });
   const idx: [number, number][] = []; { const k = geos.map(() => 0); for (let i = 0; i < nBody; i++) { const m = model(i); idx.push([m, k[m]++]); } }
-  const o = [0, 0, 0], H = CAR_LEN_V2 / 2; let last = -1;
-  const put = (i: number, x: number, z: number, hx: number, hz: number): void => { const [m, k] = idx[i]; slot[m].arr.set([x, z, hx, hz], k * 4); light.set([x + hx * H, y0, z + hz * H, 0, x - hx * H, y0, z - hz * H, 1], i * 8); };
+  const o = [0, 0, 0], HS = idx.map(([m]) => fleet ? fleet.len[m] * CAR_SCALE / 2 : CAR_LEN_V2 / 2); let last = -1;
+  const put = (i: number, x: number, z: number, hx: number, hz: number): void => { const [m, k] = idx[i], H = HS[i]; slot[m].arr.set([x, z, hx, hz], k * 4); light.set([x + hx * H, y0, z + hz * H, 0, x - hx * H, y0, z - hz * H, 1], i * 8); };
   return { mesh, triangles, phase: { value: null },
     update(time: number): void { const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, time - last)); last = time;
       const u = (time * loop.speed) % LL; net.blockers.length = 0;
