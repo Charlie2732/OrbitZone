@@ -263,6 +263,13 @@ export function makeCityGround(radius: number): THREE.Mesh<THREE.PlaneGeometry, 
         // lila dimma närmast husen
         col += vec3(0.1, 0.035, 0.22) * exp(-abs(r - uRadius) * 0.07) * (r > uRadius ? 0.4 : 0.2) * (1.0 - 0.8 * infraDark);
 ${HAV_GLSL}
+        #ifdef MALLROAD
+        { float sz = smoothstep(42.1, 42.2, p.y) * (1.0 - smoothstep(49.9, 50.05, r)), ax = abs(p.x); // huvudinfarten till Horizon Bay Mall (provläget &mall=1), sträckan ringvägen-yttervägen utanför vägmasken: samma vägbana, kantlinjer och mittlinje som armarna
+          if (sz > 0.0 && ax < 1.3) { float sa = 0.03 + dCam * 0.0016, m = 1.0 - smoothstep(0.85 - sa, 0.85 + sa, ax), e = (ax - 0.85) / 0.06, dx = p.x / 0.1; e = exp(-e * e) * (1.0 - smoothstep(49.6, 49.75, r));
+            float kb = 1.0 - smoothstep(0.0, 0.32, 0.85 - ax), ds = exp(-dx * dx) * step(0.5, fract(p.y * 0.9));
+            vec3 sc = mix(col, mix(vec3(0.009, 0.005, 0.02), vec3(0.034, 0.025, 0.07), 0.95 * (0.8 + 0.3 * kb)), m) + ((p.x >= 0.0 ? vec3(0.10, 0.75, 1.0) : vec3(1.0, 0.18, 0.75)) * e * 0.62 + vec3(0.9, 0.85, 0.7) * ds * m * 0.1 * step(0.5, uDetail)) * (1.0 - 0.5 * smoothstep(70.0, 140.0, dCam)) * uRoads;
+            col = mix(col, sc, sz); } }
+        #endif
         col = mix(col, mix(vec3(0.004, 0.004, 0.012), vec3(0.085, 0.036, 0.13), uSky), smoothstep(mix(250.0, 80.0, uSky), 480.0, dCam)${HAV_CODE ? ' * havK' : ''}); // ut mot horisonten: mörkt (med panoramabakgrunden: samma violetta ton som texturens nedre del, ingen svart linje)
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>

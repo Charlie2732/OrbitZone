@@ -20,3 +20,6 @@ export function gateDist(x: number, z: number): number {
   if (az <= G.cz) return az > 4.5 ? Math.abs(ax - G.gx) : 1e9;
   const vx = ax - G.cx, vz = az - G.cz; return Math.atan2(vz, vx) >= G.a0 ? Math.abs(Math.hypot(vx, vz) - G.rho) : 1e9;
 }
+
+/** Dev-provläget &mall=1: huvudinfarten till Horizon Bay Mall. Rak tvåfilig gata längs x = 0 (framför huvudentrén) från rondellen (z0) över ringvägen till yttervägens innerkant (z1). */
+export const MALL_STREET = { half: 0.85, z0: 17.2, z1: 49.95 } as const;

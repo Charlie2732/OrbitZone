@@ -3,7 +3,7 @@
 //   R vägytan (täckning × ytans ljushet: kantsten lite ljusare, mitten mörkare, svag variation)   G cyan kant   B magenta kant   A markeringar (streckad mittlinje, övergångsställen, rondellens streck)
 // Texturen täcker marken −MASK_EXT … +MASK_EXT (enheter) i x och z; allt utanför ligger på kanttexlarna som är 0 (clamp).
 import * as THREE from 'three';
-import { ROAD, HQ_GATE, gateDist } from './cityroads';
+import { ROAD, HQ_GATE, gateDist, MALL_STREET } from './cityroads';
 
 export const MASK_EXT = 43.5;
 export const MASK_SIZE = 1024;
@@ -22,11 +22,20 @@ function geo(x: number, z: number, out: number[]): void {
 }
 
 /** Avstånd (enheter) från punkten till närmaste vägyta (arm, ytterring, rondell inkl. dess platta mitt); negativt = på vägen. */
+/** Portvägarna mellan rondellen och Project Phantoms portar ritas i masken (standard). Dev-provläget &mall=1 stänger av dem: köpcentrumet har inga genomfarter. */
+let GATES = true;
+export function setRoadGates(on: boolean): void { GATES = on; }
+/** Huvudinfarten till Horizon Bay Mall (provläget &mall=1): ritas i masken och räknas som väg. Av som standard. */
+let STREET = false;
+export function setMallStreet(on: boolean): void { STREET = on; }
+/** Avstånd från punkten till huvudinfartens kant (negativt = på gatan); 1e9 när gatan är av eller punkten ligger utanför dess sträckning. */
+export function mallStreetGap(x: number, z: number): number { return STREET && z >= MALL_STREET.z0 && z <= MALL_STREET.z1 ? Math.abs(x) - MALL_STREET.half : 1e9; }
+const streetD = (x: number, z: number): number => z >= MALL_STREET.z0 && z <= MALL_STREET.z1 ? Math.abs(x) : 1e9;
 export function roadClearance(x: number, z: number): number {
   const g = [0, 0, 0, 0, 0]; geo(x, z, g);
   const dRing = Math.abs(g[1]) - ROAD.ringHalf, dHub = g[3] < ROAD.hub + ROAD.hubHalf ? -1 : Math.abs(g[2]) - ROAD.hubHalf;
   const dArm = g[3] >= ROAD.armIn - 0.5 && g[3] <= ROAD.armOut + 0.5 ? Math.abs(g[0]) - ROAD.armHalf : 1e9;
-  return Math.min(dRing, dHub, dArm);
+  return Math.min(dRing, dHub, dArm, STREET ? streetD(x, z) - MALL_STREET.half : 1e9);
 }
 
 /** Maskens fyra värden i punkten (x, z). aa = kantens mjukhet (enheter, ≈ en texel). Rena beräkningar, testbara. */
@@ -38,13 +47,16 @@ export function roadSample(x: number, z: number, aa: number, out: Float32Array |
   const mR = 1 - sstep(ROAD.ringHalf - aa, ROAD.ringHalf + aa, Math.abs(dR));
   const mC = 1 - sstep(ROAD.hubHalf - aa, ROAD.hubHalf + aa, Math.abs(dC));
   const plazaR = ROAD.hub - ROAD.hubHalf, plaza = 1 - sstep(plazaR - aa, plazaR + aa, r); // rondellens platta mitt
-  let road = Math.max(mA, mR, mC);
+  const dS = STREET ? streetD(x, z) : 1e9, mS = 1 - sstep(MALL_STREET.half - aa, MALL_STREET.half + aa, dS); // huvudinfarten (0 utan provläget)
+  let road = Math.max(mA, mR, mC, mS);
   const line = (d: number): number => Math.exp(-(d / W) * (d / W));
-  const eA = line(Math.abs(dA) - ROAD.armHalf) * inArm * (1 - Math.max(mR, mC));
-  const eR = line(Math.abs(dR) - ROAD.ringHalf) * (1 - mA);
-  const eC = line(Math.abs(dC) - ROAD.hubHalf) * (1 - mA);
+  const eA = line(Math.abs(dA) - ROAD.armHalf) * inArm * (1 - Math.max(mR, mC, mS));
+  const eR = line(Math.abs(dR) - ROAD.ringHalf) * (1 - Math.max(mA, mS));
+  const eC = line(Math.abs(dC) - ROAD.hubHalf) * (1 - Math.max(mA, mS));
+  const eS = dS < 1e8 ? line(dS - MALL_STREET.half) * (1 - Math.max(mR, mC, mA)) : 0;
   let cyan = eA * (dA >= 0 ? 1 : 0) + eR * (r <= ROAD.ring ? 1 : 0) + eC * (r >= ROAD.hub ? 1 : 0);
   let mag = eA * (dA <= 0 ? 1 : 0) + eR * (r >= ROAD.ring ? 1 : 0) + eC * (r <= ROAD.hub ? 1 : 0);
+  cyan += eS * (x >= 0 ? 1 : 0); mag += eS * (x < 0 ? 1 : 0);
   ROAD.plaza.forEach((pr, k) => { const l = line(r - pr) * 0.85 * plaza; if (k % 2 === 0) cyan += l; else mag += l; }); // rondellens ringar
   // markeringar: streckad mittlinje på armarna och ringen, övergångsställen där armarna möter rondellen och ringen, streck runt rondellens mitt
   const dashA = mA * Math.exp(-((dA / 0.1) ** 2)) * (fract(r * 0.9) >= 0.5 ? 1 : 0) * (1 - mC) * (1 - mR);
@@ -53,11 +65,12 @@ export function roadSample(x: number, z: number, aa: number, out: Float32Array |
   const zebra = mA * zebraZone * (Math.abs(dA) < ROAD.armHalf - 0.12 ? 1 : 0) * (fract(dA * 2.4) >= 0.5 ? 1 : 0) * 0.9;
   const ticks = plaza * (r > plazaR - 0.55 && r < plazaR - 0.12 ? 1 : 0) * (fract((phi / TAU) * 24) >= 0.72 ? 1 : 0) * 0.8;
   let mark = dashA + dashR + zebra + ticks;
-  { // vägarna mellan rondellen och Project Phantoms portar
+  if (mS > 0) mark += mS * Math.exp(-((dS / 0.1) ** 2)) * (fract(z * 0.9) >= 0.5 ? 1 : 0) * (1 - mC) * (1 - mR) * (1 - mA); // streckad mittlinje som armarnas
+  if (GATES) { // vägarna mellan rondellen och Project Phantoms portar
     const dK = gateDist(x, z), mK = 1 - sstep(HQ_GATE.half - aa, HQ_GATE.half + aa, dK); road = Math.max(road, mK);
     cyan += line(dK - HQ_GATE.half) * (1 - mC) * 0.9; mark += mK * Math.exp(-((dK / 0.1) ** 2)) * (fract(Math.abs(z) * 0.9) >= 0.5 ? 1 : 0) * (1 - mC); }
   // ytan: inifrån räknat avstånd till närmaste kant (kantsten ljusare), mitten något mörkare, svag variation (slitage) i fläckar
-  const inside = Math.max(mA ? ROAD.armHalf - Math.abs(dA) : -1, mR ? ROAD.ringHalf - Math.abs(dR) : -1, mC ? ROAD.hubHalf - Math.abs(dC) : -1);
+  const inside = Math.max(mA ? ROAD.armHalf - Math.abs(dA) : -1, mR ? ROAD.ringHalf - Math.abs(dR) : -1, mC ? ROAD.hubHalf - Math.abs(dC) : -1, mS ? MALL_STREET.half - dS : -1);
   const kerb = 1 - sstep(0, 0.32, Math.max(0, inside)), v = hash(Math.floor(x * 3), Math.floor(z * 3)) - 0.5;
   const surf = Math.min(1, road * (0.8 + 0.3 * kerb + 0.1 * v) + plaza * 0.55 * (1 - road) * (0.9 + 0.2 * v));
   out[0] = surf; out[1] = Math.min(1, cyan); out[2] = Math.min(1, mag); out[3] = Math.min(1, mark);
@@ -125,7 +138,7 @@ export function roadMaskBuilder(size: number): { data: Uint8Array; step(ms: numb
     const x = (ci * CS + CS / 2) * st - MASK_EXT, z = (cj * CS + CS / 2) * st - MASK_EXT; geo(x, z, g);
     const margin = CS * st * 0.75 + 2.2, ring = Math.abs(g[1]) - ROAD.ringHalf, hub = Math.abs(g[2]) - ROAD.hubHalf;
     const arm = g[3] >= ROAD.armIn - 1 && g[3] <= ROAD.armOut + 1 ? Math.abs(g[0]) - ROAD.armHalf : 1e9;
-    near[cj * cs + ci] = Math.min(arm, ring, hub) < margin || g[3] < ROAD.hub + 1 ? 1 : 0;
+    near[cj * cs + ci] = Math.min(arm, ring, hub, STREET ? streetD(x, z) - MALL_STREET.half : 1e9) < margin || g[3] < ROAD.hub + 1 ? 1 : 0;
   }
   let j = 1;
   return {
@@ -178,7 +191,8 @@ export function makeRoadMask(size = MASK_SIZE): THREE.DataTexture {
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 8;
   const fallback = (): void => { const b = roadMaskBuilder(size); const run = (): void => { if (b.step(5)) { (t.image.data as Uint8Array).set(b.data); t.needsUpdate = true; } else setTimeout(run, 0); }; setTimeout(run, 0); };
   if (typeof fetch === 'undefined' || typeof DecompressionStream === 'undefined') { fallback(); return t; }
-  fetch(import.meta.env.BASE_URL + 'city/roadmask.png').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); }).then(decodeMaskPng)
+  fetch(import.meta.env.BASE_URL + (GATES ? 'city/roadmask.png' : 'city/roadmask_mall.png')) // utan portvägar (provläget &mall=1): egen färdig mask (node scripts/citytex/buildroadmask.mjs mall)
+    .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); }).then(decodeMaskPng)
     .then((m) => { if (m.size !== size) throw new Error('fel storlek'); (t.image.data as Uint8Array).set(m.data); t.needsUpdate = true; })
     .catch((e) => { console.warn('[stad] vägmasken kunde inte laddas, bygger den i stället', e); fallback(); });
   return t;

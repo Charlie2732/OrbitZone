@@ -4,14 +4,15 @@ import * as THREE from 'three';
 import { CITY_BASE_Y } from './city';
 import { laneAngles, TRAFFIC_CAR_LEN, type CityTraffic, type TrafficLoop } from './citytraffic';
 import { TRAFFIC_LANES_V2, CAR_SCALE, CAR_LEN_V2, REAR_RED } from './citytrafficv2';
-import { TrafficNet } from './citytrafficnet';
+import { TrafficNet, NET } from './citytrafficnet';
 
 const TAU = Math.PI * 2, TINTS = [[0.5, 0.52, 0.56], [0.05, 0.055, 0.07], [0.62, 0.62, 0.6], [0.3, 0.05, 0.06], [0.06, 0.12, 0.3], [0.2, 0.22, 0.25], [0.42, 0.36, 0.26], [0.07, 0.2, 0.2]];
 
 export function makeConnectedTraffic(geos: THREE.BufferGeometry[], loop: TrafficLoop): CityTraffic & { triangles: number } {
-  const net = new TrafficNet(laneAngles(TRAFFIC_LANES_V2[0].cars, 71));
+  const mallNet = loop.lane !== undefined, half = (li: number): number[] => { const l = TRAFFIC_LANES_V2[li]; return laneAngles(l.cars, 71 + li * 13).map((a) => a - Math.sign(l.speed) * CAR_LEN_V2 / 2 / l.r); };
+  const net = new TrafficNet(laneAngles(TRAFFIC_LANES_V2[0].cars, 71), mallNet, mallNet ? [half(1), half(2)] : undefined); // &mall=1: även ringens ytterfält och yttervägens innerfält ingår i nätet (samma bilar, samma startlägen) // &mall=1 (loop.lane satt): huvudinfarten ingår i nätet
   const fixed: { r: number; w: number; a: number }[] = []; // körfält utan anslutningar: ringens yttre körfält och yttervägen
-  [1, 2, 3].forEach((li) => { const l = TRAFFIC_LANES_V2[li]; for (const a of laneAngles(l.cars, 71 + li * 13)) fixed.push({ r: l.r, w: l.speed / l.r, a: a - Math.sign(l.speed) * CAR_LEN_V2 / 2 / l.r }); });
+  (mallNet ? [3] : [1, 2, 3]).forEach((li) => { const l = TRAFFIC_LANES_V2[li]; for (const a of laneAngles(l.cars, 71 + li * 13)) fixed.push({ r: l.r, w: l.speed / l.r, a: a - Math.sign(l.speed) * CAR_LEN_V2 / 2 / l.r }); });
   const nBody = net.cars.length + fixed.length, loops: { d: number; sx: number }[] = [];
   const L1 = 2 * loop.cz, L2 = loop.rho * (Math.PI - loop.a0), L3 = loop.R * 2 * loop.a0, LL = L1 + 2 * L2 + L3;
   for (let side = 0; side < 2; side++) for (const a of laneAngles(loop.cars, 131 + side * 17)) for (let kind = 0; kind < 2; kind++) loops.push({ d: (a / TAU) * LL + kind * (side === 0 ? -1 : 1) * TRAFFIC_CAR_LEN, sx: side === 0 ? 1 : -1 });
@@ -20,6 +21,7 @@ export function makeConnectedTraffic(geos: THREE.BufferGeometry[], loop: Traffic
     d -= L1; if (d < L2) { const a = Math.PI + d / loop.rho; o[0] = (loop.cx + loop.rho * Math.cos(a)) * sx; o[1] = -loop.cz + loop.rho * Math.sin(a); o[2] = 0; return; }
     d -= L2; if (d < L3) { const a = -loop.a0 + d / loop.R; o[0] = loop.R * Math.cos(a) * sx; o[1] = loop.R * Math.sin(a); o[2] = 0; return; }
     d -= L3; const a = loop.a0 + d / loop.rho; o[0] = (loop.cx + loop.rho * Math.cos(a)) * sx; o[1] = loop.cz + loop.rho * Math.sin(a); o[2] = 0; };
+  const laneCars = loop.lane ? laneAngles(loop.cars * 2, 131) : []; // provläget &mall=1: samma tio bilar, jämnt fördelade i rondellens innerfält
   // ljus: en kameravänd punkt per fram- och bakljus, samma utseende som förut
   const nLight = nBody * 2 + loops.length, light = new Float32Array(nLight * 4), lAttr = new THREE.InstancedBufferAttribute(light, 4); lAttr.setUsage(THREE.DynamicDrawUsage);
   const lg = new THREE.PlaneGeometry(1, 1); lg.setAttribute('aL', lAttr); const y0 = CITY_BASE_Y - 0.22 + 0.07;
@@ -45,7 +47,9 @@ export function makeConnectedTraffic(geos: THREE.BufferGeometry[], loop: Traffic
   const put = (i: number, x: number, z: number, hx: number, hz: number): void => { const [m, k] = idx[i]; slot[m].arr.set([x, z, hx, hz], k * 4); light.set([x + hx * H, y0, z + hz * H, 0, x - hx * H, y0, z - hz * H, 1], i * 8); };
   return { mesh, triangles, phase: { value: null },
     update(time: number): void { const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, time - last)); last = time;
-      const u = (time * loop.speed) % LL; net.blockers.length = 0; loops.forEach((lp, j) => { loopPos(((lp.d + u * lp.sx) % LL + LL) % LL, lp.sx, o); light.set([o[0], y0 + o[2] * loop.lift, o[1], j % 2], (nBody * 2 + j) * 4); if (j % 2 === 0) net.blockers.push(o[0], o[1]); });
+      const u = (time * loop.speed) % LL; net.blockers.length = 0;
+      if (loop.lane) { const r = loop.lane, w = (time * NET.vHub / r) % TAU; loops.forEach((_lp, j) => { const a = -(laneCars[j >> 1] + w) + (j % 2) * TRAFFIC_CAR_LEN / r; light.set([Math.cos(a) * r, y0, Math.sin(a) * r, j % 2], (nBody * 2 + j) * 4); }); } // innerfältet korsar aldrig påfarternas väg till ytterfältet: ingen spärr behövs
+      else loops.forEach((lp, j) => { loopPos(((lp.d + u * lp.sx) % LL + LL) % LL, lp.sx, o); light.set([o[0], y0 + o[2] * loop.lift, o[1], j % 2], (nBody * 2 + j) * 4); if (j % 2 === 0) net.blockers.push(o[0], o[1]); });
       for (let t = dt; t > 1e-6; t -= 0.034) net.step(Math.min(t, 0.034)); // delsteg: samma beteende vid låg bildfrekvens
       net.cars.forEach((c, i) => put(i, c.x, c.z, c.hx, c.hz));
       fixed.forEach((f, j) => { const a = f.a + ((time * f.w) % TAU), d = Math.sign(f.w), cs = Math.cos(a), sn = Math.sin(a); put(net.cars.length + j, cs * f.r, sn * f.r, -sn * d, cs * d); });

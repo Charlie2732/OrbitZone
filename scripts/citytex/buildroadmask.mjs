@@ -10,9 +10,10 @@ import { encodePNG } from './png.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const tmp = fs.mkdtempSync(path.join(root, 'node_modules', '.roadmask-')), out = path.join(tmp, 'cityroadmask.mjs');
 execFileSync(process.execPath, [path.join(root, 'node_modules/rolldown/bin/cli.mjs'), path.join(root, 'src/cityroadmask.ts'), '--format', 'esm', '--external', 'three', '-o', out], { stdio: 'inherit' });
-const { buildRoadMaskData, MASK_SIZE } = await import(pathToFileURL(out).href);
+const mod = await import(pathToFileURL(out).href), { buildRoadMaskData, MASK_SIZE } = mod, mall = process.argv[2] === 'mall'; // 'mall': utan portvägarna (roadmask_mall.png)
+if (mall) { mod.setRoadGates(false); mod.setMallStreet(true); } // utan portvägar, med huvudinfarten
 const data = Buffer.from(buildRoadMaskData(MASK_SIZE));
-const dest = path.join(root, 'public/city/roadmask.png');
+const dest = path.join(root, mall ? 'public/city/roadmask_mall.png' : 'public/city/roadmask.png');
 fs.mkdirSync(path.dirname(dest), { recursive: true });
 fs.writeFileSync(dest, encodePNG({ w: MASK_SIZE, h: MASK_SIZE, ch: 4, data }));
 fs.rmSync(tmp, { recursive: true, force: true });

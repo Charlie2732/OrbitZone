@@ -1,7 +1,7 @@
 // Neon City – Metropolitan Core (dev-provläge ?kvarter): kvartershus mellan rondellen och ytterringen. Rena beräkningar, testbara.
 // Fyra byggnadsfamiljer (public/models/city_blocks, gjorda med scripts/cityblocks/build.mjs). Staden är densamma i alla grafiklägen; bara textur- och detaljnivå skiljer.
 import { ROAD, ROAD_OUTER, gateDist, HQ_GATE } from './cityroads';
-import { roadClearance } from './cityroadmask';
+import { roadClearance, mallStreetGap } from './cityroadmask';
 import { METRO_SECTORS, MODELS, type Building } from './citymetro';
 
 /** Modellernas uppmätta mått (GLB:ns enheter): bredd längs x, djup längs z, höjd, och lägsta punkt. */
@@ -78,11 +78,12 @@ export function clearOfRoads(x: number, z: number, w: number, d: number, yaw: nu
   for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; for (let t = 0; t < 1; t += 0.125) {
     const px = q[i * 2] + (q[j * 2] - q[i * 2]) * t, pz = q[i * 2 + 1] + (q[j * 2 + 1] - q[i * 2 + 1]) * t, r = Math.hypot(px, pz);
     if (r < lo || r > hi) return false;
+    if (mallStreetGap(px, pz) < gap) return false; // huvudinfarten (provläget &mall=1) går även genom ytterkanten
     if (outer) continue;
     if (roadClearance(px, pz) < gap) return false;
     if (gateDist(px, pz) < HQ_GATE.half + gap) return false;
   } }
-  return outer || roadClearance(x, z) >= gap;
+  return mallStreetGap(x, z) >= gap && (outer || roadClearance(x, z) >= gap);
 }
 
 /** Placerar kvartershusen. Samma resultat varje gång (fast frö). Aldrig samma modell som grannen i raden eller som närmaste hus i raden innanför. */
@@ -159,3 +160,6 @@ export function planProps(blocks: Block[], towers: Building[]): Prop[] {
   });
   return out;
 }
+
+/** Dev-provläget &mall=1: sant om fotavtrycket (hörn från corners) står på huvudinfarten till Horizon Bay Mall (x = 0 framför entrén). Träffar exakt två kvartershus och tre höghus (godkänt 2026-12-25: 183 byggnader). */
+export function onMallStreet(q: number[]): boolean { let a = 1e9, b = -1e9, z1 = -1e9; for (let i = 0; i < 8; i += 2) { a = Math.min(a, q[i]); b = Math.max(b, q[i]); z1 = Math.max(z1, q[i + 1]); } return z1 > 19 && a < 0.95 && b > -0.95; }

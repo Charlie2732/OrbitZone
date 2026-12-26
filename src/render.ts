@@ -46,7 +46,7 @@ import { makeCityMesh, makeRing, makeCylinder, makeCityGround, makeWaterNormals 
 import { pickCityTier } from './citytowers';
 import type { CityTowers } from './citytowerrender';
 import { cityMode, pickMetroTier, planMetropolis, setPlanHook } from './citymetro';
-import { planBlocks, spreadTowers, diversifyBlocks, trimBlocks } from './cityblocks';
+import { planBlocks, spreadTowers, diversifyBlocks, trimBlocks, onMallStreet, corners } from './cityblocks';
 import { hb } from './horizonbay';
 import { GFX, gfxAniso } from './graphics'; // grafikprofilen (Auto/Low/Medium/High/Ultra): se graphics.ts. Auto = normalläget, oförändrat
 import { CityLife, newMood } from './citylife';
@@ -55,7 +55,8 @@ import { makeCitySky } from './citysky';
 import { makeHypershiftFx, type HypershiftFx } from './hypershiftfx';
 import { hyperActiveT, hyperOffT } from './hypershiftdemo';
 import { hyperHud } from './hud';
-import { makeCityTraffic, type CityTraffic } from './citytraffic';
+import { makeCityTraffic, type CityTraffic, type TrafficLoop } from './citytraffic';
+import { setRoadGates, setMallStreet } from './cityroadmask';
 import { HQ_GATE } from './cityroads';
 import { setSignCap, makeCitySigns, type CitySigns } from './citysigns';
 import type { ShipDef } from './ships';
@@ -168,6 +169,8 @@ export const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(point
 /** Fienderna ritas lite större på telefon, så de syns när kameran backat ut på en smal skärm. */
 const MOBILE_ENEMY_SCALE = IS_MOBILE ? 1.35 : 1;
 const METRO_Y = -0.4; // stadens bashöjd (skyskrapornas fot); marken ligger 0,22 under
+/** Horizon Bay Mall står i stadens mitt på bana 1 (ordinarie sedan 2026-12-26; dev: &mall=0 ger Project Phantom). MALL_W = bredd i enheter (modellens proportioner bevaras; största radien blir 0,583 × bredden och rondellens innerkant ligger på 17). */
+const MALL = hb('mall') === '1', MALL_W = (import.meta.env.DEV && Number(new URLSearchParams(location.search).get('mallw'))) || 28;
 const HQ_W = 30, HQ_D = 11.5, HQ_H = 7, HQ_SIGN_W = 17.2, HQ_SIGN_H = 1.3, HQ_YAW = 0; // Project Phantom (bana 1): mått 30 × 11,5 × 7 (bredd och djup i samma skala, höjden 69 % av likformig), skyltens storlek och vridning
 
 const cube = () => modelUnit() * 0.92;
@@ -459,11 +462,13 @@ export class Renderer {
     canvas.insertAdjacentElement('afterend', this.focusFlashEl);
     this.scene.background = makeSky();
     this.scene.fog = new THREE.Fog(0x061018, 32, 150);
+    if (MALL) { setRoadGates(false); setMallStreet(true); } // provläget &mall=1: inga portvägar under köpcentrumet, huvudinfart framför entrén
     this.ground = makeCityGround(RADIUS);
+    if (MALL) { const gm = this.ground.material as THREE.ShaderMaterial; gm.defines = { ...gm.defines, MALLROAD: 1 }; gm.needsUpdate = true; }
     this.space = [makeStars(), makeFloorGlow(), this.backdrop, this.ground, this.citySky.mesh];
-    if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('trafik') === '0')) { const loop = { ...HQ_GATE, cars: 5, speed: 4.2, lift: 0.2 };
+    if (!IS_MOBILE && !(import.meta.env.DEV && new URLSearchParams(window.location.search).get('trafik') === '0')) { const loop: TrafficLoop | undefined = MALL ? (hb('stadtrafik') === '2' ? { ...HQ_GATE, cars: 5, speed: 4.2, lift: 0.2, lane: 17.55 } : undefined) : { ...HQ_GATE, cars: 5, speed: 4.2, lift: 0.2 }; // &mall=1: de tio bilarna kör i rondellens innerfält (bara i det sammankopplade trafiknätet; de äldre trafiklägena får då ingen mittrafik)
       if (hb('stadtrafik') === '2') { // provläget Connected Traffic Network: bilar svänger mellan ringvägen, anslutningsvägarna och rondellen
-        Promise.all([import('./citytrafficv3'), import('./cityurban')]).then(([v, u]) => { const t = v.makeConnectedTraffic(u.trafficCarGeos((GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName())) === 'hog'), loop); this.traffic = t; this.scene.add(t.mesh); console.info('[stad] trafik: 74 bilar, varav 16 i nätverket (ringväg, fyra anslutningsvägar, rondell), ' + t.triangles + ' trianglar, 3 ritanrop'); });
+        Promise.all([import('./citytrafficv3'), import('./cityurban')]).then(([v, u]) => { const t = v.makeConnectedTraffic(u.trafficCarGeos((GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName())) === 'hog'), loop!); this.traffic = t; this.scene.add(t.mesh); console.info('[stad] trafik: 74 bilar, varav 16 i nätverket (ringväg, fyra anslutningsvägar, rondell), ' + t.triangles + ' trianglar, 3 ritanrop'); });
       } else if (hb('stadtrafik') === '1') { // provläget Realistic City Traffic: trafik även på yttervägen, röda bakljus och bilkarosser
         Promise.all([import('./citytrafficv2'), import('./cityurban')]).then(([v, u]) => { this.traffic = makeCityTraffic(v.TRAFFIC_LANES_V2, loop, v.REAR_RED, v.CAR_LEN_V2); const tri = v.addTrafficBodies(this.traffic, v.TRAFFIC_LANES_V2, u.trafficCarGeos((GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName())) === 'hog')); this.scene.add(this.traffic.mesh); console.info('[stad] trafik: ' + v.TRAFFIC_LANES_V2.reduce((n, l) => n + l.cars, 0) + ' bilar i fyra körfält, ' + tri + ' trianglar, 3 ritanrop'); });
       } else { this.traffic = makeCityTraffic(undefined, loop); this.scene.add(this.traffic.mesh); } } // Living City: trafik på inre ringen, PC, bana 1; dev: &trafik=0 stänger av
@@ -1862,7 +1867,7 @@ export class Renderer {
           this.havRT = new THREE.WebGLRenderTarget(Math.max(64, Math.round(sz.x * k)), Math.max(64, Math.round(sz.y * k)), { type: THREE.HalfFloatType }); this.ground.material.uniforms.uHavRefl.value = this.havRT.texture; this.ground.material.defines.HAVREFL = 1; } console.info('[stad] hav, nivå ' + this.ground.material.defines.HAV); }
       if (hb('kvarter') !== null && hb('kvarter') !== '0') this.loadBlocks(); // dev-provläge: Neon City – Metropolitan Core (kvarter mellan rondellen och ytterringen); måste ligga före första stadsplanen
       this.loadMetro(); // blockhusen byggs inte alls
-      this.loadHq(); // Project Phantom i stadens mitt
+      if (MALL) this.loadMall(); else this.loadHq(); // Project Phantom i stadens mitt (dev-provläget &mall=1: Horizon Bay Mall i stället)
       if (!IS_MOBILE && !(this.blocksOn) && !(import.meta.env.DEV && new URLSearchParams(location.search).get('holo') === '0')) { this.signs = makeCitySigns(planMetropolis(RADIUS), this.renderer.capabilities.getMaxAnisotropy()); this.scene.add(this.signs.mesh); } // Living City: företagsskyltar, PC, bana 1; dev: &holo=0 stänger av
     }
     else {
@@ -1933,6 +1938,53 @@ export class Renderer {
     }).catch((e) => console.warn('[stad] Project Phantom kunde inte laddas', e));
   }
 
+  /** Dev-provläge (&mall=1): Horizon Bay Mall i stadens mitt i stället för Project Phantom. EN mesh (10 000 trianglar, ett ritanrop), modellens egna texturer, likformig skala. Samma två ljusmodeller som Project Phantom (enklare med 512/1024-texturerna, fysikbaserad med originalen). Fönsterljus och turkosa linjer tas ur färgtexturen i materialets krok. */
+  private loadMall(): void {
+    const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName());
+    new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/horizon_bay_mall_01' + (tier === 'hog' ? '' : tier === 'medel' ? '_1024' : '_512') + '.glb').then((gltf) => {
+      const g = gltf.scene, box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+      const k = MALL_W / size.x; // likformig skala: proportionerna bevaras
+      const aniso = gfxAniso(16, this.renderer.capabilities.getMaxAnisotropy()), scene = GFX.reflections === 'scene', env = scene ? this.sceneEnv('stad') : this.studioEnv ?? (this.studioEnv = this.makeStudioEnv());
+      const qs = new URLSearchParams(import.meta.env.DEV ? location.search : ''), gv = (qs.get('mallfx') ?? '').split(',').map(Number), hi = (GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName())) === 'hog', WARM = gv[0] || (hi ? 1.6 : 2.0), TQ = gv[1] || (hi ? 0.5 : 0.75), LIFT = gv[2] || (hi ? 0.07 : 0.14); // High och Ultra har starkare glöd (× 1,3): linjerna dämpas där så att de inte blir överlysta
+      g.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mat = m.material as THREE.MeshStandardMaterial;
+        for (const t of [mat.map, mat.normalMap, mat.metalnessMap]) if (t) t.anisotropy = aniso;
+        mat.fog = false; mat.color.setScalar(0.9); mat.envMap = env; mat.envMapIntensity = scene ? 2.6 : 2.3;
+        const lite = tier !== 'hog';
+        const hook = (sh: { vertexShader: string; fragmentShader: string }): void => {
+          if (lite) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n float roughnessFactor = 1.0; float metalnessFactor = 1.0; vec3 hqAlb = vec3(0.0);')
+            .replace('#include <specularmap_fragment>', '#include <specularmap_fragment>\n { vec4 hqMR = texture2D(specularMap, vSpecularMapUv); roughnessFactor = hqMR.g; metalnessFactor = hqMR.b; }\n hqAlb = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - metalnessFactor;')
+            .replace('#include <envmap_fragment>', '#ifdef ENVMAP_TYPE_PMREM\n outgoingLight += mix(vec3(0.04), hqAlb, metalnessFactor) * getIBLRadiance(normalize(vViewPosition), normal, roughnessFactor);\n#endif');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          #ifdef USE_MAP
+          { vec3 hc = texture2D(map, vMapUv).rgb; float hi = max(hc.r, max(hc.g, hc.b));
+            float tq = smoothstep(0.08, 0.30, min(hc.g, hc.b) - hc.r); // turkosa neonlinjer
+            float warm = smoothstep(0.08, 0.30, hc.r - hc.b) * smoothstep(0.30, 0.65, hi); // varma gyllene fönster
+            totalEmissiveRadiance += hc * vec3(0.9, 0.95, 1.08) * ${LIFT.toFixed(3)} + vec3(0.04, 0.9, 0.86) * tq * (0.5 + hi) * ${TQ.toFixed(3)} + hc * vec3(1.0, 0.8, 0.5) * warm * ${WARM.toFixed(3)}; }
+          #endif`); };
+        if (lite) { const lm = new THREE.MeshLambertMaterial({ map: mat.map, normalMap: mat.normalMap, specularMap: mat.metalnessMap, envMap: env, side: mat.side, fog: false }); lm.color.copy(mat.color); lm.envMapIntensity = mat.envMapIntensity; lm.normalScale.copy(mat.normalScale); lm.onBeforeCompile = hook; lm.customProgramCacheKey = () => 'malllite' + (scene ? 's' : '') + WARM + TQ + LIFT; m.material = lm; }
+        else { mat.onBeforeCompile = hook; mat.customProgramCacheKey = () => 'mall' + (scene ? 's' : '') + WARM + TQ + LIFT; mat.needsUpdate = true; } });
+      // Skylten HORIZON BAY MALL på frontens skyltpanel (fronten vetter mot +z). Läge i modellens enheter: &mallsign=y,z,bredd,höjd för finjustering.
+      { const sv = (qs.get('mallsign') ?? '').split(',').map(Number), sy = sv[0] || 0.175, sz = sv[1] || 0.712, sw = sv[2] || 0.5, shh = sv[3] || 0.085;
+        const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 348; const cx = cv.getContext('2d')!; cx.clearRect(0, 0, 2048, 348);
+        cx.font = '700 166px "Segoe UI", "Trebuchet MS", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.shadowColor = 'rgba(60,240,230,0.9)'; cx.shadowBlur = 26; cx.fillStyle = '#eaffff'; cx.fillText('HORIZON BAY MALL', 1024, 180, 1960); cx.shadowBlur = 8; cx.fillText('HORIZON BAY MALL', 1024, 180, 1960);
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso;
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(sw, shh), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false })); sign.position.set(c.x, sy, sz); sign.renderOrder = 2; g.add(sign); }
+      const groundY = METRO_Y - 0.22, W = size.x * k, D = size.z * k;
+      g.position.set(-c.x * k, groundY - box.min.y * k, -c.z * k); g.scale.setScalar(k);
+      const wrap = new THREE.Group(); wrap.add(g);
+      { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const cx = cv.getContext('2d')!, gr = cx.createRadialGradient(128, 128, 60, 128, 128, 128); gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(0.7, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 256, 256);
+        const sh = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.2, D * 1.26), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, fog: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = groundY + 0.03; sh.renderOrder = -1; wrap.add(sh); }
+      { // varmt ljus från entrén ut på marken framför fronten (en plan yta, additiv; ingen ljuskälla)
+        const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const cx = cv.getContext('2d')!; cx.fillStyle = '#000'; cx.fillRect(0, 0, 256, 128);
+        const gr = cx.createRadialGradient(128, 128, 4, 128, 128, 120); gr.addColorStop(0, 'rgba(255,205,130,0.8)'); gr.addColorStop(0.5, 'rgba(160,110,60,0.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 256, 128);
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; const d = 4;
+        const spill = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.5, d), new THREE.MeshBasicMaterial({ map: tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+        spill.rotation.x = -Math.PI / 2; spill.position.set(0, groundY + 0.05, D / 2 + d / 2 - 0.5); spill.renderOrder = 2; wrap.add(spill); }
+      wrap.visible = this.ground.visible; this.hq = wrap; this.scene.add(wrap);
+      console.info(`[stad] Horizon Bay Mall, nivå ${tier}: ${W.toFixed(1)} × ${D.toFixed(1)} enheter, höjd ${(size.y * k).toFixed(2)}, största radie ${(1.112 * k).toFixed(1)}`);
+    }).catch((e) => console.warn('[stad] Horizon Bay Mall kunde inte laddas', e));
+  }
+
   private gpuName(): string {
     const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
     return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
@@ -1958,11 +2010,13 @@ export class Renderer {
   }
   private blocks: THREE.Group | null = null; private blocksUpd: ((x: number, z: number) => void) | null = null;
   private loadBlocks(): void {
-    const qp = new URLSearchParams(location.search), base = planBlocks(), hv = hb('husv2'), plan = hv === '2' || hv === '3' ? trimBlocks(diversifyBlocks(base)) : hv === '1' ? diversifyBlocks(base) : base; // &husv2=1: Building Diversity V2 (dev-provläge)
-    if (qp.get('kvartertorn') !== '0') setPlanHook((p) => spreadTowers(p, base)); // höghusen placeras alltid efter grundplanen, så de står lika i alla provlägen
+    if (MALL) setMallStreet(false); // husen och höghusen planeras utan huvudinfarten, så alla övriga står exakt som förut; gatan slås på igen nedan (träd, parkeringar och lyktor undviker den)
+    const qp = new URLSearchParams(location.search), base = planBlocks(), hv = hb('husv2'), plan = (hv === '2' || hv === '3' ? trimBlocks(diversifyBlocks(base)) : hv === '1' ? diversifyBlocks(base) : base).filter((b) => !MALL || !onMallStreet(corners(b.x, b.z, b.w, b.d, b.yaw))); // &mall=1: de två kvartershusen på huvudinfarten är borttagna; &husv2=1: Building Diversity V2 (dev-provläge)
+    if (qp.get('kvartertorn') !== '0') setPlanHook((p) => { if (MALL) setMallStreet(false); const sp = spreadTowers(p, base); if (MALL) setMallStreet(true); return sp.filter((t) => !MALL || !onMallStreet(corners(t.radius * Math.sin(t.theta), t.radius * Math.cos(t.theta), t.foot, t.foot, t.theta))); }); // &mall=1: tre höghus på huvudinfarten borttagna; // höghusen placeras alltid efter grundplanen, så de står lika i alla provlägen
+    if (MALL) setMallStreet(true);
     this.blocksOn = true; setSignCap(0.62); { const gm = this.ground?.material as THREE.ShaderMaterial | undefined; if (gm?.defines) { if (!['0', 'prop'].includes(new URLSearchParams(location.search).get('stadsmiljo') ?? '')) { gm.defines.URBAN = 1; gm.needsUpdate = true; } } } // höghusens skyltar växer inte med de förstorade husen
     const tier = GFX.textureTier ?? pickMetroTier(location.search, IS_MOBILE, this.gpuName());
-    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS), urban: qp.get('stadsmiljo') !== '0', urbanOnly: qp.get('stadsmiljo') ?? '', polish: hv === '2' || hv === '3', mergeLod: hv === '3', green: hb('stadgron') === '1' ? (hv === '2' || hv === '3' ? diversifyBlocks(base).filter((b) => !plan.some((o) => o.x === b.x && o.z === b.z)) : []) : undefined })).then((b) => {
+    import('./cityblocksrender').then((m) => m.loadCityBlocks(plan, tier, { env: GFX.reflections === 'scene' ? this.sceneEnv('stad') : undefined, aniso: gfxAniso(8, this.renderer.capabilities.getMaxAnisotropy()), quota: qp.get('kvarterbudget') === '1' ? m.BLOCK_QUOTA.forslag : undefined, towers: planMetropolis(RADIUS), urban: qp.get('stadsmiljo') !== '0', urbanOnly: qp.get('stadsmiljo') ?? '', polish: hv === '2' || hv === '3', mergeLod: hv === '3', green: hb('stadgron') === '1' ? (hv === '2' || hv === '3' ? diversifyBlocks(base).filter((b) => !plan.some((o) => o.x === b.x && o.z === b.z) && !(MALL && onMallStreet(corners(b.x, b.z, b.w, b.d, b.yaw)))) : []) : undefined })).then((b) => {
       this.blocks = b.group; this.blocksUpd = b.update; b.group.visible = this.city.visible; this.scene.add(b.group);
       if (qp.has('debug')) (window as unknown as { __blockStats?: () => unknown }).__blockStats = () => ({ hus: b.instances, trianglar: b.triangles(), ritanrop: b.drawCalls() });
       console.info(`[stad] kvarter: ${b.instances} hus, ${b.triangles()} trianglar (+ ${b.propTriangles} gatumiljö), ${b.drawCalls()} ritanrop, nivå ${tier}`);

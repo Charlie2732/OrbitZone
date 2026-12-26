@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROAD, ROAD_OUTER } from './cityroads';
-import { roadClearance } from './cityroadmask';
+import { roadClearance, mallStreetGap } from './cityroadmask';
 import { corners, quadsOverlap, clearOfRoads, OUTER_IN, BLOCK_IN, BLOCK_OUT, BLOCK_ROAD_GAP, type Block } from './cityblocks';
 import type { Building } from './citymetro';
 
@@ -25,7 +25,7 @@ export function planUrban(blocks: Block[], towers: Building[]): Urban {
   const pads: number[] = [];
   const occ: number[][] = []; // parkeringar och infarter: hålls fria från grönska och möbler
   const hitsBuilding = (q: number[], self: number): boolean => bq.some((o, k) => k !== self && quadsOverlap(o, q)) || tw.some((t) => quadsOverlap(q, corners(t.x, t.z, t.r * 1.5, t.r * 1.5, 0)));
-  const onRoad = (x: number, z: number): boolean => { const r = Math.hypot(x, z); return r > OUTER_IN - 1 ? r < ROAD_OUTER + 0.02 || r > 49.78 : r > BLOCK_OUT + BLOCK_ROAD_GAP - 0.02 || r < BLOCK_IN - BLOCK_ROAD_GAP + 0.02 || roadClearance(x, z) < 0.02; };
+  const onRoad = (x: number, z: number): boolean => { const r = Math.hypot(x, z); return mallStreetGap(x, z) < 0.02 || (r > OUTER_IN - 1 ? r < ROAD_OUTER + 0.02 || r > 49.78 : r > BLOCK_OUT + BLOCK_ROAD_GAP - 0.02 || r < BLOCK_IN - BLOCK_ROAD_GAP + 0.02 || roadClearance(x, z) < 0.02); };
   // trottoarer
   blocks.forEach((b, bi) => { const outer = Math.hypot(b.x, b.z) > OUTER_IN; let pad = 0.32; for (const c of [1.0, 0.75, PAVE]) if (clearOfRoads(b.x, b.z, b.w + 2 * c, b.d + 2 * c, b.yaw, 0.04, outer)) { pad = c; break; } pads.push(pad); plates.push({ kind: 0, x: b.x, z: b.z, yaw: b.yaw, w: b.w + 2 * pad, d: b.d + 2 * pad, open: pad >= 0.75 && bi % 3 === 1 ? 2 : bi % 2 }); });
   towers.forEach((t) => { const x = t.radius * Math.sin(t.theta), z = t.radius * Math.cos(t.theta), w = t.foot + 0.7; if (clearOfRoads(x, z, w, w, t.theta, 0.04, t.radius > OUTER_IN)) plates.push({ kind: 4, x, z, yaw: t.theta, w, d: w, open: 0 }); });
@@ -54,10 +54,11 @@ export function planUrban(blocks: Block[], towers: Building[]): Urban {
   // lokalgator: raka gator genom ytterraden, från ringvägen till yttervägen, i de större öppningarna mellan husen (högst sex, väl spridda). Hålls fria från föremål.
   { const picked: number[] = []; for (let k = 0; k < 120 && picked.length < 6; k++) { const a = (k / 120) * Math.PI * 2 + 0.013; if (picked.some((pa) => { let da = Math.abs(pa - a) % (Math.PI * 2); if (da > Math.PI) da = Math.PI * 2 - da; return da < 0.75; })) continue;
       const r0 = ROAD_OUTER - 0.06, r1 = 49.86, rm = (r0 + r1) / 2, x = rm * Math.sin(a), z = rm * Math.cos(a), q = corners(x, z, 2 * STREET_W + 0.7, r1 - r0, a);
-      if (hitsBuilding(q, -1) || occ.some((o) => quadsOverlap(o, q))) continue; picked.push(a); plates.push({ kind: 8, x, z, yaw: a, w: 2 * (STREET_W + FLARE), d: r1 - r0, open: 1 }); occ.push(corners(x, z, 2 * STREET_W + 0.5, r1 - r0, a)); } }
+      if (hitsBuilding(q, -1) || occ.some((o) => quadsOverlap(o, q)) || [0, 2, 4, 6].some((c) => mallStreetGap(q[c], q[c + 1]) < 1.2)) continue; picked.push(a); // ingen lokalgata på eller intill huvudinfarten
+      plates.push({ kind: 8, x, z, yaw: a, w: 2 * (STREET_W + FLARE), d: r1 - r0, open: 1 }); occ.push(corners(x, z, 2 * STREET_W + 0.5, r1 - r0, a)); } }
   // grönska och möbler i grupper på trottoaren: trädrad längs ena gaveln, planteringslådor vid entrén, buskar i bakre hörnen, bänk vid vissa entréer
   const free = (x: number, z: number, self: number, r = 0.16): boolean => { const q = corners(x, z, r * 2, r * 2, 0); return !onRoad(x, z) && roadClearanceOk(x, z) && !hitsBuilding(q, self) && !occ.some((o) => quadsOverlap(o, q)); };
-  const roadClearanceOk = (x: number, z: number): boolean => { const r = Math.hypot(x, z); return r > OUTER_IN - 1 ? r > ROAD_OUTER + 0.2 && r < 49.6 : roadClearance(x, z) > 0.2 && r < ROAD.ring - ROAD.ringHalf - 0.2; };
+  const roadClearanceOk = (x: number, z: number): boolean => { const r = Math.hypot(x, z); return mallStreetGap(x, z) > 0.2 && (r > OUTER_IN - 1 ? r > ROAD_OUTER + 0.2 && r < 49.6 : roadClearance(x, z) > 0.2 && r < ROAD.ring - ROAD.ringHalf - 0.2); };
   const green = (): [number, number, number] => { const k = 0.8 + 0.4 * rnd(); return [0.75 * k, k, 0.7 * k]; };
   blocks.forEach((b, i) => {
     const c = Math.cos(b.yaw), sn = Math.sin(b.yaw), at = (lx: number, lz: number): [number, number] => [b.x + lx * c + lz * sn, b.z - lx * sn + lz * c], side = i % 2 ? 1 : -1;

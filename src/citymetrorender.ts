@@ -1,6 +1,7 @@
 // Bana 1: ritar metropolen (planen i citymetro.ts). En instanserad mesh per (sektor × modell × rad), så det som ligger utanför bilden aldrig ritas.
 // Alla delar ETT material och ETT texturset (atlas med de fyra modellerna), och detaljnivån (LOD) styrs av rad och kvalitetsnivå. Fönster (blink, rött larm)
 // och neon räknas i shadern ur texturerna som scripts/citytex/buildmetro.mjs bygger. Ett nivåbyte byter bara texturer och geometri (redan laddade), inga nya shaders.
+import { hb } from './horizonbay';
 import * as THREE from 'three';
 import { LIT_SHARE } from './citymaterial';
 import { newMood, type CityMood } from './citylife';
@@ -70,6 +71,11 @@ export type MetroLight = 'pbr' | 'enkel';
 /** Living City (förenklad): effektstyrka per nivå. Bossens våg skalas ner på svagare datorer. */
 const LIFE_TIER: Record<MetroTier, { wave: number }> = { lag: { wave: 0.6 }, medel: { wave: 0.9 }, hog: { wave: 1 } };
 function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearchParams, light: MetroLight, tier: MetroTier, gain: number[], env?: THREE.Texture) {
+  // Neonjusteringen (ordinarie 0.7,0.75,12 via horizonbay.ts; dev: &hogneon=styrka[,mättnad[,modeller]], &hogneon=0 stänger av): dämpar neonlinjerna och kantglöden på valda höghusmodeller (siffror 0-3; utan lista modell 1 och 2, de valda slutvärdena är 0.7,0.75,12). Fönstren, texturerna och materialet rörs inte. Utan parametern är shadern oförändrad.
+  const hn = hb('hogneon'), nt = hn !== null && hn !== '0' ? hn.split(',') : null, ntK = nt ? Number(nt[0]) || 0.7 : 1, ntS = nt ? (nt[1] ? Number(nt[1]) : 0.75) : 1, ntM = nt ? [0, 1, 2, 3].map((m) => ((nt[2] || '12').includes(String(m)) ? 1 : 0)) : [0, 0, 0, 0];
+  const ntSel = `dot(vec4(${ntM.map((v) => v.toFixed(1)).join(', ')}), step(abs(vec4(0.0, 1.0, 2.0, 3.0) - model), vec4(0.5)))`;
+  const ntNeon = nt ? `
+          { float ns = ${ntSel}; gNT = mix(1.0, ${ntK.toFixed(3)}, ns); gEmis = mix(vec3(dot(gEmis, vec3(0.2126, 0.7152, 0.0722))), gEmis, mix(1.0, ${ntS.toFixed(3)}, ns)) * gNT; }` : '';
   const num = (k: string, d: number) => { const v = Number(q.get(k)); return q.has(k) && Number.isFinite(v) ? v : d; };
   const lin = (c: number[]) => { const col = new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace); return new THREE.Vector3(col.r, col.g, col.b); };
   const uniforms = {
@@ -97,7 +103,7 @@ function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearc
         uniform vec4 uGain;
         uniform sampler2D uMask; uniform sampler2D uWid; uniform vec2 uWidSize; uniform vec3 uP0; uniform vec3 uP1;
         uniform float uTime; uniform float uBlink; uniform float uBlinkSpeed; uniform float uAlert; uniform float uAlbedo; uniform float uNeon; uniform float uWin; uniform float uRim;
-        vec3 gEmis; float gCover; vec3 gRimCol; float gDim;
+        vec3 gEmis; float gCover; vec3 gRimCol; float gDim;${nt ? " float gNT;" : ""}
         float sh(float s, float k) { return fract(s * (1.37 + 3.7 * k) + k * 0.381); } // billig per-byggnadsslump ur seed (en multiplikation): räcker för värden som är konstanta per byggnad
         float hash31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -107,7 +113,7 @@ function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearc
           float gain = dot(uGain, step(abs(vec4(0.0, 1.0, 2.0, 3.0) - model), vec4(0.5))), tt = uTime;
           bool life = uMaster > 0.001;
           vec3 m = texture2D(uMask, vMapUv).rgb; // R, G: neon (två primärfärger), B: fönstertäckning
-          gCover = m.b; gEmis = vec3(0.0);
+          gCover = m.b; gEmis = vec3(0.0);${nt ? " gNT = 1.0;" : ""}
           float lit = 0.0;
           bool flip = fract(seed * 0.137) < 0.5; // varje byggnad vänder cyan och magenta åt sitt håll
           gRimCol = flip ? uP0 : uP1;
@@ -134,7 +140,7 @@ function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearc
               e *= 1.0 + 1.6 * surge;
               gEmis = (nk.x * uP0 + nk.y * uP1) * e + surge * vec3(0.25, 0.7, 0.8) * (m.r + m.g) * 0.8;
             } else gEmis = (nk.x * uP0 + nk.y * uP1) * e;
-          }
+          }${ntNeon}
           if (gCover > 0.004) {
             ivec2 wt = ivec2(clamp(vMapUv * uWidSize, vec2(0.0), uWidSize - 1.0));
             vec3 w = texelFetch(uWid, wt, 0).rgb; // fönster-ID utan filtrering
@@ -168,7 +174,7 @@ function makeMaterial(set: TexSet, primaries: Meta['neonPrimaries'], q: URLSearc
         {
           // kantglöd i neonfärg: siluetterna lyser svagt cyan eller magenta (ger de mörka tornen närvaro utan att ändra deras form)
           float fr = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-          gEmis += gRimCol * pow(fr, 3.0) * uRim * (0.4 + 0.8 * gDim);
+          gEmis += gRimCol * pow(fr, 3.0) * uRim * (0.4 + 0.8 * gDim)${nt ? ' * gNT' : ''};
         }
         totalEmissiveRadiance = gEmis;`);
   };

@@ -1,6 +1,6 @@
 // Horizon Bay – Urban Landscaping (dev-provläget &stadgron=1): stadens befintliga träd längs kajen, ringvägen, yttervägen och vid utvalda entréer, och små parker på de tomter som blev fria i &husv2=2/3. Rena beräkningar, testbara.
-import { ROAD_OUTER } from './cityroads';
-import { roadClearance } from './cityroadmask';
+import { ROAD_OUTER, MALL_STREET } from './cityroads';
+import { roadClearance, mallStreetGap } from './cityroadmask';
 import { corners, quadsOverlap, type Block } from './cityblocks';
 import type { Building } from './citymetro';
 import type { Item, Plate, Urban } from './cityurban';
@@ -18,7 +18,7 @@ export function planGreen(u: Urban, blocks: Block[], towers: Building[], removed
   const rnd = seeded(4177), trees: Item[] = [], small: Item[] = [], plates: Plate[] = [];
   const bq = blocks.map((b) => corners(b.x, b.z, b.w, b.d, b.yaw, 0.15)), tq = towers.map((t) => corners(t.radius * Math.sin(t.theta), t.radius * Math.cos(t.theta), t.foot + 0.3, t.foot + 0.3, t.theta));
   const occ = u.plates.filter((p) => p.kind >= 1 && p.kind <= 3).map((p) => corners(p.x, p.z, p.w + 0.1, p.d + 0.1, p.yaw));
-  const free = (x: number, z: number, size: number): boolean => { const q = corners(x, z, size, size, 0); return !bq.some((o) => quadsOverlap(o, q)) && !tq.some((o) => quadsOverlap(o, q)) && !occ.some((o) => quadsOverlap(o, q)); };
+  const free = (x: number, z: number, size: number): boolean => { const q = corners(x, z, size, size, 0); return mallStreetGap(x, z) > size / 2 + 0.2 && !bq.some((o) => quadsOverlap(o, q)) && !tq.some((o) => quadsOverlap(o, q)) && !occ.some((o) => quadsOverlap(o, q)); };
   const far = (x: number, z: number, d: number): boolean => !trees.some((p) => Math.hypot(p.x - x, p.z - z) < d);
   const leaf = (): [number, number, number] => { const k = 0.8 + 0.4 * rnd(); return [0.75 * k, k, 0.7 * k]; };
   const tree = (x: number, z: number, s: number): void => { trees.push({ v: rnd() < 0.35 ? 1 : 0, x, z, yaw: rnd() * 6.283, s, tint: leaf() }); plates.push({ kind: 7, x, z, yaw: 0, w: 0.34 * s, d: 0.34 * s, open: 0 }); };
@@ -45,5 +45,9 @@ export function planGreen(u: Urban, blocks: Block[], towers: Building[], removed
     const n = 5 + Math.floor(rnd() * 3); for (let k = 0; k < n; k++) { const t = (k + rnd() * 0.5) / n * 6.283, [x, z] = at(Math.cos(t) * w * 0.36, Math.sin(t) * d * 0.34), sc = 1.2 + 0.7 * rnd(); if (!free(x, z, 0.2)) continue; trees.push({ v: k % 3 === 0 ? 1 : 0, x, z, yaw: rnd() * 6.283, s: sc, tint: leaf() }); plates.push({ kind: 7, x, z, yaw: 0, w: 0.34 * sc, d: 0.34 * sc, open: 0 }); }
     for (let k = 0; k < 4; k++) { const [x, z] = at((rnd() - 0.5) * w * 0.8, (k % 2 ? 1 : -1) * d * 0.44); small.push({ v: 0, x, z, yaw: rnd() * 6.283, s: 0.9 + 0.5 * rnd(), tint: leaf() }); }
     { const [x, z] = at(0, 0); small.push({ v: 2, x, z, yaw: b.yaw, s: 1, tint: [1, 1, 1] }); } });
+  if (mallStreetGap(0, 30) < 0) { // huvudinfarten till Horizon Bay Mall (provläget &mall=1): symmetrisk allé med jämna avstånd, ett träd i en planteringsruta på var sida; korsningarna och gatan själv hålls fria
+    const off = MALL_STREET.half + 0.6; for (const [z0, z1] of [[21.2, 38.4], [43.6, 48.6]]) { const n = Math.round((z1 - z0) / 1.6); let run: number[] = []; // boulevard: tätare och ca 35 % högre träd (den rundare trädsorten), i sammanhängande planteringsremsor där flera par står i följd
+      const strip = (): void => { if (run.length) for (const x of [-off, off]) plates.push({ kind: 6, x, z: (run[0] + run[run.length - 1]) / 2, yaw: 0, w: 0.5, d: run[run.length - 1] - run[0] + 0.7, open: 0 }); run = []; };
+      for (let k = 0; k <= n; k++) { const z = z0 + (z1 - z0) * k / n; if (!free(-off, z, 0.5) || !free(off, z, 0.5)) { strip(); continue; } run.push(z); const sc = 2.05 + 0.2 * rnd(); for (const x of [-off, off]) { tree(x, z, sc); trees[trees.length - 1].v = 0; } } strip(); } }
   return { trees, small, plates, parks };
 }

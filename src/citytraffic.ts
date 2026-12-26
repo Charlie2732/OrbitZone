@@ -12,7 +12,7 @@ export const TRAFFIC_LANES = [
 ] as const;
 export interface TrafficLane { r: number; speed: number; cars: number }
 /** Valfria slingor genom en byggnad (Project Phantom): rak väg x = ±gx genom byggnaden, cirkelbågar (rho) ut till rondellen (R) och rondellen tillbaka. Höger slinga kör fram → bak, vänster bak → fram. */
-export interface TrafficLoop { gx: number; rho: number; R: number; cx: number; cz: number; a0: number; cars: number; speed: number; lift: number }
+export interface TrafficLoop { gx: number; rho: number; R: number; cx: number; cz: number; a0: number; cars: number; speed: number; lift: number; /** Dev-provläget &mall=1: slingans bilar kör i stället runt rondellen i innerfältet med den här radien (moturs som övrig rondelltrafik), inte genom byggnaden. */ lane?: number }
 export const TRAFFIC_CAR_LEN = 0.55; // avstånd mellan fram- och bakljus (enheter)
 const PEAK_FRONT = 0.74, PEAK_REAR = 0.52; // under bloomtröskeln (0,8): ingen blomning
 
